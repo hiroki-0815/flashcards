@@ -47,7 +47,6 @@ A feature folder may contain its own `components/`, `hooks/`, `api.ts`, `types.t
 - **Routes stay thin**: a file in `src/app/` composes components and hooks from `features/`; it holds no business logic, data access, or API calls.
 - **Separation**: UI components receive data via props or hooks. Data access lives in `db/repositories` and `services`. Pure logic (e.g. spaced-repetition scheduling) lives in plain TS functions that are easy to unit test.
 - **Local-first**: the local SQLite DB is the source of truth for the UI. Cloud sync (Supabase) is a background concern added later; screens must never block on the network.
-- **Styling**: use NativeWind `className`. Avoid `StyleSheet` unless needed for dynamic or animated values.
 - **Naming**: components `PascalCase.tsx`; hooks `useThing.ts`; other files `camelCase.ts`; route files follow Expo Router conventions (`kebab-case`, `[param]`, `_layout`).
 - **TypeScript**: strict mode; no `any` without a comment explaining why. Prefer `type` over `interface` unless extending.
 - **Dependencies**: add with `npx expo install <pkg>` so versions match the SDK. Check that a native module is included in Expo Go before adopting it; otherwise discuss first (it forces a dev build).
