@@ -4,6 +4,8 @@
 
 iOS-first Japanese vocabulary flashcard app. Learners collect words (image recognition, text recognition, manual entry), organize them into folders, and study during their commute.
 
+Roadmap, architecture decisions and data model: [docs/development-plan.md](docs/development-plan.md). Read it before starting a task, and tick off tasks there when done.
+
 ## Stack
 
 | Area | Choice | Status |

@@ -1,0 +1,257 @@
+# Development Plan — Japanese Flashcard App
+
+> **Collect throughout the day. Memorize on the way.**
+>
+> Status: drafted 2026-12-02, awaiting approval. Tick tasks off as they are completed.
+> Open questions are listed at the end.
+
+## 1. Starting point (2026-12-02)
+
+| Area | State |
+|---|---|
+| App | Expo SDK 58, React Native 0.88, TypeScript (strict), Expo Router (`src/app`), NativeWind 4 / Tailwind 3. Hello World screen. |
+| Checks | Typecheck, lint and expo-doctor pass. Pushed to GitHub (`main`). |
+| Structure | App at the repo root. About 17 empty folders that only hold `.gitkeep`, plus empty `supabase/functions` and `supabase/migrations`. |
+| Not installed | SQLite, Drizzle, Supabase, Gemini, tabs, auth. |
+| Latent problem | `tsconfig.json` includes `**/*.ts`. Once Supabase Edge Functions (Deno) exist, the app's typecheck will try to compile them and fail. |
+
+## 2. MVP scope
+
+The MVP is split into two milestones. A card library you can study offline is useful on its own, and the AI features need somewhere to save their results.
+
+- **MVP-1, usable offline flashcards (no AI, no backend):**
+  - Manual cards and an Inbox
+  - Nested folders, moving cards, selecting several cards at once
+  - Study with card flipping, spaced repetition (FSRS), daily review, timed sessions that resume after interruption, and Japanese text-to-speech
+  - Search, sort and filter, plus duplicate warnings
+- **MVP-2, the AI features:**
+  - AI help for manual entry (reading, meaning, example sentences)
+  - Photo capture that recognizes objects and Japanese text in one step, then lets the user choose which candidates to keep
+- **Later:**
+  - Cloud backup and sync
+  - Uploading images to cloud storage
+  - Accounts beyond the minimum
+  - Community and sharing
+  - TestFlight distribution
+
+MVP-1 can be used on the daily commute early. That real use will shape the AI design better than guessing.
+
+## 3. Architecture
+
+```
+UI (routes + components)
+   ↓ hooks
+Feature logic (pure TS: scheduling, duplicate checks, folder trees)
+   ↓
+Repositories (Drizzle queries)  ──►  Expo SQLite  ← source of truth for the UI
+   ↓ (later)
+Sync / services  ──►  Supabase (Auth, Postgres, Storage, Edge Functions ──► Gemini)
+```
+
+Key decisions:
+
+1. **The local SQLite database is the source of truth.** Screens read from SQLite only and never wait on the network. Drizzle's `useLiveQuery` re-renders screens when the data changes, so no global state library (Redux, Zustand) is planned.
+2. **Make the data ready for sync now, but build sync later.** Three cheap habits from day one:
+   - IDs are UUIDs generated on the device, not auto-increment numbers.
+   - Every row has `updated_at`.
+   - Deletes are soft (a `deleted_at` timestamp) instead of removing the row.
+
+   Changing these after real data exists would be painful. Sync itself (push/pull, conflict rules) waits until Phase 9.
+3. **Learning progress lives in its own table, separate from card content.** Moving a card between folders or editing it can't reset progress. Later, content edits and review results also sync without conflicting.
+4. **All AI calls go through a Supabase Edge Function.** The Gemini key never ships in the app. The function checks the request, calls Gemini with a fixed JSON output format, and checks the response with zod before returning it. Anyone who unpacks the app can read `EXPO_PUBLIC_*` values.
+5. **One Gemini call per photo handles both objects and text.** Gemini reads text and identifies objects in the same request and can return bounding boxes. A separate on-device text-recognition library would need a native module (not available in Expo Go) and a second step to turn raw text into vocabulary.
+6. **Images are stored as files, and the database stores paths relative to the app's documents folder.** iOS can change the app's container path between updates, so absolute paths would break.
+7. **Pronunciation uses the device's text-to-speech (`expo-speech`).** No audio files are stored.
+8. **The spaced-repetition scheduler is `ts-fsrs`.** Pure TypeScript implementation of FSRS: works in Expo Go and is easy to unit test.
+
+## 4. Directory structure
+
+Move the app into `mobile/` before feature code exists. This fixes the Deno/Node typecheck conflict and gives the app and backend separate `package.json`, tsconfig and lint setups.
+
+- No empty folders: each folder is created when its first file appears.
+- No `services/` and no separate `db/repositories/`: each feature's queries live in that feature's folder.
+
+```text
+flashcards/
+├── mobile/
+│   ├── src/
+│   │   ├── app/                 # routes only
+│   │   ├── components/ui/       # Button, TextField, Sheet… (when first needed)
+│   │   ├── features/
+│   │   │   ├── flashcards/      # repository.ts, hooks.ts, components/, logic (e.g. duplicates.ts)
+│   │   │   ├── folders/
+│   │   │   ├── study/           # scheduler.ts (ts-fsrs wrapper), session logic
+│   │   │   └── capture/         # (Phase 8)
+│   │   ├── db/
+│   │   │   ├── client.ts        # SQLite + Drizzle instance
+│   │   │   ├── schema.ts        # all tables in one file while it's small
+│   │   │   └── migrations/      # generated by drizzle-kit
+│   │   ├── lib/                 # supabase client etc. (later)
+│   │   └── global.css
+│   ├── assets/ app.json package.json tsconfig.json …
+├── supabase/                    # created by `supabase init` in Phase 6
+│   ├── config.toml
+│   ├── functions/_shared/ + functions/<name>/
+│   └── migrations/
+├── docs/
+├── .claude/rules/
+├── CLAUDE.md
+└── README.md
+```
+
+## 5. Screens and navigation
+
+```
+Root Stack (_layout: open the database and run migrations before rendering)
+├── (tabs)
+│   ├── index           Today: due count, "Start 3 / 5 / 10 min", new cards, resume session
+│   ├── library/        Inbox + root folders
+│   │   └── [folderId]  subfolders + cards, multi-select → move/delete
+│   └── settings        (minimal)
+├── card/[id]           view / edit card
+├── card/new            manual entry (modal), with AI fill in Phase 7
+├── study/session       full-screen modal: flip, rate with large bottom buttons (one-handed), TTS
+├── capture/            camera / photo picker (modal)                (Phase 8)
+├── capture/review      image with box overlay + candidate checklist (Phase 8)
+└── search              search with filters and sort
+```
+
+- **Tabs:** three tabs (Today, Library, Settings), with capture opened from a prominent button. Use Expo Router's standard `Tabs` (the native tab bar is still experimental).
+- **Study screen:** designed for one hand on a moving train. Tap anywhere to flip, rating buttons in the thumb zone, no typing.
+
+## 6. Data model
+
+### Local SQLite tables (Drizzle)
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `folders` | id, parent_id?, name, sort_order, timestamps, deleted_at | Nested folders: each folder points to its parent. A recursive SQL query collects a folder's subtree for studying. |
+| `cards` | id, folder_id?, term, reading, meaning, examples (JSON), nuance, notes, image_path?, source (`manual`/`ai_text`/`ai_image`), term_normalized, timestamps, deleted_at | **Inbox = `folder_id IS NULL`.** Examples are a JSON list of `{ja, en}` pairs: always loaded with the card, never searched on their own. |
+| `review_states` | card_id (PK), due, stability, difficulty, reps, lapses, state, last_review | FSRS scheduling state. One row per card, created alongside it. |
+| `review_logs` | id, card_id, rating, reviewed_at, state fields | Append-only. Statistics and later FSRS tuning; safe to sync. |
+| `study_sessions` | id, mode, folder_id?, card_queue (JSON), position, time_limit, started_at, ended_at? | Resume support. Every rating is saved on tap, so an interruption loses nothing; this table only remembers where the queue stopped. |
+
+### Duplicate detection
+
+- Each card stores `term_normalized`: the term with character widths normalized (NFKC) and spaces trimmed. Readings are compared after converting katakana to hiragana.
+- A match shows a warning ("already in folder X"), not a block. The same written word can have different readings and meanings.
+
+### Search
+
+- Plain SQL `LIKE` across term, reading and meaning is enough for a personal library (thousands of cards).
+- Full-text search (FTS5) later if it's ever slow. Romaji input via `wanakana` if wanted.
+
+### Cloud (Supabase Postgres, Phase 9+)
+
+- The same tables, plus `user_id` on every row and Row Level Security so each user only reads and writes their own rows.
+- Images in a private Storage bucket at `user_id/card_id.jpg`.
+- Community later adds `collections`, `collection_items` and `reports`. Saving a shared collection **copies** the cards into the user's library instead of linking to the original. This keeps the library local-first and protects the user's cards when the author edits or deletes theirs.
+
+## 7. Challenges, risks and decisions
+
+| Risk | Mitigation |
+|---|---|
+| **Expo Go limits.** Only Expo's bundled native modules run. Sign in with Apple doesn't work properly in Expo Go. | Everything up to MVP-2 is available in Expo Go: SQLite, camera and photo picker, image resizing, speech, file storage, haptics, `expo-crypto` for IDs. Start auth with Supabase anonymous sign-in or email codes. Move to an EAS development build only when Apple sign-in or TestFlight is needed. |
+| **Drizzle migrations in Expo Go.** They're bundled into the app as `.sql` files. | Needs `babel-plugin-inline-import`, `sql` in Metro's file extensions, and `driver: 'expo'` in drizzle-kit. Prove this first in Phase 1. |
+| **NativeWind 4 officially targets SDK 57; the app is on 58.** | Works today. Fallback: NativeWind 5 or Uniwind. |
+| **AI mistakes, especially wrong kanji readings.** | AI output is always editable, AI-generated fields are marked, nothing is saved unless the user chooses it. |
+| **AI cost and abuse.** | The Edge Function requires a signed-in user (anonymous counts), limits requests per user, gets images resized on the phone first (~1024px JPEG), and keeps the model name configurable. |
+| **Bounding box accuracy.** | Boxes are optional. Gemini returns 0–1000 coordinates, scaled to the displayed image size. Candidates still work without a box. |
+| **Privacy.** User photos are sent to Gemini. | Use a paid-tier Gemini key (paid-tier data isn't used for training under Google's terms) and state it in the privacy policy. Accounts require an account-deletion option for the App Store. |
+| **Sync complexity.** | Deferred; the data model is already sync-ready. Last-write-wins per row is enough for one user on one device plus a backup. Avoid dedicated sync services like PowerSync for now: they need native modules. |
+| **Photo capture with no internet.** | Deferred. Later, queue photos and process them when a connection returns. |
+
+## 8. Roadmap
+
+Every task ends with the app running on an iPhone and checks passing. Tests use `jest-expo` and only cover pure logic: the scheduler, duplicate checks and folder-tree helpers.
+
+### Phase 0: Repo restructure
+- [ ] **0.1** Move the app to `mobile/`, delete the empty `.gitkeep` folders, fix configs, update README, `CLAUDE.md` and `.claude/rules`.
+  - ✅ `cd mobile && npm start` shows Hello World. Typecheck and lint pass.
+
+### Phase 1: Local database foundation
+- [ ] **1.1** Install `expo-sqlite`, `drizzle-orm` and `drizzle-kit`, and add the migration bundling setup.
+  - ✅ The app opens the database and runs migrations at startup.
+- [ ] **1.2** Schema for `folders`, `cards` and `review_states`, plus the first migration.
+  - ✅ A temporary dev button inserts a card and lists the count; the count survives restarting the app.
+- [ ] **1.3** Card repository: create, read, update, soft delete. UUIDs and timestamps set in one place.
+  - ✅ Works through the dev screen. The temporary screen is removed afterwards.
+
+### Phase 2: Manual cards and Inbox
+- [ ] **2.1** Tab navigation (Today, Library, Settings) with placeholder screens.
+- [ ] **2.2** New-card form: term, reading, meaning, examples, notes. New cards go to the Inbox.
+- [ ] **2.3** Inbox list with live updates.
+- [ ] **2.4** Card detail and edit screen, plus delete.
+  - ✅ Create, edit and delete cards entirely offline (airplane mode).
+
+### Phase 3: Folders
+- [ ] **3.1** Create, rename and delete root folders.
+- [ ] **3.2** Nested folders, navigating into them, and breadcrumbs.
+- [ ] **3.3** Move one card. Its `review_states` row stays untouched.
+- [ ] **3.4** Select several cards and move or delete them together.
+- [ ] **3.5** Implement folder deletion with contents (proposal: its cards go back to the Inbox).
+  - ✅ A three-level folder tree works, moving cards keeps their progress, and a unit test covers the subtree query.
+
+### Phase 4: Study
+- [ ] **4.1** Card-flip component and a static study screen.
+- [ ] **4.2** `ts-fsrs` scheduler wrapper, with unit tests.
+- [ ] **4.3** Rating writes `review_states` and `review_logs`.
+- [ ] **4.4** Queues: due today, new cards, a specific folder (including subfolders).
+- [ ] **4.5** Timed sessions (3 / 5 / 10 min) and resuming after interruption.
+- [ ] **4.6** Text-to-speech button with the Japanese voice, and haptics.
+- [ ] **4.7** Today screen: due and new counts, a streak, simple progress.
+  - ✅ A 5-minute session on the train, offline, one-handed. Kill the app mid-session, and it resumes.
+
+### Phase 5: Library tools
+- [ ] **5.1** Search across term, reading and meaning.
+- [ ] **5.2** Sort and filter: date, due, status (new / learning / mastered), folder.
+- [ ] **5.3** Normalization and duplicate warning when creating a card, with unit tests.
+  - 🎯 **MVP-1 complete. Use it for about a week before starting the AI work.**
+
+### Phase 6: Supabase foundation
+- [ ] **6.1** `supabase init`, a local dev setup, and a cloud project.
+- [ ] **6.2** Supabase client in the app and anonymous sign-in, with the session stored on the device.
+- [ ] **6.3** An Edge Function that checks the sign-in and reads the Gemini key from server secrets, as a "ping" with a rate limit.
+  - ✅ The app calls the function. A request without sign-in is rejected (401). No private key appears in the app bundle.
+
+### Phase 7: AI-assisted manual entry
+- [ ] **7.1** Edge Function `generate-card`: word in; reading, meaning, examples and nuance out. Gemini JSON output format plus zod checks.
+- [ ] **7.2** "Fill with AI" button in the new-card form; fields stay editable; full sentences supported.
+  - ✅ Works online, shows a clear message offline, and manual entry still works.
+
+### Phase 8: Image capture
+- [ ] **8.1** Camera and photo picker, then resizing and compression.
+- [ ] **8.2** Edge Function `analyze-image`: objects and text become candidates with readings, meanings and optional boxes.
+- [ ] **8.3** Candidate review screen: the image with box overlays and a checklist.
+- [ ] **8.4** Save the selected candidates to the Inbox, optionally with a cropped image saved locally.
+  - ✅ A photo of a menu and a photo of a desk each produce sensible candidates, and only the selected ones are saved.
+
+### Phase 9: Cloud backup and sync
+Postgres mirror tables with access rules, push/pull using `updated_at` and soft deletes, image upload, and turning an anonymous account into an email or Apple account.
+
+### Phase 10: Distribution
+EAS development build, Sign in with Apple, TestFlight.
+
+### Phase 11: Community
+Publish, discover, save and share collections; report content.
+
+## 9. Deferred on purpose
+
+- Sync and cloud backup
+- Apple sign-in, and any login screen before the AI work
+- Community features
+- Tags (folders only for now)
+- Search indexing (FTS5) and romaji search
+- Capture while offline
+- Audio files
+- Statistics dashboards
+- Dark mode
+- Android polish
+- Global state libraries, form libraries and TanStack Query, added only when a real need shows up. Phase 2 may justify `react-hook-form` + zod for the card form; decide then.
+
+## 10. Open questions
+
+1. **Inbox as "no folder"** (`folder_id = null`) rather than a real folder that can be renamed or deleted?
+2. **Deleting a folder that has content:** move its cards to the Inbox (proposed), or delete them?
+3. **Each card in exactly one folder**, no tags for now?
+4. **Translation language:** English only for meanings and example translations, or configurable?
