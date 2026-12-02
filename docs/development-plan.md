@@ -166,7 +166,7 @@ Root Stack (_layout: open the database and run migrations before rendering)
 Every task ends with the app running on an iPhone and checks passing. Tests use `jest-expo` and only cover pure logic: the scheduler, duplicate checks and folder-tree helpers.
 
 ### Phase 0: Repo restructure
-- [ ] **0.1** Move the app to `mobile/`, delete the empty `.gitkeep` folders, fix configs, update README, `CLAUDE.md` and `.claude/rules`.
+- [x] **0.1** Move the app to `mobile/`, delete the empty `.gitkeep` folders, fix configs, update README, `CLAUDE.md` and `.claude/rules`.
   - ✅ `cd mobile && npm start` shows Hello World. Typecheck and lint pass.
 
 ### Phase 1: Local database foundation
@@ -178,6 +178,9 @@ Every task ends with the app running on an iPhone and checks passing. Tests use 
   - ✅ Works through the dev screen. The temporary screen is removed afterwards.
 
 ### Phase 2: Manual cards and Inbox
+- [ ] **2.0** Language foundation: `i18next`, `react-i18next` and `expo-localization` (pure JS, Expo Go OK). English and Japanese dictionaries with typed keys. Follow the phone's language by default. Convert the Hello World screen.
+  - ✅ Switching the iPhone's language between English and Japanese changes the app's text. Typecheck fails if a Japanese key is missing.
+  - From here on, every task adds its English and Japanese strings together. No hard-coded UI text.
 - [ ] **2.1** Tab navigation (Today, Library, Settings) with placeholder screens.
 - [ ] **2.2** New-card form: term, reading, meaning, examples, notes. New cards go to the Inbox.
 - [ ] **2.3** Inbox list with live updates.
@@ -200,6 +203,7 @@ Every task ends with the app running on an iPhone and checks passing. Tests use 
 - [ ] **4.5** Timed sessions (3 / 5 / 10 min) and resuming after interruption.
 - [ ] **4.6** Text-to-speech button with the Japanese voice, and haptics.
 - [ ] **4.7** Today screen: due and new counts, a streak, simple progress.
+- [ ] **4.8** Language setting in Settings: "System / English / 日本語", saved on the device.
   - ✅ A 5-minute session on the train, offline, one-handed. Kill the app mid-session, and it resumes.
 
 ### Phase 5: Library tools
@@ -254,4 +258,4 @@ Publish, discover, save and share collections; report content.
 1. **Inbox as "no folder"** (`folder_id = null`) rather than a real folder that can be renamed or deleted?
 2. **Deleting a folder that has content:** move its cards to the Inbox (proposed), or delete them?
 3. **Each card in exactly one folder**, no tags for now?
-4. **Translation language:** English only for meanings and example translations, or configurable?
+4. ~~**Translation language:** English only for meanings and example translations, or configurable?~~ **Answered 2026-12-02:** the app *interface* supports English and Japanese (tasks 2.0 and 4.8). Card *explanations* (meanings, example translations) are English for now; a per-user explanation language can be added with the AI work in Phase 7.

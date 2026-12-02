@@ -78,6 +78,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | planned |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | planned |
+| App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | planned |
 | AI help for manual entry (reading, meaning, examples) | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
 | Cloud backup and sync | Later | deferred |
@@ -90,5 +91,6 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-02 | App interface in English and Japanese from the first screen; card explanations English for now | Learners may prefer a Japanese UI for immersion. Building translation in from the start avoids a costly retrofit of every screen. |
 | 2026-12-02 | Ship offline flashcards (MVP-1) before AI features (MVP-2) | The library is the core product; AI results need a library to land in; real commute use will shape the AI design. |
 | 2026-12-02 | Community and sharing deferred past MVP | Not needed to prove the core loop. |
