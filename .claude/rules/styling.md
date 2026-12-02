@@ -1,7 +1,7 @@
 ---
 paths:
-  - "src/**/*.tsx"
-  - "tailwind.config.js"
+  - "mobile/src/**/*.tsx"
+  - "mobile/tailwind.config.js"
 ---
 
 # Styling

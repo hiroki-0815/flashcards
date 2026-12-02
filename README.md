@@ -4,17 +4,20 @@ An iOS-first Japanese vocabulary flashcard app built with React Native, Expo and
 
 Learners will collect vocabulary through image recognition, text recognition and manual entry, organize cards into folders, and study during their commute.
 
-> Status: initial project setup. The app shows a Hello World screen.
+> Status: initial project setup. The app shows a Hello World screen. See [docs/development-plan.md](docs/development-plan.md) for the roadmap and [docs/product.md](docs/product.md) for the product vision.
 
 ## Requirements
 
-- Node.js **22.13 or newer** (Expo SDK 58 requirement). The repo includes an `.nvmrc`, so with nvm run `nvm use`.
+- Node.js **22.13 or newer** (Expo SDK 58 requirement). `mobile/.nvmrc` pins Node 24, so with nvm run `nvm use` inside `mobile/`.
 - npm
 - The **Expo Go** app on your iPhone (App Store), matching SDK 58
 
 ## Getting started
 
+All app commands run inside `mobile/`:
+
 ```bash
+cd mobile
 nvm use                 # switch to Node 24 (from .nvmrc)
 npm install
 cp .env.example .env    # optional for now, no variables are required yet
@@ -30,46 +33,38 @@ npx expo start --tunnel
 Other options:
 
 ```bash
+npm run web             # open in a browser (preview only; not identical to iOS)
 npm run ios             # open in the iOS Simulator (requires Xcode)
-npm run web             # open in a browser
 npx expo start --clear  # restart with a cleared Metro cache (use after changing babel/metro/tailwind config)
 ```
 
-## Scripts
+While the server runs: shake the phone for the developer menu, press `r` in the terminal to reload, `Ctrl+C` to stop.
+
+## Scripts (in `mobile/`)
 
 | Command | Purpose |
 | --- | --- |
 | `npm start` | Start the Expo dev server |
 | `npm run typecheck` | TypeScript check (`tsc --noEmit`) |
 | `npm run lint` | ESLint via `expo lint` |
-| `npm run doctor` | Expo compatibility checks (`expo-doctor`) |
 | `npm run check` | Typecheck + lint |
+| `npm run doctor` | Expo compatibility checks (`expo-doctor`) |
 
 ## Adding dependencies
 
-Use `npx expo install <package>` instead of `npm install`. It picks versions compatible with the current Expo SDK. Libraries with native code that are not in Expo Go require a development build, so avoid them unless necessary.
+From `mobile/`, use `npx expo install <package>` instead of `npm install`. It picks versions compatible with the current Expo SDK. Libraries with native code that are not in Expo Go require a development build, so avoid them unless necessary.
 
-## Project structure
+## Repository structure
 
 ```text
-src/
-  app/          Expo Router routes (thin screen files)
-  components/   Shared UI (components/ui for primitives)
-  features/     auth, flashcards, folders, capture, study, community
-  hooks/  lib/  services/  utils/  constants/  types/
-  db/           Local SQLite (schema/, repositories/)
-supabase/
-  functions/    Edge Functions
-  migrations/   Postgres migrations
-assets/         images/, fonts/
+mobile/       Expo app: src/ (app/ routes, features/, components/, db/, lib/), assets/, configs
+supabase/     Backend: Edge Functions, Postgres migrations (added in Phase 6)
+docs/         Product vision and development plan
+.claude/      Claude Code rules, hooks and settings
 ```
 
-Architecture and coding conventions are documented in [CLAUDE.md](./CLAUDE.md).
+Folders are created when their first file is added; there are no empty placeholder folders. Architecture and coding conventions are documented in [CLAUDE.md](./CLAUDE.md).
 
 ## Environment variables
 
-See `.env.example`. Only `EXPO_PUBLIC_*` values are bundled into the app, and they are public. Private keys (Gemini, Supabase service role) belong in Supabase Edge Function secrets, never in the app.
-
-## Planned (not yet configured)
-
-Expo SQLite + Drizzle ORM (local-first storage), Supabase (auth, sync, storage, Edge Functions), Gemini API (via Edge Functions).
+See `mobile/.env.example`. Only `EXPO_PUBLIC_*` values are bundled into the app, and they are public. Private keys (Gemini, Supabase service role) belong in Supabase Edge Function secrets, never in the app.
