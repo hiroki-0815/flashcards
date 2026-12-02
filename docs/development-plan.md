@@ -163,7 +163,7 @@ Root Stack (_layout: open the database and run migrations before rendering)
 
 ## 8. Roadmap
 
-Every task ends with the app running on an iPhone and checks passing. Tests use `jest-expo` and only cover pure logic: the scheduler, duplicate checks and folder-tree helpers.
+Every task ends with the app running on an iPhone and checks passing (typecheck, lint, unit tests). Tests follow `.claude/rules/testing.md`: written from the requirements to find bugs, covering logic, repositories, migrations and data rules against a real SQLite database.
 
 ### Phase 0: Repo restructure
 - [x] **0.1** Move the app to `mobile/`, delete the empty `.gitkeep` folders, fix configs, update README, `CLAUDE.md` and `.claude/rules`.
@@ -172,9 +172,10 @@ Every task ends with the app running on an iPhone and checks passing. Tests use 
 ### Phase 1: Local database foundation
 - [x] **1.1** Install `expo-sqlite`, `drizzle-orm` and `drizzle-kit`, and add the migration bundling setup. (Done: Drizzle stable 0.45 / kit 0.31; first migration creates an `app_settings` key-value table; `DatabaseGate` runs migrations before rendering.)
   - ✅ The app opens the database and runs migrations at startup.
-- [ ] **1.2** Schema for `folders`, `cards` and `review_states`, plus their migration.
+- [x] **1.2** Schema for `folders`, `cards` and `review_states`, plus their migration. (Done: timestamps set automatically by the schema; IDs from `newId()` in `src/db/ids.ts`; foreign keys enabled.)
+- [x] **1.2b** Test setup (Jest + `jest-expo`, real SQLite via `node:sqlite`) and data-rule tests. Tests found that the DB accepted invalid `source`/`state` values (fixed with CHECK constraints, migration 0002) and that any table-rebuild migration would cascade-delete all learning progress on the phone (fixed with `migrateSafely`).
   - ✅ A temporary dev button inserts a card and lists the count; the count survives restarting the app.
-- [ ] **1.3** Card repository: create, read, update, soft delete. UUIDs and timestamps set in one place.
+- [ ] **1.3** Card repository: create (with its `review_states` row, into the Inbox unless a folder is given), read, update, soft delete. IDs via `newId()`.
   - ✅ Works through the dev screen. The temporary screen is removed afterwards.
 
 ### Phase 2: Manual cards and Inbox
@@ -192,7 +193,7 @@ Every task ends with the app running on an iPhone and checks passing. Tests use 
 - [ ] **3.2** Nested folders, navigating into them, and breadcrumbs.
 - [ ] **3.3** Move one card. Its `review_states` row stays untouched.
 - [ ] **3.4** Select several cards and move or delete them together.
-- [ ] **3.5** Implement folder deletion with contents (proposal: its cards go back to the Inbox).
+- [ ] **3.5** Folder deletion: soft-delete the folder and all its subfolders; their cards move to the Inbox (progress kept).
   - ✅ A three-level folder tree works, moving cards keeps their progress, and a unit test covers the subtree query.
 
 ### Phase 4: Study
@@ -255,7 +256,7 @@ Publish, discover, save and share collections; report content.
 
 ## 10. Open questions
 
-1. **Inbox as "no folder"** (`folder_id = null`) rather than a real folder that can be renamed or deleted?
-2. **Deleting a folder that has content:** move its cards to the Inbox (proposed), or delete them?
-3. **Each card in exactly one folder**, no tags for now?
+1. ~~**Inbox as "no folder"**~~ **Answered 2026-12-02:** the Inbox is virtual: every card whose `folder_id` is null. No database row. Always shown at the top of the Library; it can't be deleted, renamed or nested. New cards go to the Inbox unless the user explicitly picks a folder.
+2. ~~**Deleting a folder that has content**~~ **Answered 2026-12-02:** its cards move back to the Inbox.
+3. ~~**Each card in exactly one folder**~~ **Answered 2026-12-02:** yes, one folder per card; tags deferred.
 4. ~~**Translation language:** English only for meanings and example translations, or configurable?~~ **Answered 2026-12-02:** the app *interface* supports English and Japanese (tasks 2.0 and 4.8). Card *explanations* (meanings, example translations) are English for now; a per-user explanation language can be added with the AI work in Phase 7.

@@ -1,9 +1,115 @@
 // Drizzle table definitions for the local SQLite database.
 // After changing this file, run `npm run db:generate` to create a migration.
-import { sqliteTable, text } from 'drizzle-orm/sqlite-core';
+//
+// Sync-ready conventions (see docs/development-plan.md §3):
+// - IDs are UUIDs generated on the device: use newId() from './ids' when inserting.
+//   (This file must stay free of React Native imports: drizzle-kit loads it in Node.)
+// - Every synced row has createdAt / updatedAt; Drizzle sets them automatically.
+// - Deletes are soft: set deletedAt instead of removing the row.
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  type AnySQLiteColumn,
+} from 'drizzle-orm/sqlite-core';
+
+const id = () => text('id').primaryKey();
+
+const timestamps = {
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date())
+    .$onUpdateFn(() => new Date()),
+};
+
+const deletedAt = integer('deleted_at', { mode: 'timestamp_ms' });
 
 // Small key-value store for device-local app settings (e.g. UI language).
 export const appSettings = sqliteTable('app_settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
 });
+
+// Nested folders: each folder points to its parent (null = root level).
+// The Inbox is NOT a folder: it is every card whose folderId is null.
+export const folders = sqliteTable(
+  'folders',
+  {
+    id: id(),
+    parentId: text('parent_id').references((): AnySQLiteColumn => folders.id, {
+      onDelete: 'cascade',
+    }),
+    name: text('name').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    ...timestamps,
+    deletedAt,
+  },
+  (t) => [index('folders_parent_id_idx').on(t.parentId)],
+);
+
+export type CardExample = { ja: string; en: string };
+export type CardSource = 'manual' | 'ai_text' | 'ai_image';
+
+export const cards = sqliteTable(
+  'cards',
+  {
+    id: id(),
+    // null = Inbox. If a folder row is ever hard-deleted, its cards fall back to the Inbox.
+    folderId: text('folder_id').references(() => folders.id, { onDelete: 'set null' }),
+    term: text('term').notNull(),
+    reading: text('reading'),
+    meaning: text('meaning'),
+    examples: text('examples', { mode: 'json' }).$type<CardExample[]>().notNull().default([]),
+    nuance: text('nuance'),
+    notes: text('notes'),
+    // Relative to the app's document directory (absolute iOS paths change between updates).
+    imagePath: text('image_path'),
+    source: text('source', { enum: ['manual', 'ai_text', 'ai_image'] })
+      .$type<CardSource>()
+      .notNull()
+      .default('manual'),
+    // Normalized term for search and duplicate detection (filled by the card repository).
+    termNormalized: text('term_normalized').notNull(),
+    ...timestamps,
+    deletedAt,
+  },
+  (t) => [
+    index('cards_folder_id_idx').on(t.folderId),
+    index('cards_term_normalized_idx').on(t.termNormalized),
+    // Enforced in the DB too, not only in TypeScript (data will also arrive via sync).
+    check('cards_source_check', sql`${t.source} IN ('manual', 'ai_text', 'ai_image')`),
+  ],
+);
+
+// FSRS scheduling state, one row per card. Kept apart from card content so moving or
+// editing a card never touches learning progress. Columns mirror ts-fsrs's Card type.
+export const reviewStates = sqliteTable(
+  'review_states',
+  {
+    cardId: text('card_id')
+      .primaryKey()
+      .references(() => cards.id, { onDelete: 'cascade' }),
+    due: integer('due', { mode: 'timestamp_ms' }).notNull(),
+    stability: real('stability').notNull().default(0),
+    difficulty: real('difficulty').notNull().default(0),
+    scheduledDays: integer('scheduled_days').notNull().default(0),
+    learningSteps: integer('learning_steps').notNull().default(0),
+    reps: integer('reps').notNull().default(0),
+    lapses: integer('lapses').notNull().default(0),
+    // ts-fsrs State: 0 New, 1 Learning, 2 Review, 3 Relearning.
+    state: integer('state').notNull().default(0),
+    lastReview: integer('last_review', { mode: 'timestamp_ms' }),
+    updatedAt: timestamps.updatedAt,
+  },
+  (t) => [
+    index('review_states_due_idx').on(t.due),
+    check('review_states_state_check', sql`${t.state} BETWEEN 0 AND 3`),
+  ],
+);

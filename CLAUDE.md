@@ -25,7 +25,7 @@ Node: `>= 22.13` (see `mobile/.nvmrc`). Target: Expo Go on a physical iPhone.
 ## Repository layout
 
 ```text
-mobile/           The Expo app (own package.json, tsconfig, configs). Run npm commands here.
+mobile/           Frontend: the Expo app, incl. the on-device SQLite DB (own package.json, tsconfig, configs). Run npm commands here.
   src/
     app/          Expo Router routes and layouts ONLY (thin screens)
     components/ui/ Shared, presentational UI primitives
@@ -34,7 +34,7 @@ mobile/           The Expo app (own package.json, tsconfig, configs). Run npm co
     lib/          Configured clients for external libraries (supabase, ...)
     global.css    Tailwind entry (imported once in src/app/_layout.tsx)
   assets/images/
-supabase/         Backend (created in Phase 6): functions/ (Deno), migrations/, config.toml
+supabase/         Backend (server). functions/ (Deno), migrations/ (cloud Postgres), config.toml: added from Phase 6. Never imported by mobile/.
 docs/             product.md, development-plan.md
 .claude/          rules/ (scoped instructions), hooks/, settings.json
 ```
@@ -61,10 +61,13 @@ docs/             product.md, development-plan.md
 
 ```bash
 cd mobile
-npm run check    # tsc --noEmit + expo lint
+npm run check    # tsc --noEmit + expo lint + jest (unit tests)
+npm test         # unit tests only (see .claude/rules/testing.md)
 npm run doctor   # expo-doctor (after dependency or config changes)
 npm run db:generate  # after changing src/db/schema.ts; never edit generated migrations
 ```
+
+**Migrations:** never edit or regenerate a migration that may already have run on a device; add a new one. The app applies them through `migrateSafely` (foreign keys off outside the transaction), so generated table rebuilds can't cascade-delete data. `src/db/schema.test.ts` checks that existing data survives every migration.
 
 A Stop hook (`.claude/hooks/check-mobile.sh`) runs `npm run check` automatically when `mobile/` has uncommitted changes, and blocks finishing while it fails.
 
@@ -72,4 +75,4 @@ A Stop hook (`.claude/hooks/check-mobile.sh`) runs `npm run check` automatically
 
 ## Not yet implemented (do not add without being asked)
 
-Auth, DB schemas, navigation tabs, AI integration, cloud sync.
+Auth, navigation tabs, AI integration, cloud sync.

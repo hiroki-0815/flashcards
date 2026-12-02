@@ -47,7 +47,8 @@ While the server runs: shake the phone for the developer menu, press `r` in the 
 | `npm start` | Start the Expo dev server |
 | `npm run typecheck` | TypeScript check (`tsc --noEmit`) |
 | `npm run lint` | ESLint via `expo lint` |
-| `npm run check` | Typecheck + lint |
+| `npm test` | Unit tests (Jest) |
+| `npm run check` | Typecheck + lint + tests |
 | `npm run db:generate` | Create a migration after changing `src/db/schema.ts` |
 | `npm run doctor` | Expo compatibility checks (`expo-doctor`) |
 
@@ -59,7 +60,7 @@ From `mobile/`, use `npx expo install <package>` instead of `npm install`. It pi
 
 ```text
 mobile/       Expo app: src/ (app/ routes, features/, components/, db/, lib/), assets/, configs
-supabase/     Backend: Edge Functions, Postgres migrations (added in Phase 6)
+supabase/     Backend (server): Edge Functions, cloud Postgres migrations. See supabase/README.md
 docs/         Product vision and development plan
 .claude/      Claude Code rules, hooks and settings
 ```

@@ -1,8 +1,9 @@
-import { useMigrations } from 'drizzle-orm/expo-sqlite/migrator';
-import type { ReactNode } from 'react';
+import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { db } from './client';
+import { db, sqliteConnection } from './client';
+import { migrateSafely } from './migrateSafely';
 import migrations from './migrations/migrations';
 
 type Props = { children: ReactNode };
@@ -12,7 +13,14 @@ type Props = { children: ReactNode };
  * so every screen can assume the schema is up to date.
  */
 export function DatabaseGate({ children }: Props) {
-  const { success, error } = useMigrations(db, migrations);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+
+  useEffect(() => {
+    migrateSafely(sqliteConnection, () => migrate(db, migrations))
+      .then(() => setReady(true))
+      .catch((e: unknown) => setError(e instanceof Error ? e : new Error(String(e))));
+  }, []);
 
   if (error) {
     return (
@@ -24,7 +32,7 @@ export function DatabaseGate({ children }: Props) {
   }
 
   // Migrations take milliseconds; render nothing until they finish.
-  if (!success) return null;
+  if (!ready) return null;
 
   return children;
 }

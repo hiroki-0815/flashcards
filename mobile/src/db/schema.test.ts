@@ -1,0 +1,224 @@
+// Data rules from docs/development-plan.md §6 and docs/product.md (decision log),
+// tested against the real migration SQL in a real SQLite database.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+
+import { createTestDb, readJournal, readMigrationSql, upgradeTestDb } from './testDb';
+
+const NOW = Date.UTC(2026, 11, 2, 8, 30);
+
+function insertFolder(db: DatabaseSync, id: string, parentId: string | null = null) {
+  db.prepare(
+    'INSERT INTO folders (id, parent_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(id, parentId, `Folder ${id}`, NOW, NOW);
+}
+
+function insertCard(db: DatabaseSync, id: string, folderId: string | null = null, term = '改札') {
+  db.prepare(
+    'INSERT INTO cards (id, folder_id, term, term_normalized, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(id, folderId, term, term, NOW, NOW);
+}
+
+function insertReviewState(db: DatabaseSync, cardId: string, extra: { reps?: number } = {}) {
+  db.prepare('INSERT INTO review_states (card_id, due, reps, updated_at) VALUES (?, ?, ?, ?)').run(
+    cardId,
+    NOW,
+    extra.reps ?? 0,
+    NOW,
+  );
+}
+
+const inboxTerms = (db: DatabaseSync) =>
+  db
+    .prepare('SELECT term FROM cards WHERE folder_id IS NULL AND deleted_at IS NULL ORDER BY term')
+    .all()
+    .map((r) => r.term);
+
+const countRows = (db: DatabaseSync, table: string) =>
+  (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+describe('migration files', () => {
+  test('every journal entry has its SQL file and is registered in migrations.js', async () => {
+    const registry = readFileSync(join(__dirname, 'migrations', 'migrations.js'), 'utf8');
+    for (const entry of readJournal()) {
+      expect(() => readMigrationSql(entry.tag)).not.toThrow();
+      expect(registry).toContain(`'./${entry.tag}.sql'`);
+    }
+  });
+
+  test('journal entries are in order, so the phone applies them in the right sequence', async () => {
+    const entries = readJournal();
+    entries.forEach((entry, i) => {
+      expect(entry.idx).toBe(i);
+      if (i > 0) expect(entry.when).toBeGreaterThan(entries[i - 1].when);
+    });
+  });
+
+  test('all migrations apply cleanly to a brand-new database', async () => {
+    await expect(createTestDb()).resolves.toBeDefined();
+  });
+});
+
+describe('Inbox (virtual: cards with no folder)', () => {
+  test('a card created without a folder is in the Inbox', async () => {
+    const db = await createTestDb();
+    insertCard(db, 'c1', null, '駅');
+    expect(inboxTerms(db)).toEqual(['駅']);
+  });
+
+  test('a card inside a folder is not in the Inbox', async () => {
+    const db = await createTestDb();
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1', 'お茶');
+    expect(inboxTerms(db)).toEqual([]);
+  });
+
+  test('the Inbox needs no database row: an empty database has zero folders', async () => {
+    const db = await createTestDb();
+    expect(countRows(db, 'folders')).toBe(0);
+  });
+});
+
+describe('vocabulary and progress are never lost', () => {
+  test('if a folder row is hard-deleted, its cards fall back to the Inbox with progress intact', async () => {
+    const db = await createTestDb();
+    insertFolder(db, 'food');
+    insertCard(db, 'c1', 'food', 'お茶');
+    insertReviewState(db, 'c1', { reps: 7 });
+
+    db.prepare('DELETE FROM folders WHERE id = ?').run('food');
+
+    expect(inboxTerms(db)).toEqual(['お茶']);
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 7 });
+  });
+
+  test('hard-deleting a parent folder also removes its subfolders, and their cards go to the Inbox', async () => {
+    const db = await createTestDb();
+    insertFolder(db, 'work');
+    insertFolder(db, 'meetings', 'work');
+    insertFolder(db, 'minutes', 'meetings');
+    insertCard(db, 'c1', 'minutes', '議事録');
+
+    db.prepare('DELETE FROM folders WHERE id = ?').run('work');
+
+    expect(countRows(db, 'folders')).toBe(0);
+    expect(inboxTerms(db)).toEqual(['議事録']);
+  });
+
+  test('moving a card to another folder keeps its review progress', async () => {
+    const db = await createTestDb();
+    insertFolder(db, 'a');
+    insertFolder(db, 'b');
+    insertCard(db, 'c1', 'a');
+    insertReviewState(db, 'c1', { reps: 3 });
+
+    db.prepare('UPDATE cards SET folder_id = ? WHERE id = ?').run('b', 'c1');
+
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 3 });
+  });
+
+  test('data written by earlier migrations survives every later migration', async () => {
+    // Simulates a user who installed an older version and then updates the app.
+    const entries = readJournal();
+    const cardsMigration = entries.findIndex((e) => e.tag.includes('cards'));
+    const db = await createTestDb(cardsMigration + 1);
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1', '乗り換え');
+    insertReviewState(db, 'c1', { reps: 5 });
+
+    // The app update: apply every later migration the way the phone does.
+    await upgradeTestDb(db, cardsMigration + 1);
+
+    expect(db.prepare('SELECT term, folder_id FROM cards WHERE id = ?').get('c1')).toEqual({
+      term: '乗り換え',
+      folder_id: 'f1',
+    });
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 5 });
+  });
+});
+
+describe('integrity rules', () => {
+  test('deleting a card removes its review progress (no orphaned progress rows)', async () => {
+    const db = await createTestDb();
+    insertCard(db, 'c1');
+    insertReviewState(db, 'c1');
+
+    db.prepare('DELETE FROM cards WHERE id = ?').run('c1');
+
+    expect(countRows(db, 'review_states')).toBe(0);
+  });
+
+  test('a card cannot point to a folder that does not exist', async () => {
+    const db = await createTestDb();
+    expect(() => insertCard(db, 'c1', 'missing-folder')).toThrow(/FOREIGN KEY/);
+  });
+
+  test('a folder cannot have a parent that does not exist', async () => {
+    const db = await createTestDb();
+    expect(() => insertFolder(db, 'f1', 'missing-parent')).toThrow(/FOREIGN KEY/);
+  });
+
+  test('progress cannot exist for a card that does not exist', async () => {
+    const db = await createTestDb();
+    expect(() => insertReviewState(db, 'missing-card')).toThrow(/FOREIGN KEY/);
+  });
+
+  test('a card has at most one progress row', async () => {
+    const db = await createTestDb();
+    insertCard(db, 'c1');
+    insertReviewState(db, 'c1');
+    expect(() => insertReviewState(db, 'c1')).toThrow(/UNIQUE|PRIMARY KEY/);
+  });
+
+  test('a card must have a term', async () => {
+    const db = await createTestDb();
+    expect(() =>
+      db
+        .prepare('INSERT INTO cards (id, term_normalized, created_at, updated_at) VALUES (?, ?, ?, ?)')
+        .run('c1', 'x', NOW, NOW),
+    ).toThrow(/NOT NULL/);
+  });
+
+  test('card source only accepts manual, ai_text or ai_image', async () => {
+    const db = await createTestDb();
+    expect(() =>
+      db
+        .prepare(
+          'INSERT INTO cards (id, term, term_normalized, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run('c1', '駅', '駅', 'imported-from-somewhere', NOW, NOW),
+    ).toThrow(/CHECK/);
+  });
+
+  test('review state only accepts FSRS states 0–3 (New, Learning, Review, Relearning)', async () => {
+    const db = await createTestDb();
+    insertCard(db, 'c1');
+    expect(() =>
+      db
+        .prepare('INSERT INTO review_states (card_id, due, state, updated_at) VALUES (?, ?, ?, ?)')
+        .run('c1', NOW, 4, NOW),
+    ).toThrow(/CHECK/);
+  });
+});
+
+describe('defaults for a new card', () => {
+  test('a new card starts with no examples, source "manual", and stores Japanese text unchanged', async () => {
+    const db = await createTestDb();
+    insertCard(db, 'c1', null, 'ｶﾞｲｺｸｼﾞﾝ　外国人');
+    expect(db.prepare('SELECT term, examples, source FROM cards WHERE id = ?').get('c1')).toEqual({
+      term: 'ｶﾞｲｺｸｼﾞﾝ　外国人',
+      examples: '[]',
+      source: 'manual',
+    });
+  });
+
+  test('new progress starts as a never-reviewed card (state New, zero reps and lapses)', async () => {
+    const db = await createTestDb();
+    insertCard(db, 'c1');
+    insertReviewState(db, 'c1');
+    expect(
+      db.prepare('SELECT state, reps, lapses, last_review FROM review_states WHERE card_id = ?').get('c1'),
+    ).toEqual({ state: 0, reps: 0, lapses: 0, last_review: null });
+  });
+});

@@ -1,0 +1,28 @@
+# Testing
+
+Tests exist to find bugs and protect behavior, not to be green. A passing test that could never fail is worthless.
+
+## When to write tests
+
+- Every task that adds or changes logic adds or updates unit tests in the same commit: pure logic (scheduling, normalization, folder trees), repositories (DB queries), migrations and data rules.
+- Skip tests for pure layout/styling. No snapshot tests.
+- When a bug is found, first write a test that reproduces it and fails, then fix the code.
+
+## How to write them
+
+- **Derive expectations from the requirements, not from the code.** Read `docs/product.md` and `docs/development-plan.md` (decisions, acceptance criteria) and write what the app *must* do. Never run the code and paste its output into `expect(...)`.
+- **Target the ways it can break:** empty/null/whitespace input, boundaries (0, 1, many; midnight, time zones), invalid or unexpected data, order and duplicates, repeated calls, and Japanese-specific input (kanji/kana/romaji, hiragana vs katakana, full-width vs half-width, long sentences).
+- **Protect user data above all:** vocabulary and learning progress must never be lost or reset by moves, edits, deletes or migrations. Cover these paths explicitly.
+- **Test real behavior.** Run the DB layer against a real SQLite database with the real migrations (`node:sqlite` in Jest), not mocks. Mock only what can't run in Node (native modules, network), and never assert only that a mock was called.
+- One behavior per test; the test name states the rule in plain words (`'moving a card keeps its review progress'`).
+
+## When a test fails
+
+- Assume the code is wrong. Fix the code.
+- **Never weaken, skip or delete a test, or loosen an assertion, just to make it pass.** If the test itself encodes a wrong requirement, stop and tell the user what was wrong and why before changing it.
+- Report test results honestly, including real bugs the tests found.
+
+## Mechanics
+
+- Jest with the `jest-expo` preset. Run `npm test` in `mobile/` (`npm run check` includes it, so the Stop hook runs it too).
+- Put tests next to the code as `name.test.ts`. **Never inside `src/app/`**: Expo Router would treat them as screens.
