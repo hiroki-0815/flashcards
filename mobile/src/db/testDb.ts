@@ -4,7 +4,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { drizzle } from 'drizzle-orm/expo-sqlite/driver';
+
 import { migrateSafely, type SqlConnection } from './migrateSafely';
+import * as schema from './schema';
+import type { Db } from './types';
 
 const MIGRATIONS_DIR = join(__dirname, 'migrations');
 
@@ -57,4 +61,49 @@ export async function createTestDb(to?: number): Promise<DatabaseSync> {
   db.exec('PRAGMA foreign_keys = ON;');
   await upgradeTestDb(db, 0, to);
   return db;
+}
+
+/**
+ * The phone's native `expo-sqlite` API (only the methods Drizzle's driver calls), backed by
+ * node:sqlite. Everything above it — Drizzle's expo driver, its sync transactions, our
+ * services and repositories — is the exact production code.
+ */
+function expoSqliteOnNode(sqlite: DatabaseSync) {
+  return {
+    prepareSync(sql: string) {
+      const statement = sqlite.prepare(sql);
+      const rowsStatement = sqlite.prepare(sql);
+      rowsStatement.setReturnArrays(true);
+      // Node's SQLite accepts only numbers, strings, null, bigint and bytes, like expo-sqlite.
+      type Params = Parameters<typeof statement.all>;
+      return {
+        // Drizzle reads `changes` after writes and calls getAllSync/getFirstSync for reads,
+        // so each path executes the statement exactly once.
+        executeSync(params: unknown[]) {
+          const p = params as Params;
+          return {
+            get changes() {
+              return Number(statement.run(...p).changes);
+            },
+            lastInsertRowId: 0,
+            getAllSync: () => statement.all(...p),
+            getFirstSync: () => statement.get(...p) ?? null,
+          };
+        },
+        executeForRawResultSync(params: unknown[]) {
+          return { getAllSync: () => rowsStatement.all(...(params as Params)) };
+        },
+      };
+    },
+  };
+}
+
+/** Real Drizzle database (production driver + real migrations) for service/repository tests. */
+export async function createTestDrizzle(): Promise<{ db: Db; sqlite: DatabaseSync }> {
+  const sqlite = await createTestDb();
+  // The fake implements only what Drizzle's expo driver uses; the cast is limited to here.
+  const db = drizzle(expoSqliteOnNode(sqlite) as unknown as Parameters<typeof drizzle>[0], {
+    schema,
+  });
+  return { db, sqlite };
 }

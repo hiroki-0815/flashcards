@@ -1,0 +1,273 @@
+// Requirements: docs/product.md (decision log) and docs/development-plan.md (Task 1.3, §6).
+import type { DatabaseSync } from 'node:sqlite';
+
+import type { Db } from '@/db/types';
+import { createTestDrizzle } from '@/db/testDb';
+import { isAppError, type AppErrorCode } from '@/lib/errors';
+
+import { createCard, deleteCard, getCard, listCards, updateCard } from './cardService';
+
+const T0 = new Date(Date.UTC(2026, 11, 2, 7, 45)); // a morning commute
+const T1 = new Date(T0.getTime() + 60_000);
+const T2 = new Date(T0.getTime() + 120_000);
+
+let db: Db;
+let sqlite: DatabaseSync;
+
+beforeEach(async () => {
+  ({ db, sqlite } = await createTestDrizzle());
+});
+
+function addFolder(id: string, { deleted = false } = {}) {
+  sqlite
+    .prepare(
+      'INSERT INTO folders (id, name, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?)',
+    )
+    .run(id, `Folder ${id}`, T0.getTime(), T0.getTime(), deleted ? T0.getTime() : null);
+}
+
+const count = (table: string) =>
+  (sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+const progressOf = (cardId: string) =>
+  sqlite.prepare('SELECT * FROM review_states WHERE card_id = ?').get(cardId) as
+    | Record<string, unknown>
+    | undefined;
+
+function expectAppError(fn: () => unknown, code: AppErrorCode) {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (error) {
+    caught = error;
+  }
+  expect(isAppError(caught, code)).toBe(true);
+}
+
+describe('createCard', () => {
+  test('a new card goes to the Inbox when no folder is chosen', () => {
+    const card = createCard(db, { term: '改札' }, T0);
+    expect(card.folderId).toBeNull();
+    expect(listCards(db, null).map((c) => c.id)).toEqual([card.id]);
+  });
+
+  test('a new card goes to the chosen folder, not the Inbox', () => {
+    addFolder('food');
+    const card = createCard(db, { term: 'お茶', folderId: 'food' }, T0);
+    expect(listCards(db, 'food').map((c) => c.id)).toEqual([card.id]);
+    expect(listCards(db, null)).toEqual([]);
+  });
+
+  test('every new card starts with a never-reviewed progress row that is due now', () => {
+    const card = createCard(db, { term: '駅' }, T0);
+    expect(progressOf(card.id)).toMatchObject({
+      state: 0,
+      reps: 0,
+      lapses: 0,
+      last_review: null,
+      due: T0.getTime(),
+    });
+  });
+
+  test.each([
+    ['empty', ''],
+    ['ASCII spaces', '   '],
+    ['Japanese full-width spaces', '　　'],
+    ['tabs and newlines', '\t\n'],
+  ])('a term that is %s is rejected and nothing is saved', (_label, term) => {
+    expectAppError(() => createCard(db, { term }, T0), 'card/term-empty');
+    expect(count('cards')).toBe(0);
+    expect(count('review_states')).toBe(0);
+  });
+
+  test('a folder that does not exist is rejected and nothing is saved', () => {
+    expectAppError(() => createCard(db, { term: '駅', folderId: 'nope' }, T0), 'folder/not-found');
+    expect(count('cards')).toBe(0);
+    expect(count('review_states')).toBe(0);
+  });
+
+  test('a deleted folder cannot receive new cards', () => {
+    addFolder('old', { deleted: true });
+    expectAppError(() => createCard(db, { term: '駅', folderId: 'old' }, T0), 'folder/not-found');
+    expect(count('cards')).toBe(0);
+  });
+
+  test('if saving the progress row fails, the card is not saved either (all or nothing)', () => {
+    sqlite.exec(`CREATE TRIGGER fail_progress BEFORE INSERT ON review_states
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END;`);
+    expect(() => createCard(db, { term: '駅' }, T0)).toThrow('disk full');
+    expect(count('cards')).toBe(0);
+  });
+
+  test('the term is trimmed but otherwise stored exactly as the user wrote it', () => {
+    const card = createCard(db, { term: '　ｶﾞｲｺｸｼﾞﾝ ' }, T0);
+    expect(card.term).toBe('ｶﾞｲｺｸｼﾞﾝ');
+    expect(card.termNormalized).toBe('ガイコクジン');
+  });
+
+  test('a long Japanese sentence is accepted unchanged', () => {
+    const sentence = '次の駅で乗り換えてください。お忘れ物のないようご注意ください。';
+    expect(createCard(db, { term: sentence }, T0).term).toBe(sentence);
+  });
+
+  test('blank optional fields are stored as empty (null), filled ones are trimmed', () => {
+    const card = createCard(
+      db,
+      { term: '改札', reading: ' かいさつ ', meaning: '   ', nuance: '', notes: '　' },
+      T0,
+    );
+    expect(card).toMatchObject({ reading: 'かいさつ', meaning: null, nuance: null, notes: null });
+  });
+
+  test('blank example rows are dropped and the rest are trimmed', () => {
+    const card = createCard(
+      db,
+      {
+        term: '改札',
+        examples: [
+          { ja: '', en: ' ' },
+          { ja: ' 改札で待ってて。', en: 'Wait at the ticket gate. ' },
+        ],
+      },
+      T0,
+    );
+    expect(card.examples).toEqual([{ ja: '改札で待ってて。', en: 'Wait at the ticket gate.' }]);
+  });
+
+  test('an example with a translation but no Japanese is rejected, not silently dropped', () => {
+    expectAppError(
+      () => createCard(db, { term: '改札', examples: [{ ja: ' ', en: 'Ticket gate' }] }, T0),
+      'card/example-missing-japanese',
+    );
+    expect(count('cards')).toBe(0);
+  });
+
+  test('the same word can be added twice (duplicates are warned about later, not blocked)', () => {
+    createCard(db, { term: '駅' }, T0);
+    createCard(db, { term: '駅' }, T1);
+    expect(listCards(db, null)).toHaveLength(2);
+  });
+
+  test('each card gets its own unique ID', () => {
+    const ids = new Set(Array.from({ length: 20 }, () => createCard(db, { term: '駅' }, T0).id));
+    expect(ids.size).toBe(20);
+  });
+
+  test('cards created without a source are marked as manual', () => {
+    expect(createCard(db, { term: '駅' }, T0).source).toBe('manual');
+  });
+});
+
+describe('getCard and listCards', () => {
+  test('an unknown ID returns null', () => {
+    expect(getCard(db, 'missing')).toBeNull();
+  });
+
+  test('the Inbox lists newest cards first', () => {
+    const older = createCard(db, { term: '駅' }, T0);
+    const newer = createCard(db, { term: '電車' }, T1);
+    expect(listCards(db, null).map((c) => c.id)).toEqual([newer.id, older.id]);
+  });
+
+  test('a folder lists only its own cards, not the Inbox or other folders', () => {
+    addFolder('a');
+    addFolder('b');
+    const inA = createCard(db, { term: 'A', folderId: 'a' }, T0);
+    createCard(db, { term: 'B', folderId: 'b' }, T0);
+    createCard(db, { term: 'Inbox' }, T0);
+    expect(listCards(db, 'a').map((c) => c.id)).toEqual([inA.id]);
+  });
+});
+
+describe('updateCard', () => {
+  test('editing content never resets learning progress', () => {
+    const card = createCard(db, { term: '改札' }, T0);
+    sqlite.prepare('UPDATE review_states SET reps = 9, lapses = 2, state = 2 WHERE card_id = ?').run(card.id);
+    const before = progressOf(card.id);
+
+    updateCard(db, card.id, { term: '改札口', meaning: 'ticket gate' }, T1);
+
+    expect(progressOf(card.id)).toEqual(before);
+  });
+
+  test('editing content does not move the card to another folder', () => {
+    addFolder('station');
+    const card = createCard(db, { term: '改札', folderId: 'station' }, T0);
+    expect(updateCard(db, card.id, { meaning: 'ticket gate' }, T1).folderId).toBe('station');
+  });
+
+  test('fields that are not mentioned stay unchanged', () => {
+    const card = createCard(db, { term: '改札', reading: 'かいさつ', notes: 'Shinjuku' }, T0);
+    const updated = updateCard(db, card.id, { meaning: 'ticket gate' }, T1);
+    expect(updated).toMatchObject({ term: '改札', reading: 'かいさつ', notes: 'Shinjuku', meaning: 'ticket gate' });
+  });
+
+  test('a field can be cleared with null or blank text', () => {
+    const card = createCard(db, { term: '改札', reading: 'かいさつ', notes: 'x' }, T0);
+    const updated = updateCard(db, card.id, { reading: null, notes: '  ' }, T1);
+    expect(updated).toMatchObject({ reading: null, notes: null });
+  });
+
+  test('changing the term also updates its search key', () => {
+    const card = createCard(db, { term: '駅' }, T0);
+    expect(updateCard(db, card.id, { term: 'ＪＲ' }, T1).termNormalized).toBe('jr');
+  });
+
+  test('a blank term is rejected and the card keeps its old content', () => {
+    const card = createCard(db, { term: '改札' }, T0);
+    expectAppError(() => updateCard(db, card.id, { term: '　', meaning: 'x' }, T1), 'card/term-empty');
+    expect(getCard(db, card.id)).toMatchObject({ term: '改札', meaning: null });
+  });
+
+  test('an edit records when it happened, and keeps the creation time', () => {
+    const card = createCard(db, { term: '改札' }, T0);
+    const updated = updateCard(db, card.id, { meaning: 'ticket gate' }, T1);
+    expect(updated.updatedAt).toEqual(T1);
+    expect(updated.createdAt).toEqual(T0);
+  });
+
+  test('an unknown or deleted card cannot be edited', () => {
+    expectAppError(() => updateCard(db, 'missing', { meaning: 'x' }, T1), 'card/not-found');
+    const card = createCard(db, { term: '駅' }, T0);
+    deleteCard(db, card.id, T1);
+    expectAppError(() => updateCard(db, card.id, { meaning: 'x' }, T2), 'card/not-found');
+  });
+});
+
+describe('deleteCard', () => {
+  test('a deleted card disappears from the Inbox and from getCard', () => {
+    const card = createCard(db, { term: '駅' }, T0);
+    deleteCard(db, card.id, T1);
+    expect(getCard(db, card.id)).toBeNull();
+    expect(listCards(db, null)).toEqual([]);
+  });
+
+  test('deleting is soft: the row and its progress stay in the database (for sync and undo)', () => {
+    const card = createCard(db, { term: '駅' }, T0);
+    deleteCard(db, card.id, T1);
+    expect(sqlite.prepare('SELECT deleted_at FROM cards WHERE id = ?').get(card.id)).toEqual({
+      deleted_at: T1.getTime(),
+    });
+    expect(progressOf(card.id)).toBeDefined();
+  });
+
+  test('deleting twice (e.g. a double tap) is harmless and keeps the first deletion time', () => {
+    const card = createCard(db, { term: '駅' }, T0);
+    deleteCard(db, card.id, T1);
+    expect(() => deleteCard(db, card.id, T2)).not.toThrow();
+    expect(sqlite.prepare('SELECT deleted_at FROM cards WHERE id = ?').get(card.id)).toEqual({
+      deleted_at: T1.getTime(),
+    });
+  });
+
+  test('deleting an unknown card is an error', () => {
+    expectAppError(() => deleteCard(db, 'missing', T1), 'card/not-found');
+  });
+
+  test('deleting one card leaves the others untouched', () => {
+    const keep = createCard(db, { term: '電車' }, T0);
+    const remove = createCard(db, { term: '駅' }, T0);
+    deleteCard(db, remove.id, T1);
+    expect(listCards(db, null).map((c) => c.id)).toEqual([keep.id]);
+  });
+});

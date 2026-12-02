@@ -24,28 +24,42 @@ Node: `>= 22.13` (see `mobile/.nvmrc`). Target: Expo Go on a physical iPhone.
 
 ## Repository layout
 
+Frontend and backend are separate top-level folders that only talk over the network. Both use the same layers (adopted from the language-platform backend): **entry point → core (business rules) → repository (outside world)**, and dependencies only point that way.
+
 ```text
-mobile/           Frontend: the Expo app, incl. the on-device SQLite DB (own package.json, tsconfig, configs). Run npm commands here.
+mobile/                Frontend: the Expo app, incl. the on-device SQLite DB. Run npm commands here.
   src/
-    app/          Expo Router routes and layouts ONLY (thin screens)
-    components/ui/ Shared, presentational UI primitives
-    features/<name>/ Feature code: flashcards, folders, study, capture, ...
-    db/           client.ts, schema.ts, migrations/ (local SQLite via Drizzle)
-    lib/          Configured clients for external libraries (supabase, ...)
-    global.css    Tailwind entry (imported once in src/app/_layout.tsx)
+    app/               Routes/screens ONLY: thin, no business logic or queries ("handlers")
+    features/<name>/   One folder per feature, layered inside:
+      <name>Service.ts     core: business rules and validation; receives `db` as a parameter
+      <name>Repository.ts  data access: Drizzle queries only, no rules
+      use<Thing>.ts        hooks connecting screens to services/live queries
+      components/          feature UI
+      *.test.ts            tests next to the code
+    components/ui/     Shared, presentational UI primitives
+    db/                client.ts, schema.ts, migrations/, migrateSafely.ts (shared infrastructure)
+    lib/               App-wide helpers (errors.ts: AppError) and configured clients
+    global.css         Tailwind entry (imported once in src/app/_layout.tsx)
   assets/images/
-supabase/         Backend (server). functions/ (Deno), migrations/ (cloud Postgres), config.toml: added from Phase 6. Never imported by mobile/.
-docs/             product.md, development-plan.md
-.claude/          rules/ (scoped instructions), hooks/, settings.json
+supabase/              Backend (server), added from Phase 6. Never imported by mobile/.
+  functions/
+    _shared/           withAuth (auth wrapper), errors, logger (no tokens/user content), gemini client
+    <function>/        index.ts = handler (parse, call core, respond); core.ts = rules
+  migrations/          Cloud Postgres schema with Row Level Security
+docs/                  product.md, development-plan.md, api/<function>.md (spec before each Edge Function)
+.claude/               rules/ (scoped instructions), hooks/, settings.json
 ```
 
-**No empty folders.** Create a folder when its first file is added. A feature folder holds its own `repository.ts` (queries), `hooks.ts`, `components/` and pure logic files. Move code to shared folders (`components/ui`, `hooks/`, `utils/`) only when a second feature needs it.
+**Dependency rule:** screen → hook → service → repository → db. Never the reverse; repositories never call services, and services never import React. **No empty folders:** create a folder when its first file is added. Move code to shared folders only when a second feature needs it.
 
 ## Conventions
 
 - **Imports**: use the `@/` alias for `mobile/src/` (`import { x } from '@/features/study/...'`). Use relative imports only within the same folder.
 - **Routes stay thin**: a file in `src/app/` composes components and hooks from `features/`; it holds no business logic, data access, or API calls.
-- **Separation**: UI components receive data via props or hooks. Data access lives in each feature's `repository.ts`. Pure logic (e.g. spaced-repetition scheduling) lives in plain TS functions that are easy to unit test.
+- **Separation**: UI components receive data via props or hooks. Rules live in services, queries in repositories, pure logic (e.g. scheduling) in plain TS functions.
+- **Inject the database**: services and repositories take `db` as their first parameter instead of importing the global client, so tests can pass a real in-memory database.
+- **Transactions are synchronous**: Expo's Drizzle driver runs `db.transaction(cb)` synchronously. Never pass an `async` callback (it commits before the awaited writes run); call `.run()` / `.get()` / `.all()` inside.
+- **Errors**: throw `AppError` (`src/lib/errors.ts`) with a typed `code` like `'card/term-empty'`. Screens translate the code with i18n; never show raw error text to users. Edge Functions return `{ error: { code } }` and the app translates it.
 - **Local-first**: the local SQLite DB is the source of truth for the UI. Cloud sync (Supabase) is a background concern added later; screens must never block on the network.
 - **Naming**: components `PascalCase.tsx`; hooks `useThing.ts`; other files `camelCase.ts`; route files follow Expo Router conventions (`kebab-case`, `[param]`, `_layout`).
 - **TypeScript**: strict mode; no `any` without a comment explaining why. Prefer `type` over `interface` unless extending.

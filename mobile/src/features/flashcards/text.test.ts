@@ -1,0 +1,46 @@
+import { cleanOptionalText, normalizeTerm } from './text';
+
+describe('normalizeTerm (search and duplicate key)', () => {
+  test('full-width Latin letters and digits match their half-width forms', () => {
+    expect(normalizeTerm('ＪＲ１２３')).toBe(normalizeTerm('JR123'));
+  });
+
+  test('half-width katakana matches full-width katakana, including voiced marks', () => {
+    expect(normalizeTerm('ｶﾞｲｺｸｼﾞﾝ')).toBe('ガイコクジン');
+  });
+
+  test('upper- and lower-case Latin letters match', () => {
+    expect(normalizeTerm('OK')).toBe(normalizeTerm('ok'));
+  });
+
+  test('surrounding spaces (ASCII and Japanese full-width) are ignored', () => {
+    expect(normalizeTerm('　 駅 　')).toBe('駅');
+  });
+
+  test('runs of spaces inside an expression count as one space', () => {
+    expect(normalizeTerm('お 疲れ　　様')).toBe('お 疲れ 様');
+  });
+
+  test('hiragana and katakana stay different (they can be different words)', () => {
+    expect(normalizeTerm('かき')).not.toBe(normalizeTerm('カキ'));
+  });
+
+  test('kanji are kept as written', () => {
+    expect(normalizeTerm('乗り換え')).toBe('乗り換え');
+  });
+});
+
+describe('cleanOptionalText', () => {
+  test('blank input (incl. full-width spaces) becomes null', () => {
+    expect(cleanOptionalText(' 　 ')).toBeNull();
+  });
+
+  test('"not provided" (undefined) is kept distinct from "cleared" (null)', () => {
+    expect(cleanOptionalText(undefined)).toBeUndefined();
+    expect(cleanOptionalText(null)).toBeNull();
+  });
+
+  test('text is trimmed but otherwise unchanged', () => {
+    expect(cleanOptionalText('  ticket gate　')).toBe('ticket gate');
+  });
+});

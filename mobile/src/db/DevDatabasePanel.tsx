@@ -1,40 +1,48 @@
-// TEMPORARY (Tasks 1.2–1.3): proves the schema works on the device. Remove in Phase 2.
+// TEMPORARY (Tasks 1.2–1.3): exercises the card service on the device. Removed in Phase 2.
 import { count, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { Pressable, Text, View } from 'react-native';
 
+import { createCard, deleteCard, listCards } from '@/features/flashcards/cardService';
+
 import { db } from './client';
-import { newId } from './ids';
-import { cards, reviewStates } from './schema';
+import { cards } from './schema';
 
-const SAMPLE_TERMS = ['改札', '駅', '電車', '乗り換え', '終点'];
-
-function addTestCard(n: number) {
-  const term = SAMPLE_TERMS[n % SAMPLE_TERMS.length];
-  const cardId = newId();
-  db.transaction((tx) => {
-    tx.insert(cards).values({ id: cardId, term, termNormalized: term }).run();
-    tx.insert(reviewStates).values({ cardId, due: new Date() }).run();
-  });
-}
+// Includes half-width katakana and full-width letters to exercise normalization on Hermes.
+const SAMPLE_TERMS = ['改札', 'ｶﾞｲｺｸｼﾞﾝ', 'ＪＲ線', '乗り換え', '終点'];
 
 export function DevDatabasePanel() {
   const { data, error } = useLiveQuery(
     db.select({ value: count() }).from(cards).where(isNull(cards.deletedAt)),
   );
   const total = data[0]?.value ?? 0;
+  const newest = total > 0 ? listCards(db, null)[0] : undefined;
 
   return (
     <View className="mt-8 items-center">
       <Text className="text-sm text-slate-400">
-        {error ? `DB error: ${error.message}` : `Database ready · ${total} cards`}
+        {error ? `DB error: ${error.message}` : `Database ready · ${total} cards in Inbox`}
       </Text>
-      <Pressable
-        onPress={() => addTestCard(total)}
-        className="mt-3 rounded-full bg-slate-900 px-5 py-2 active:opacity-70"
-      >
-        <Text className="font-semibold text-white">Add test card</Text>
-      </Pressable>
+      {newest && (
+        <Text className="mt-1 text-sm text-slate-400">
+          Newest: {newest.term} → {newest.termNormalized}
+        </Text>
+      )}
+      <View className="mt-3 flex-row gap-3">
+        <Pressable
+          onPress={() => createCard(db, { term: SAMPLE_TERMS[total % SAMPLE_TERMS.length] })}
+          className="rounded-full bg-slate-900 px-5 py-2 active:opacity-70"
+        >
+          <Text className="font-semibold text-white">Add test card</Text>
+        </Pressable>
+        <Pressable
+          disabled={!newest}
+          onPress={() => newest && deleteCard(db, newest.id)}
+          className="rounded-full border border-slate-300 px-5 py-2 active:opacity-70 disabled:opacity-40"
+        >
+          <Text className="font-semibold text-slate-700">Delete newest</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
