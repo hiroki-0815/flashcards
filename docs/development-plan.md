@@ -181,7 +181,7 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
   - ✅ A temporary dev button inserts a card and lists the count; the count survives restarting the app.
 - [x] **1.3** Card service + repository: create (with its `review_states` row, into the Inbox unless a folder is given), read, update, soft delete. Rules in `cardService.ts`, queries in `cardRepository.ts`, `db` injected, `AppError` codes. IDs via `newId()`.
   - ✅ Works through the dev screen. The temporary screen is removed afterwards.
-- [ ] **1.4** CI: GitHub Actions runs `npm run check` (typecheck, lint, tests) in `mobile/` on every push and pull request.
+- [x] **1.4** CI: GitHub Actions runs `npm run check` (typecheck, lint, tests) in `mobile/` on every push and pull request.
   - ✅ A push with a failing test shows a red check on GitHub.
 
 ### Phase 2: Manual cards and Inbox

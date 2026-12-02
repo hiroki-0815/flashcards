@@ -64,6 +64,7 @@ mobile/       Expo app: src/ (app/ routes, features/, components/, db/, lib/), a
 supabase/     Backend (server): Edge Functions, cloud Postgres migrations. See supabase/README.md
 docs/         Product vision and development plan
 .claude/      Claude Code rules, hooks and settings
+.github/      CI: typecheck, lint and tests on every push and pull request
 ```
 
 Folders are created when their first file is added; there are no empty placeholder folders. Architecture and coding conventions are documented in [CLAUDE.md](./CLAUDE.md).
