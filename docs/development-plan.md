@@ -3,7 +3,7 @@
 > **Collect throughout the day. Memorize on the way.**
 >
 > Status: drafted 2026-12-02, awaiting approval. Tick tasks off as they are completed.
-> Open questions are listed at the end.
+> Open questions are listed at the end. For what the app is and why, see [product.md](product.md).
 
 ## 1. Starting point (2026-12-02)
 

@@ -4,7 +4,10 @@
 
 iOS-first Japanese vocabulary flashcard app. Learners collect words (image recognition, text recognition, manual entry), organize them into folders, and study during their commute.
 
-Roadmap, architecture decisions and data model: [docs/development-plan.md](docs/development-plan.md). Read it before starting a task, and tick off tasks there when done.
+- Product vision, value and principles: [docs/product.md](docs/product.md). Use its principles to decide trade-offs.
+- Roadmap, architecture decisions and data model: [docs/development-plan.md](docs/development-plan.md). Read it before starting a task.
+
+**Keep both docs current in the same commit as the code change:** tick off finished tasks in the plan. When a change adds, removes or changes a user-facing feature or a product decision, update `docs/product.md` (feature status and decision log).
 
 ## Stack
 

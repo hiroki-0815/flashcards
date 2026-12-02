@@ -1,0 +1,94 @@
+# Product — the bigger picture
+
+> **Collect throughout the day. Memorize on the way.**
+
+This file describes what the app is, who it is for and why it exists. It changes rarely. Update it whenever a change affects the product: a user-facing feature is added, removed or changed, or a product decision is made. Record each update in the decision log at the bottom. For *how* and *when* things get built, see [development-plan.md](development-plan.md).
+
+## What the app is
+
+An iOS-first Japanese vocabulary app. Learners save the words they meet in their own lives into a personal library and memorize them in short sessions, mainly on the train.
+
+It is a flashcard app built for one language. The **personal vocabulary library** and a **convenient way to memorize it** are the product. AI is the tool that makes filling the library effortless. It is not the product itself.
+
+## The problem
+
+Japanese learners run into unfamiliar words all day: on menus, signs, packaging, in manga, books and screenshots, and in the objects around them. Most of those words are lost because:
+
+- Writing a good flashcard by hand (word, reading, meaning, example) takes too long in the moment.
+- Generic word lists don't contain the words *this* learner actually meets.
+- Study time is short and fragmented, often a few minutes on a crowded train with one free hand and a weak connection.
+- Existing flashcard apps are general-purpose. They don't understand Japanese (readings, kanji vs kana) or the effort of making cards.
+
+## Who it is for
+
+Japanese learners who:
+
+- Meet unfamiliar words throughout their daily life.
+- Want to learn vocabulary tied to their own experiences.
+- Have little time for dedicated study and study while commuting.
+- Find making flashcards by hand tedious.
+- Want to organize vocabulary their own way.
+- Need review to work without a reliable internet connection.
+
+**Goal:** this app becomes the one place a learner keeps *every* Japanese word they want to remember.
+
+## Value
+
+| For the learner | How the app delivers it |
+|---|---|
+| Capture a word in seconds | Photograph objects or Japanese text, or type a word, and AI suggests the reading, meaning and examples. Only the chosen words become cards. |
+| Words that matter to *me* | The library is built from the learner's own life, not a textbook list. |
+| My library, my way | Nested folders, an Inbox for unsorted words, moving, search, filters, duplicate warnings. Everything is editable. |
+| Remember it | Spaced repetition (FSRS), daily review, pronunciation, progress tracking. |
+| Study anywhere | Short timed sessions, one-handed, fully offline, resumes after interruption. |
+
+## The core loop
+
+1. **Collect.** During the day, capture words from photos, text or by typing. They land in the Inbox.
+2. **Organize.** When there is time, sort words into folders and edit or enrich the cards.
+3. **Memorize.** On the commute, run a short review session. Spaced repetition decides what comes up.
+
+## Product principles
+
+Use these to decide trade-offs:
+
+1. **The library is the product; AI is the assistant.** Every feature must work without AI. AI output is a suggestion the user can edit, never saved without their choice.
+2. **The user owns and controls their vocabulary.** Full editing, their own organization. Organizing must never destroy learning progress.
+3. **Built for the train.** Offline first, one hand, minimal taps, sessions of a few minutes, no lost progress.
+4. **Low friction to collect.** Capturing a word should take seconds. Sorting can happen later (Inbox).
+5. **Japanese-first.** Readings, kanji and kana, natural examples, Japanese pronunciation are first-class, not an afterthought.
+6. **Simple over clever.** Add features and complexity only when real use shows the need.
+
+## What the app is not
+
+- Not a course, textbook or grammar curriculum. It holds the learner's own vocabulary.
+- Not a general-purpose flashcard app for every subject.
+- Not an AI chat tutor.
+- Not dependent on the network for studying.
+
+## Features and status
+
+Update the status whenever a feature ships or changes. Statuses: `planned`, `in progress`, `done`, `deferred`.
+
+| Feature | Milestone | Status |
+|---|---|---|
+| Manual card creation and editing | MVP-1 | planned |
+| Inbox for unsorted words | MVP-1 | planned |
+| Nested folders, move and multi-select | MVP-1 | planned |
+| Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | planned |
+| Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
+| Search, filter, sort, duplicate warnings | MVP-1 | planned |
+| AI help for manual entry (reading, meaning, examples) | MVP-2 | planned |
+| Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
+| Cloud backup and sync | Later | deferred |
+| Accounts (beyond anonymous) | Later | deferred |
+| Community: publish, discover, save, share, report collections | Later | deferred |
+
+## Decision log
+
+Newest first. Record product-level decisions here (what and why), not implementation details.
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-02 | Ship offline flashcards (MVP-1) before AI features (MVP-2) | The library is the core product; AI results need a library to land in; real commute use will shape the AI design. |
+| 2026-12-02 | Community and sharing deferred past MVP | Not needed to prove the core loop. |
