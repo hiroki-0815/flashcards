@@ -15,6 +15,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-css-interop": "0.2.7",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
@@ -43,17 +44,21 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "doctor": "npx expo-doctor@latest",
-    "check": "npm run typecheck && npm run lint && npm test -- --silent",
+    "check": "pnpm typecheck && pnpm lint && pnpm test --silent",
     "db:generate": "drizzle-kit generate",
     "test": "jest",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "expo-doctor": "pnpm dlx expo-doctor@latest"
   },
   "private": true,
   "jest": {
     "preset": "jest-expo",
     "setupFiles": [
       "./jest.setup.ts"
+    ],
+    "transformIgnorePatterns": [
+      "node_modules/(?!(.pnpm|(jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|standard-navigation))"
     ]
-  }
+  },
+  "packageManager": "pnpm@12.25.1"
 }

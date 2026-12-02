@@ -24,5 +24,5 @@ Tests exist to find bugs and protect behavior, not to be green. A passing test t
 
 ## Mechanics
 
-- Jest with the `jest-expo` preset. Run `npm test` in `mobile/` (`npm run check` includes it, so the Stop hook runs it too).
+- Jest with the `jest-expo` preset. Run `pnpm test` in `mobile/` (`pnpm check` includes it, so the Stop hook runs it too).
 - Put tests next to the code as `name.test.ts`. **Never inside `src/app/`**: Expo Router would treat them as screens.

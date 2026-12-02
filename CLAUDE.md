@@ -27,7 +27,7 @@ Node: `>= 22.13` (see `mobile/.nvmrc`). Target: Expo Go on a physical iPhone.
 Frontend and backend are separate top-level folders that only talk over the network. Both use the same layers (adopted from the language-platform backend): **entry point → core (business rules) → repository (outside world)**, and dependencies only point that way.
 
 ```text
-mobile/                Frontend: the Expo app, incl. the on-device SQLite DB. Run npm commands here.
+mobile/                Frontend: the Expo app, incl. the on-device SQLite DB. Uses **pnpm** (never npm/npx); run commands here.
   src/
     app/               Routes/screens ONLY: thin, no business logic or queries ("handlers")
     features/<name>/   One folder per feature, layered inside:
@@ -63,7 +63,8 @@ docs/                  product.md, development-plan.md, api/<function>.md (spec 
 - **Local-first**: the local SQLite DB is the source of truth for the UI. Cloud sync (Supabase) is a background concern added later; screens must never block on the network.
 - **Naming**: components `PascalCase.tsx`; hooks `useThing.ts`; other files `camelCase.ts`; route files follow Expo Router conventions (`kebab-case`, `[param]`, `_layout`).
 - **TypeScript**: strict mode; no `any` without a comment explaining why. Prefer `type` over `interface` unless extending.
-- **Dependencies**: add with `npx expo install <pkg>` (from `mobile/`) so versions match the SDK. Check that a native module is included in Expo Go before adopting it; otherwise discuss first (it forces a dev build).
+- **pnpm isolated installs**: the app can only import packages listed in its own `package.json`. If a bundle fails with `Unable to resolve <pkg>` from generated code (e.g. NativeWind's `react-native-css-interop`), add that package directly at the version already in the lockfile.
+- **Dependencies**: add with `pnpm expo install <pkg>` (from `mobile/`; `pnpm dlx` instead of `npx`) so versions match the SDK. Check that a native module is included in Expo Go before adopting it; otherwise discuss first (it forces a dev build).
 
 ## Secrets
 
@@ -75,18 +76,18 @@ docs/                  product.md, development-plan.md, api/<function>.md (spec 
 
 ```bash
 cd mobile
-npm run check    # tsc --noEmit + expo lint + jest (unit tests)
-npm test         # unit tests only (see .claude/rules/testing.md)
-npm run doctor   # expo-doctor (after dependency or config changes)
-npm run db:generate  # after changing src/db/schema.ts; never edit generated migrations
+pnpm check           # tsc --noEmit + expo lint + jest (unit tests)
+pnpm test            # unit tests only (see .claude/rules/testing.md)
+pnpm run expo-doctor # after dependency or config changes (`pnpm doctor` is pnpm's own command)
+pnpm db:generate     # after changing src/db/schema.ts; never edit generated migrations
 ```
 
 **Migrations:** never edit or regenerate a migration that may already have run on a device; add a new one. The app applies them through `migrateSafely` (foreign keys off outside the transaction), so generated table rebuilds can't cascade-delete data. `src/db/schema.test.ts` checks that existing data survives every migration.
 
-A Stop hook (`.claude/hooks/check-mobile.sh`) runs `npm run check` automatically when `mobile/` has uncommitted changes, and blocks finishing while it fails.
-GitHub Actions (`.github/workflows/ci.yml`) runs the same `npm run check` on every push to `main` and every pull request. After pushing, check the run (`gh run list`) and fix any failure.
+A Stop hook (`.claude/hooks/check-mobile.sh`) runs `pnpm check` automatically when `mobile/` has uncommitted changes, and blocks finishing while it fails.
+GitHub Actions (`.github/workflows/ci.yml`) runs the same `pnpm check` on every push to `main` and every pull request. After pushing, check the run (`gh run list`) and fix any failure.
 
-**Tell the user when to restart the dev server.** `.ts`/`.tsx` edits hot-reload. Changes to `metro.config.js`, `babel.config.js`, `tailwind.config.js`, `app.json`, `.env` or installed packages need `npx expo start --clear`. When a change needs it, end the reply with a clearly marked "Restart needed" line and the command.
+**Tell the user when to restart the dev server.** `.ts`/`.tsx` edits hot-reload. Changes to `metro.config.js`, `babel.config.js`, `tailwind.config.js`, `app.json`, `.env` or installed packages need `pnpm expo start --clear`. When a change needs it, end the reply with a clearly marked "Restart needed" line and the command.
 
 ## Not yet implemented (do not add without being asked)
 

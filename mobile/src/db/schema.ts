@@ -1,5 +1,5 @@
 // Drizzle table definitions for the local SQLite database.
-// After changing this file, run `npm run db:generate` to create a migration.
+// After changing this file, run `pnpm db:generate` to create a migration.
 //
 // Sync-ready conventions (see docs/development-plan.md §3):
 // - IDs are UUIDs generated on the device: use newId() from './ids' when inserting.

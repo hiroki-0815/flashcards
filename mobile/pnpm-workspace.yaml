@@ -1,0 +1,9 @@
+# pnpm settings for the mobile app.
+# Install scripts are denied for these: they only verify or rebuild binaries the packages
+# already ship prebuilt (esbuild for drizzle-kit, @parcel/watcher for tooling). Typecheck,
+# lint, tests, drizzle-kit and the Metro bundle are verified to work without them.
+allowBuilds:
+  '@parcel/watcher': false
+  esbuild: false
+minimumReleaseAgeExclude:
+  - react-native-gesture-handler@3.5.1

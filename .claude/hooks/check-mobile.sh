@@ -17,18 +17,18 @@ export NVM_DIR="$HOME/.nvm"
 # shellcheck disable=SC1091
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" && nvm use --silent >/dev/null 2>&1
 
-if out=$(npm run --silent check 2>&1); then
+if out=$(pnpm --silent check 2>&1); then
   exit 0
 fi
 
 if [ "$stop_hook_active" = "true" ]; then
   # Already blocked once this turn: don't loop forever, warn the user instead.
-  jq -n '{systemMessage: "⚠️ mobile/: typecheck, lint or tests are still failing. Run `cd mobile && npm run check`."}'
+  jq -n '{systemMessage: "⚠️ mobile/: typecheck, lint or tests are still failing. Run `cd mobile && pnpm check`."}'
   exit 0
 fi
 
 {
-  echo "npm run check failed in mobile/ (typecheck, lint or tests). Fix the code before finishing; never weaken a test to pass:"
+  echo "pnpm check failed in mobile/ (typecheck, lint or tests). Fix the code before finishing; never weaken a test to pass:"
   printf '%s\n' "$out" | tail -n 60
 } >&2
 exit 2
