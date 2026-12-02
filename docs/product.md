@@ -78,7 +78,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | planned |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | planned |
-| App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | planned |
+| App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | in progress (follows the phone; Settings switch in Task 4.8) |
 | AI help for manual entry (reading, meaning, examples) | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
 | Cloud backup and sync | Later | deferred |

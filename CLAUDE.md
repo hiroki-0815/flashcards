@@ -38,7 +38,7 @@ mobile/                Frontend: the Expo app, incl. the on-device SQLite DB. Us
       *.test.ts            tests next to the code
     components/ui/     Shared, presentational UI primitives
     db/                client.ts, schema.ts, migrations/, migrateSafely.ts (shared infrastructure)
-    lib/               App-wide helpers (errors.ts: AppError) and configured clients
+    lib/               App-wide helpers: errors.ts (AppError), i18n/ (en/ and ja/ text, one file per page; see .claude/rules/i18n.md)
     global.css         Tailwind entry (imported once in src/app/_layout.tsx)
   assets/images/
 supabase/              Backend (server), added from Phase 6. Never imported by mobile/.

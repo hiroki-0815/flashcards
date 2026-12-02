@@ -1,4 +1,5 @@
-// TEMPORARY (Tasks 1.2–1.3): exercises the card service on the device. Removed in Phase 2.
+// TEMPORARY developer panel (Tasks 1.2–1.3), removed in Task 2.2. Not user-facing, so its
+// text is intentionally not translated.
 import { count, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { Pressable, Text, View } from 'react-native';

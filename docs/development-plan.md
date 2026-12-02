@@ -185,7 +185,7 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
   - ✅ A push with a failing test shows a red check on GitHub.
 
 ### Phase 2: Manual cards and Inbox
-- [ ] **2.0** Language foundation: `i18next`, `react-i18next` and `expo-localization` (pure JS, Expo Go OK). English and Japanese dictionaries with typed keys. Follow the phone's language by default. Convert the Hello World screen.
+- [x] **2.0** Language foundation: `i18next`, `react-i18next` and `expo-localization` (pure JS, Expo Go OK). English and Japanese dictionaries with typed keys. Follow the phone's language by default. Convert the Hello World screen.
   - ✅ Switching the iPhone's language between English and Japanese changes the app's text. Typecheck fails if a Japanese key is missing.
   - From here on, every task adds its English and Japanese strings together. No hard-coded UI text.
 - [ ] **2.1** Tab navigation (Today, Library, Settings) with placeholder screens.
