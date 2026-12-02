@@ -48,6 +48,7 @@ While the server runs: shake the phone for the developer menu, press `r` in the 
 | `npm run typecheck` | TypeScript check (`tsc --noEmit`) |
 | `npm run lint` | ESLint via `expo lint` |
 | `npm run check` | Typecheck + lint |
+| `npm run db:generate` | Create a migration after changing `src/db/schema.ts` |
 | `npm run doctor` | Expo compatibility checks (`expo-doctor`) |
 
 ## Adding dependencies

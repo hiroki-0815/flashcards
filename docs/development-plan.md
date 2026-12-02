@@ -170,9 +170,9 @@ Every task ends with the app running on an iPhone and checks passing. Tests use 
   - ✅ `cd mobile && npm start` shows Hello World. Typecheck and lint pass.
 
 ### Phase 1: Local database foundation
-- [ ] **1.1** Install `expo-sqlite`, `drizzle-orm` and `drizzle-kit`, and add the migration bundling setup.
+- [x] **1.1** Install `expo-sqlite`, `drizzle-orm` and `drizzle-kit`, and add the migration bundling setup. (Done: Drizzle stable 0.45 / kit 0.31; first migration creates an `app_settings` key-value table; `DatabaseGate` runs migrations before rendering.)
   - ✅ The app opens the database and runs migrations at startup.
-- [ ] **1.2** Schema for `folders`, `cards` and `review_states`, plus the first migration.
+- [ ] **1.2** Schema for `folders`, `cards` and `review_states`, plus their migration.
   - ✅ A temporary dev button inserts a card and lists the count; the count survives restarting the app.
 - [ ] **1.3** Card repository: create, read, update, soft delete. UUIDs and timestamps set in one place.
   - ✅ Works through the dev screen. The temporary screen is removed afterwards.

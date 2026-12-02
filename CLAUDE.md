@@ -63,9 +63,12 @@ docs/             product.md, development-plan.md
 cd mobile
 npm run check    # tsc --noEmit + expo lint
 npm run doctor   # expo-doctor (after dependency or config changes)
+npm run db:generate  # after changing src/db/schema.ts; never edit generated migrations
 ```
 
 A Stop hook (`.claude/hooks/check-mobile.sh`) runs `npm run check` automatically when `mobile/` has uncommitted changes, and blocks finishing while it fails.
+
+**Tell the user when to restart the dev server.** `.ts`/`.tsx` edits hot-reload. Changes to `metro.config.js`, `babel.config.js`, `tailwind.config.js`, `app.json`, `.env` or installed packages need `npx expo start --clear`. When a change needs it, end the reply with a clearly marked "Restart needed" line and the command.
 
 ## Not yet implemented (do not add without being asked)
 
