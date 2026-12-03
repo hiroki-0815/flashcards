@@ -7,6 +7,7 @@ import type { CardContentInput } from '@/features/cards/cardService';
 import { CardFormScreen } from '@/features/cards/components/CardFormScreen';
 import { useCreateCard } from '@/features/cards/useCardActions';
 import { usePickFolder } from '@/features/library/usePickFolder';
+import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 import { useFolder } from '@/features/library/useFolders';
 import { showToast } from '@/lib/toast';
 
@@ -18,6 +19,7 @@ export default function NewCardScreen() {
   const folder = useFolder(folderId ?? '');
   const placeName = folder ? folder.name : t('library.inboxTitle');
   const createCard = useCreateCard();
+  const language = useLearningLanguage();
   const pickFolder = usePickFolder();
 
   const save = useCallback(
@@ -44,6 +46,7 @@ export default function NewCardScreen() {
     <CardFormScreen
       title={t('cardForm.newTitle')}
       onSave={save}
+      language={language}
       fallback={fallback}
       destination={{ name: placeName, isInbox: !folder, onPress: () => void chooseFolder() }}
     />

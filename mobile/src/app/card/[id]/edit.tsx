@@ -40,6 +40,7 @@ export default function EditCardScreen() {
       title={t('cardForm.editTitle')}
       initial={toFormValues(card)}
       onSave={save}
+      language={card.language}
       fallback={{ pathname: '/card/[id]', params: { id } }}
     />
   );

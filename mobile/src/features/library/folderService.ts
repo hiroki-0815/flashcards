@@ -1,6 +1,7 @@
 // Folder rules (core layer). Queries live in folderRepository.ts.
 // 3.1: top-level folders. Deleting already handles subfolders (3.2) so no card can be stranded.
 import { newId } from '@/db/ids';
+import type { LearningLanguage } from '@/db/schema';
 import type { Db, DbOrTx } from '@/db/types';
 import { normalizeTerm } from '@/lib/text';
 import { AppError } from '@/lib/errors';
@@ -35,21 +36,42 @@ function cleanName(name: string): string {
 /** Same rule as card search keys: full/half width and upper/lower case don't matter. */
 const nameKey = (name: string) => normalizeTerm(name);
 
-function assertNameFree(db: DbOrTx, parentId: string | null, name: string, exceptId?: string) {
+function assertNameFree(
+  db: DbOrTx,
+  parentId: string | null,
+  language: LearningLanguage,
+  name: string,
+  exceptId?: string,
+) {
   const key = nameKey(name);
-  const taken = listActiveChildFolders(db, parentId).some(
+  const taken = listActiveChildFolders(db, parentId, language).some(
     (folder) => folder.id !== exceptId && nameKey(folder.name) === key,
   );
   if (taken) throw new AppError('folder/name-taken');
 }
 
-/** Creates a top-level folder. Names must be unique among active top-level folders. */
-export function createFolder(db: Db, name: string, now: Date = new Date()): Folder {
+/**
+ * Creates a top-level folder in one learning language's library. Names must be unique among
+ * that library's active top-level folders (each language's library is separate).
+ */
+export function createFolder(
+  db: Db,
+  name: string,
+  now: Date = new Date(),
+  language: LearningLanguage = 'ja',
+): Folder {
   const cleaned = cleanName(name);
   return db.transaction((tx) => {
-    assertNameFree(tx, null, cleaned);
+    assertNameFree(tx, null, language, cleaned);
     const id = newId();
-    insertFolder(tx, { id, name: cleaned, parentId: null, createdAt: now, updatedAt: now });
+    insertFolder(tx, {
+      id,
+      name: cleaned,
+      language,
+      parentId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
     return findActiveFolder(tx, id)!;
   });
 }
@@ -64,7 +86,7 @@ export function renameFolder(db: Db, id: string, name: string, now: Date = new D
   return db.transaction((tx) => {
     const folder = findActiveFolder(tx, id);
     if (!folder) throw new AppError('folder/not-found');
-    assertNameFree(tx, folder.parentId, cleaned, id);
+    assertNameFree(tx, folder.parentId, folder.language, cleaned, id);
     renameActiveFolder(tx, id, cleaned, now);
     return findActiveFolder(tx, id)!;
   });

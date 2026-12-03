@@ -1,7 +1,7 @@
 // Data access for folders: Drizzle queries only. Rules live in folderService.ts.
 import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 
-import { cards, folders } from '@/db/schema';
+import { cards, folders, type LearningLanguage } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
 
 export type Folder = typeof folders.$inferSelect;
@@ -14,39 +14,44 @@ export function findActiveFolder(db: DbOrTx, id: string): Folder | undefined {
   return db.select().from(folders).where(activeFolder(id)).get();
 }
 
-/** Active folders directly inside `parentId` (null = top level). */
-export function listActiveChildFolders(db: DbOrTx, parentId: string | null): Folder[] {
+/** Active folders of one learning language directly inside `parentId` (null = top level). */
+export function listActiveChildFolders(
+  db: DbOrTx,
+  parentId: string | null,
+  language: LearningLanguage,
+): Folder[] {
   return db
     .select()
     .from(folders)
     .where(
       and(
         parentId === null ? isNull(folders.parentId) : eq(folders.parentId, parentId),
+        eq(folders.language, language),
         isNull(folders.deletedAt),
       ),
     )
     .all();
 }
 
-/** Top-level folders with their number of active cards, sorted by name (A = a). */
-export function listRootFolderSummaries(db: DbOrTx): FolderSummary[] {
+/** One language's top-level folders with their active card counts, by name (A = a). */
+export function listRootFolderSummaries(db: DbOrTx, language: LearningLanguage): FolderSummary[] {
   return db
     .select({ id: folders.id, name: folders.name, cardCount: count(cards.id) })
     .from(folders)
     .leftJoin(cards, and(eq(cards.folderId, folders.id), isNull(cards.deletedAt)))
-    .where(and(isNull(folders.parentId), isNull(folders.deletedAt)))
+    .where(and(isNull(folders.parentId), eq(folders.language, language), isNull(folders.deletedAt)))
     .groupBy(folders.id)
     .orderBy(sql`${folders.name} COLLATE NOCASE`, folders.id)
     .all();
 }
 
-/** Number of active cards in the Inbox (cards without a folder). */
-export function countInboxCards(db: DbOrTx): number {
+/** Number of active cards in one language's Inbox (its cards without a folder). */
+export function countInboxCards(db: DbOrTx, language: LearningLanguage): number {
   return (
     db
       .select({ value: count() })
       .from(cards)
-      .where(and(isNull(cards.folderId), isNull(cards.deletedAt)))
+      .where(and(isNull(cards.folderId), eq(cards.language, language), isNull(cards.deletedAt)))
       .get()?.value ?? 0
   );
 }

@@ -230,7 +230,9 @@ describe('library overview queries', () => {
     const gone = createCard(db, { term: '改札', folderId: station.id }, T0);
     sqlite.prepare('UPDATE cards SET deleted_at = 1 WHERE id = ?').run(gone.id);
 
-    expect(listRootFolderSummaries(db).map(({ name, cardCount }) => [name, cardCount])).toEqual([
+    expect(
+      listRootFolderSummaries(db, 'ja').map(({ name, cardCount }) => [name, cardCount]),
+    ).toEqual([
       ['Art', 0],
       ['food', 1],
       ['Station', 1],
@@ -241,7 +243,7 @@ describe('library overview queries', () => {
     const root = createFolder(db, 'Travel', T0);
     addSubfolder('sub', root.id);
     deleteFolder(db, createFolder(db, 'Old', T0).id, T1);
-    expect(listRootFolderSummaries(db).map((f) => f.name)).toEqual(['Travel']);
+    expect(listRootFolderSummaries(db, 'ja').map((f) => f.name)).toEqual(['Travel']);
   });
 
   test('the Inbox count includes only active cards without a folder', () => {
@@ -250,6 +252,6 @@ describe('library overview queries', () => {
     createCard(db, { term: 'お茶', folderId: folder.id }, T0);
     const gone = createCard(db, { term: '改札' }, T0);
     sqlite.prepare('UPDATE cards SET deleted_at = 1 WHERE id = ?').run(gone.id);
-    expect(countInboxCards(db)).toBe(1);
+    expect(countInboxCards(db, 'ja')).toBe(1);
   });
 });

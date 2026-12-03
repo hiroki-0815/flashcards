@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, Text } from 'react-native';
 
+import type { LearningLanguage } from '@/lib/languages';
 import { goBackOr } from '@/lib/navigation';
 
 import type { CardFormValues } from '../cardFormValues';
@@ -19,6 +20,8 @@ type Props = {
   onSave: (input: CardContentInput) => void;
   /** Where to go when closing if there is no previous screen. */
   fallback: Href;
+  /** The card's language (new card: the one being learned). */
+  language: LearningLanguage;
   destination?: Destination;
 };
 
@@ -26,7 +29,7 @@ type Props = {
  * Modal screen shared by "New card" and "Edit card": Close and Save in the header, and
  * a "Discard changes?" prompt so typed input is never lost by accident.
  */
-export function CardFormScreen({ title, initial, onSave, fallback, destination }: Props) {
+export function CardFormScreen({ title, initial, onSave, fallback, language, destination }: Props) {
   const { t } = useTranslation();
   const form = useCardForm(
     useCallback(
@@ -79,7 +82,7 @@ export function CardFormScreen({ title, initial, onSave, fallback, destination }
           ),
         }}
       />
-      <CardFormFields form={form} destination={destination} />
+      <CardFormFields form={form} language={language} destination={destination} />
     </>
   );
 }

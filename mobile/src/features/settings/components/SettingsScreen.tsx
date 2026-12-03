@@ -2,7 +2,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
-import type { LearningLanguage } from '@/db/schema';
+import {
+  LANGUAGE_PROFILES,
+  LEARNING_LANGUAGES,
+  NATIVE_NAMES,
+  type LearningLanguage,
+} from '@/lib/languages';
 import colors from '@/theme/colors';
 
 import type { AppLanguageChoice } from '../settingsService';
@@ -66,10 +71,6 @@ export function SettingsScreen() {
     resetLearningLanguage,
   } = useSettings();
 
-  // Language names are written in their own language, so anyone can find theirs.
-  const japanese = t('settings.languageJapanese');
-  const english = t('settings.languageEnglish');
-
   return (
     <ScrollView
       className="flex-1 bg-field"
@@ -80,10 +81,10 @@ export function SettingsScreen() {
         testID="settings-learning"
         title={t('settings.learningTitle')}
         hint={t('settings.learningHint')}
-        choices={[
-          { value: 'ja', label: japanese },
-          { value: 'en', label: english },
-        ]}
+        choices={LEARNING_LANGUAGES.map((code) => ({
+          value: code,
+          label: LANGUAGE_PROFILES[code].nativeName,
+        }))}
         selected={learningLanguage}
         onSelect={chooseLearningLanguage}
       />
@@ -92,8 +93,8 @@ export function SettingsScreen() {
         title={t('settings.appLanguageTitle')}
         choices={[
           { value: 'system', label: t('settings.appLanguageSystem') },
-          { value: 'en', label: english },
-          { value: 'ja', label: japanese },
+          { value: 'en', label: NATIVE_NAMES.en },
+          { value: 'ja', label: NATIVE_NAMES.ja },
         ]}
         selected={appLanguage}
         onSelect={chooseAppLanguage}

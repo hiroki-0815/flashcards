@@ -82,7 +82,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | planned |
 | App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | done |
-| Learning language: Japanese or English, one library per language, switchable in Settings | MVP-1 | in progress (first-launch choice and Settings done; separate libraries per language next) |
+| Learning language: Japanese or English, one library per language, switchable in Settings | MVP-1 | done |
 | AI help for manual entry (reading, meaning, examples) | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
 | Cloud backup and sync | Later | deferred |
@@ -95,6 +95,7 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-03 | More learning languages must be addable later without reworking screens: each language's rules (name, Reading field, texts) live in one profile, and a missing entry fails the build | The user wants room to grow beyond Japanese and English; keeping language rules as data keeps each addition small and safe. |
 | 2026-12-03 | Support Japanese speakers learning English as well as learners of Japanese, from the first release. One learning language per user at a time (option A), chosen on first launch (two equal choices, nothing preselected) and changeable in Settings; each language has its own library (cards and folders); switching never deletes or mixes anything. Card fields stay the same; their language and rules follow the learning language (e.g. Reading only for Japanese words with kanji) | A much larger audience for little extra work before the AI phase. One language at a time keeps every screen and study session simple; per-card languages (option B) would complicate everything for very few users. |
 | 2026-12-03 | Folders and cards can be put in any order by drag and drop; the order is kept. The Inbox stays first. Ordering never affects learning progress | Learners group words in their own logic (a route, a lesson, a situation); a fixed A–Z or date order fights that. |
 | 2026-12-03 | Folder names must be non-empty, at most 50 characters, and unique within the same parent (ignoring upper/lower case and full/half-width); deleting a folder first shows how many cards will move to the Inbox | Two folders that look the same would confuse; telling the count before deleting makes it clear nothing is lost. |

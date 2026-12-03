@@ -118,14 +118,14 @@ test('a folder created in the picker is selected and receives the card', async (
   await openNewCard();
   await openPicker();
   await fireEvent.press(screen.getByRole('button', { name: 'New folder' }));
-  await fireEvent.changeText(screen.getByPlaceholderText('e.g. Station'), ' 駅 ');
+  await fireEvent.changeText(screen.getByPlaceholderText('e.g. 駅'), ' 駅 ');
   await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
   await act(async () => {});
   expect(screen).toHavePathname('/card/new');
   expect(destination()).toHaveAccessibleName('Save to: 駅');
 
   await saveCard('改札');
-  const [folder] = listRootFolderSummaries(db);
+  const [folder] = listRootFolderSummaries(db, 'ja');
   expect(folder).toMatchObject({ name: '駅', cardCount: 1 });
 });
 
@@ -134,10 +134,10 @@ test('a taken name in the picker shows a message, creates nothing and keeps the 
   await openNewCard();
   await openPicker();
   await fireEvent.press(screen.getByRole('button', { name: 'New folder' }));
-  await fireEvent.changeText(screen.getByPlaceholderText('e.g. Station'), 'STATION');
+  await fireEvent.changeText(screen.getByPlaceholderText('e.g. 駅'), 'STATION');
   await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
   expect(screen.getByText('A folder with this name already exists.')).toBeTruthy();
-  expect(listRootFolderSummaries(db)).toHaveLength(1);
+  expect(listRootFolderSummaries(db, 'ja')).toHaveLength(1);
 
   await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
   await act(async () => {});

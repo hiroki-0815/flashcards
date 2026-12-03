@@ -69,7 +69,7 @@ test('an invalid example shows a translated message and the screen stays open', 
   );
   await fireEvent.press(saveButton());
 
-  expect(screen.getByText('Each example needs a Japanese sentence.')).toBeTruthy();
+  expect(screen.getByText('Each example needs a sentence, not only a translation.')).toBeTruthy();
   expect(screen).toHavePathname('/card/new');
   expect(listCards(mockDb.current!, null)).toEqual([]);
 });

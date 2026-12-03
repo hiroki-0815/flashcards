@@ -3,6 +3,7 @@
 import { useCallback } from 'react';
 
 import { db } from '@/db/client';
+import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 
 import {
   createCard,
@@ -15,8 +16,13 @@ import {
 } from './cardService';
 
 /** Saves a new card (Inbox unless a folder is given). Throws AppError on invalid input. */
+/** Creates a card in the library of the language being learned. */
 export function useCreateCard() {
-  return useCallback((input: NewCardInput) => createCard(db, input, new Date()), []);
+  const language = useLearningLanguage();
+  return useCallback(
+    (input: Omit<NewCardInput, 'language'>) => createCard(db, { ...input, language }, new Date()),
+    [language],
+  );
 }
 
 /** The card as it is right now (read once, e.g. to fill the edit form). */

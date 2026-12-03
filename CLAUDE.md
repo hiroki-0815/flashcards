@@ -38,7 +38,7 @@ mobile/                Frontend: the Expo app, incl. the on-device SQLite DB. Us
       *.test.ts            tests next to the code
     components/ui/     Generic UI that knows nothing about cards or folders (TextField, ToastHost)
     db/                client.ts, schema.ts, migrations/, migrateSafely.ts (shared infrastructure)
-    lib/               App-wide non-UI helpers: errors.ts (AppError), i18n/ (en/ and ja/ text, one file per page; see .claude/rules/i18n.md), text.ts, toast.ts, navigation.ts
+    lib/               App-wide non-UI helpers: errors.ts (AppError), i18n/ (en/ and ja/ text, one file per page; see .claude/rules/i18n.md), text.ts, toast.ts, navigation.ts, languages.ts (per-learning-language rules; adding a language: see the plan's checklist)
     theme/             colors.js: design tokens shared by Tailwind and navigation options
     global.css         Tailwind entry (imported once in src/app/_layout.tsx)
   assets/images/

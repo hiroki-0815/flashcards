@@ -2,7 +2,8 @@ export const folders = {
   newTitle: 'New folder',
   renameTitle: 'Rename folder',
   nameLabel: 'Folder name',
-  namePlaceholder: 'e.g. Station',
+  // Examples in the language being learned (folder names usually match the words).
+  namePlaceholder: { ja: 'e.g. 駅', en: 'e.g. Station' },
   create: 'Create',
   created: 'Created “{{name}}”',
   rename: 'Rename',

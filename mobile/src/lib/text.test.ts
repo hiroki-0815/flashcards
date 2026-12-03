@@ -1,4 +1,4 @@
-import { cleanOptionalText, normalizeTerm } from './text';
+import { cleanOptionalText, containsKanji, normalizeTerm } from './text';
 
 describe('normalizeTerm (search and duplicate key)', () => {
   test('full-width Latin letters and digits match their half-width forms', () => {
@@ -43,4 +43,17 @@ describe('cleanOptionalText', () => {
   test('text is trimmed but otherwise unchanged', () => {
     expect(cleanOptionalText('  ticket gate　')).toBe('ticket gate');
   });
+});
+
+describe('containsKanji (does a Japanese word need a reading?)', () => {
+  test.each(['改札', '乗り換え', '駅前', '人々', '𠮷野家', 'JR線'])('%s has kanji', (text) => {
+    expect(containsKanji(text)).toBe(true);
+  });
+
+  test.each(['カメラ', 'ありがとう', 'ｶﾒﾗ', 'ＪＲ', 'OK', 'ticket gate', '123', '', '・ー〜！'])(
+    '"%s" has no kanji',
+    (text) => {
+      expect(containsKanji(text)).toBe(false);
+    },
+  );
 });

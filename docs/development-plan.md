@@ -200,8 +200,17 @@ Decided 2026-12-03 (see docs/product.md decision log). Do before more folder wor
 - [x] **2B.1** Groundwork migration, keeping all existing data: `cards.language` and `folders.language` (`'ja'` | `'en'`, existing rows → `'ja'`); example JSON renamed from `{ ja, en }` to `{ sentence, translation }` (sentence = language being learned). Tests prove every existing card, example and progress row survives.
 - [x] **2B.2** Settings screen with two choices saved on the device (`app_settings`): **Learning** (日本語 / English) and **App language** (System / English / 日本語; moved here from 4.8).
 - [x] **2B.3** First launch asks "What are you learning?" with two equal choices, 日本語 and English, nothing preselected: the learner taps one to continue. Changeable later in Settings. Installs that already have cards or folders (all Japanese) keep learning Japanese without being asked.
-- [ ] **2B.4** Everything follows the learning language: the Library, folders and new cards use it (each language its own library); the form's labels and rules adapt (Reading only for Japanese, shown when the word has kanji, otherwise folded behind "+ Add reading"; meaning written in the learner's own language; each example needs a sentence in the language being learned).
+- [x] **2B.4** Everything follows the learning language: the Library, folders and new cards use it (each language its own library); the form's labels and rules adapt (Reading only for Japanese, shown when the word has kanji, otherwise folded behind "+ Add reading"; meaning written in the learner's own language; each example needs a sentence in the language being learned).
   - ✅ Switching the learning language in Settings shows the other library; switching back shows the first one unchanged.
+
+#### Adding a learning language
+Everything that differs per language is data, and the typecheck fails until a new language has all of it:
+1. Add its code to `LEARNING_LANGUAGES` in `mobile/src/db/schema.ts`, then `pnpm db:generate` (the generated migration widens the language CHECK; existing data is untouched).
+2. Add its profile in `mobile/src/lib/languages.ts`: its own name (`NATIVE_NAMES`) and its Reading rule (`null` if the language has none).
+3. Add its texts under its code in both UI languages: `cardForm.byLanguage.<code>` (placeholders, example label) and `welcome.learn.<code>`.
+4. Later phases add their per-language parts to the same profile (text-to-speech voice in Phase 4, AI prompt in Phase 7).
+
+The learner's own language (meanings, translations) currently follows from the learning language (Japanese ↔ English). A third language needs that choice made explicit first: a decision for `docs/product.md`.
 
 ### Phase 3: Folders
 - [x] **3.1** Create, rename and delete root folders. Library: Inbox first, then folders by name with card counts; long-press or "…" for Rename/Delete. Names: not empty, ≤ 50 characters, unique among siblings ignoring case and full/half width. Delete already removes subfolders and moves all their cards to the Inbox (the data part of 3.5).

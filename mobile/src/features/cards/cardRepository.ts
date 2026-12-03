@@ -1,7 +1,7 @@
 // Data access for cards: Drizzle queries only. Rules and validation live in cardService.ts.
 import { and, desc, eq, isNull } from 'drizzle-orm';
 
-import { cards } from '@/db/schema';
+import { cards, type LearningLanguage } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
 
 export type Card = typeof cards.$inferSelect;
@@ -26,24 +26,29 @@ export function findActiveCard(db: DbOrTx, id: string): Card | undefined {
 }
 
 /**
- * Active cards in a folder (null = Inbox), newest first, as an unexecuted query so screens
- * can watch it live (`useLiveQuery`).
+ * Active cards of one learning language in a folder (null = that language's Inbox), newest
+ * first, as an unexecuted query so screens can watch it live (`useLiveQuery`).
  */
-export function activeCardsQuery(db: DbOrTx, folderId: string | null) {
+export function activeCardsQuery(db: DbOrTx, folderId: string | null, language: LearningLanguage) {
   return db
     .select()
     .from(cards)
     .where(
       and(
         folderId === null ? isNull(cards.folderId) : eq(cards.folderId, folderId),
+        eq(cards.language, language),
         isNull(cards.deletedAt),
       ),
     )
     .orderBy(desc(cards.createdAt), desc(cards.id));
 }
 
-export function listActiveCards(db: DbOrTx, folderId: string | null): Card[] {
-  return activeCardsQuery(db, folderId).all();
+export function listActiveCards(
+  db: DbOrTx,
+  folderId: string | null,
+  language: LearningLanguage,
+): Card[] {
+  return activeCardsQuery(db, folderId, language).all();
 }
 
 /** Returns how many active rows changed (0 = not found or deleted). */

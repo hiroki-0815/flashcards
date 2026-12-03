@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { LearningLanguage } from '@/db/schema';
+import { LANGUAGE_PROFILES, LEARNING_LANGUAGES } from '@/lib/languages';
 
 import { useSettings } from '../useSettings';
 
@@ -11,10 +11,12 @@ export function LearningLanguageChoice() {
   const { t } = useTranslation();
   const { chooseLearningLanguage } = useSettings();
 
-  const choices: { value: LearningLanguage; name: string; description: string }[] = [
-    { value: 'ja', name: t('settings.languageJapanese'), description: t('welcome.learnJapanese') },
-    { value: 'en', name: t('settings.languageEnglish'), description: t('welcome.learnEnglish') },
-  ];
+  // Every learning language, in the order of the list; all look the same, none preselected.
+  const choices = LEARNING_LANGUAGES.map((code) => ({
+    value: code,
+    name: LANGUAGE_PROFILES[code].nativeName,
+    description: t(`welcome.learn.${code}`),
+  }));
 
   return (
     <SafeAreaView className="flex-1 bg-surface">
@@ -25,7 +27,7 @@ export function LearningLanguageChoice() {
           </Text>
           <Text className="text-center text-base text-inkMuted">{t('welcome.hint')}</Text>
         </View>
-        <View className="flex-row gap-4">
+        <View className="flex-row flex-wrap gap-4">
           {choices.map((choice) => (
             <Pressable
               key={choice.value}
@@ -33,7 +35,7 @@ export function LearningLanguageChoice() {
               accessibilityRole="button"
               accessibilityLabel={choice.name}
               accessibilityHint={choice.description}
-              className="flex-1 items-center gap-2 rounded-2xl border-2 border-line px-3 py-8 active:bg-field"
+              className="min-w-[40%] flex-1 items-center gap-2 rounded-2xl border-2 border-line px-3 py-8 active:bg-field"
             >
               <Text className="text-2xl font-bold text-ink">{choice.name}</Text>
               <Text className="text-center text-sm text-inkMuted">{choice.description}</Text>

@@ -4,7 +4,7 @@ export const folders: JapaneseTranslation['folders'] = {
   newTitle: '新しいフォルダ',
   renameTitle: 'フォルダ名を変更',
   nameLabel: 'フォルダ名',
-  namePlaceholder: '例：駅',
+  namePlaceholder: { ja: '例：駅', en: '例：Station' },
   create: '作成',
   created: '「{{name}}」を作成しました',
   rename: '名前を変更',

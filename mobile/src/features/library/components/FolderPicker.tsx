@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 
+import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 import { TextField } from '@/components/ui/TextField';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 import colors from '@/theme/colors';
@@ -44,6 +45,7 @@ function ChoiceRow({ icon, name, selected, onPress }: RowProps) {
 /** "＋ New folder" that turns into a name field; creating selects the new folder. */
 function NewFolderRow({ onCreated }: { onCreated: (folderId: string) => void }) {
   const { t } = useTranslation();
+  const language = useLearningLanguage();
   const { create } = useFolderActions();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
@@ -82,7 +84,7 @@ function NewFolderRow({ onCreated }: { onCreated: (folderId: string) => void }) 
       <View className="flex-row items-center gap-3">
         <View className="flex-1">
           <TextField
-            placeholder={t('folders.namePlaceholder')}
+            placeholder={t(`folders.namePlaceholder.${language}`)}
             accessibilityLabel={t('folders.nameLabel')}
             value={name}
             onChangeText={(value) => {

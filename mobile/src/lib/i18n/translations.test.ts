@@ -20,14 +20,12 @@ const jaStrings = flatten(ja);
 /** English `x_one` has no Japanese counterpart (Japanese has no plural forms). */
 const japaneseKeyFor = (enKey: string) => enKey.replace(/_one$/, '_other');
 
-const placeholders = (text: string) => [...text.matchAll(/{{\s*([\w.]+)\s*}}/g)].map((m) => m[1]).sort();
+const placeholders = (text: string) =>
+  [...text.matchAll(/{{\s*([\w.]+)\s*}}/g)].map((m) => m[1]).sort();
 
 const JAPANESE_CHARACTER = /[぀-ヿ㐀-鿿ｦ-ﾟ]/;
 /** Japanese strings that legitimately contain no Japanese characters (e.g. "OK"). */
-const ALLOWED_WITHOUT_JAPANESE = new Set<string>([
-  // Language names are written in their own language ("English" on a Japanese screen too).
-  'settings.languageEnglish',
-]);
+const ALLOWED_WITHOUT_JAPANESE = new Set<string>([]);
 
 describe('translations', () => {
   test('every English text has a Japanese translation', () => {

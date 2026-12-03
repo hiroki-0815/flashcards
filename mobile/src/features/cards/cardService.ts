@@ -1,5 +1,5 @@
 // Card rules (core layer). Queries live in cardRepository.ts; screens call these via hooks.
-import type { CardExample, CardSource } from '@/db/schema';
+import type { CardExample, CardSource, LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { newId } from '@/db/ids';
 import { findActiveFolder } from '@/features/library/folderRepository';
@@ -33,7 +33,9 @@ export type CardContentInput = {
 };
 
 export type NewCardInput = CardContentInput & {
-  /** Omit or null = Inbox. */
+  /** The library it belongs to (default Japanese). */
+  language?: LearningLanguage;
+  /** Omit or null = that language's Inbox. Must be a folder of the same language. */
   folderId?: string | null;
   source?: CardSource;
 };
@@ -47,7 +49,7 @@ function requireTerm(term: string): string {
   return cleaned;
 }
 
-/** Drops blank example rows; an English translation without Japanese is an error, not dropped. */
+/** Drops blank example rows; a translation without its sentence is an error, not dropped. */
 function cleanExamples(examples: CardExample[]): CardExample[] {
   const result: CardExample[] = [];
   for (const example of examples) {
@@ -82,15 +84,18 @@ export function createCard(db: Db, input: NewCardInput, now: Date = new Date()):
   const content = toContentRow(input);
   const id = newId();
   const folderId = input.folderId ?? null;
+  const language = input.language ?? 'ja';
 
   // Expo's Drizzle transactions are synchronous: the callback must not be async.
   db.transaction((tx) => {
-    if (folderId !== null && !findActiveFolder(tx, folderId)) {
+    // A folder of the other language's library is not a place this card can go.
+    if (folderId !== null && findActiveFolder(tx, folderId)?.language !== language) {
       throw new AppError('folder/not-found');
     }
     insertCard(tx, {
       id,
       folderId,
+      language,
       term: content.term!,
       termNormalized: content.termNormalized!,
       reading: content.reading ?? null,
@@ -112,9 +117,16 @@ export function getCard(db: Db, id: string): Card | null {
   return findActiveCard(db, id) ?? null;
 }
 
-/** Cards directly in a folder (null = Inbox), newest first. Deleted cards never appear. */
-export function listCards(db: Db, folderId: string | null): Card[] {
-  return listActiveCards(db, folderId);
+/**
+ * One language's cards directly in a folder (null = that language's Inbox), newest first.
+ * Deleted cards never appear.
+ */
+export function listCards(
+  db: Db,
+  folderId: string | null,
+  language: LearningLanguage = 'ja',
+): Card[] {
+  return listActiveCards(db, folderId, language);
 }
 
 /** Edits card content only. Folder and learning progress are never touched here. */
@@ -130,10 +142,6 @@ export function updateCard(
 }
 
 /**
- * Soft-deletes a card (kept for sync and undo; progress kept too).
- * Deleting an already-deleted card is a no-op, so a double tap is harmless.
- */
-/**
  * Moves a card to another folder (null = Inbox). Only its place changes: content and
  * learning progress stay as they are. Moving to where it already is changes nothing.
  */
@@ -147,13 +155,18 @@ export function moveCard(
     const card = findActiveCard(tx, id);
     if (!card) throw new AppError('card/not-found');
     if (card.folderId === folderId) return card;
-    if (folderId !== null && !findActiveFolder(tx, folderId))
+    // Only folders in the card's own language's library.
+    if (folderId !== null && findActiveFolder(tx, folderId)?.language !== card.language)
       throw new AppError('folder/not-found');
     setActiveCardFolder(tx, id, folderId, now);
     return findActiveCard(tx, id)!;
   });
 }
 
+/**
+ * Soft-deletes a card (kept for sync and undo; progress kept too).
+ * Deleting an already-deleted card is a no-op, so a double tap is harmless.
+ */
 export function deleteCard(db: Db, id: string, now: Date = new Date()): void {
   if (softDeleteCard(db, id, now) > 0) return;
   if (!cardRowExists(db, id)) throw new AppError('card/not-found');

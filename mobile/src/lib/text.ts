@@ -18,3 +18,11 @@ export function cleanOptionalText(value: string | null | undefined): string | nu
 export function normalizeTerm(term: string): string {
   return term.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
+
+// CJK ideographs (incl. extensions A and B and compatibility forms) plus the repeat mark 々.
+const KANJI = /[\u3005\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u{20000}-\u{2A6DF}]/u;
+
+/** True if the text contains a kanji (so a learner may need its reading): 改札, 乗り換え, 𠮷. */
+export function containsKanji(text: string): boolean {
+  return KANJI.test(text);
+}

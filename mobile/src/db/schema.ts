@@ -23,6 +23,8 @@ export type CardExample = { sentence: string; translation: string };
 /** The language a learner studies (Task 2B): each card and folder belongs to one. */
 export const LEARNING_LANGUAGES = ['ja', 'en'] as const;
 export type LearningLanguage = (typeof LEARNING_LANGUAGES)[number];
+// For CHECK constraints: adding a code above and running `pnpm db:generate` writes the migration.
+const learningLanguageList = sql.raw(LEARNING_LANGUAGES.map((code) => `'${code}'`).join(', '));
 
 const id = () => text('id').primaryKey();
 
@@ -65,7 +67,7 @@ export const folders = sqliteTable(
   },
   (t) => [
     index('folders_parent_id_idx').on(t.parentId),
-    check('folders_language_check', sql`${t.language} IN ('ja', 'en')`),
+    check('folders_language_check', sql`${t.language} IN (${learningLanguageList})`),
   ],
 );
 
@@ -103,7 +105,7 @@ export const cards = sqliteTable(
     index('cards_term_normalized_idx').on(t.termNormalized),
     // Enforced in the DB too, not only in TypeScript (data will also arrive via sync).
     check('cards_source_check', sql`${t.source} IN ('manual', 'ai_text', 'ai_image')`),
-    check('cards_language_check', sql`${t.language} IN ('ja', 'en')`),
+    check('cards_language_check', sql`${t.language} IN (${learningLanguageList})`),
   ],
 );
 

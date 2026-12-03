@@ -19,6 +19,9 @@ import { createTestDrizzle } from '@/db/testDb';
 import { createCard, getCard, listCards } from '@/features/cards/cardService';
 import '@/lib/i18n';
 
+import { setLearningLanguage } from '@/features/settings/settingsService';
+
+import { listRootFolderSummaries } from './folderRepository';
 import { createFolder, deleteFolder, getFolder } from './folderService';
 
 const mockDb: { current?: Db } = {};
@@ -164,9 +167,18 @@ describe('creating a folder', () => {
     expect(screen.getAllByRole('button', { name: 'New folder' })).toHaveLength(1);
   });
 
+  test('the name example follows the learning language, and the folder joins that library', async () => {
+    setLearningLanguage(db, 'en');
+    await openNewFolder();
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Station'), 'Travel');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
+    expect(listRootFolderSummaries(db, 'en').map((f) => f.name)).toEqual(['Travel']);
+    expect(listRootFolderSummaries(db, 'ja')).toEqual([]);
+  });
+
   test('a created folder appears in the Library', async () => {
     await openNewFolder();
-    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Station'), ' 駅 ');
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. 駅'), ' 駅 ');
     await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
     await databaseChanged('folders');
     expect(screen).toHavePathname('/library');
@@ -179,14 +191,14 @@ describe('creating a folder', () => {
   test('Create is disabled while the name is blank', async () => {
     await openNewFolder();
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
-    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Station'), '　');
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. 駅'), '　');
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
   });
 
   test('a taken name shows a message and keeps the screen and the typed name', async () => {
     createFolder(db, 'Station');
     await openNewFolder();
-    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Station'), 'station');
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. 駅'), 'station');
     await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
     expect(screen.getByText('A folder with this name already exists.')).toBeTruthy();
     expect(screen).toHavePathname('/folder/new');

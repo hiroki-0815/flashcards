@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text } from 'react-native';
 
+import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 import { TextField } from '@/components/ui/TextField';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 import { goBackOr } from '@/lib/navigation';
@@ -24,6 +25,7 @@ export function FolderNameScreen({
   onSubmit,
   fallback,
 }: Props) {
+  const language = useLearningLanguage();
   const { t } = useTranslation();
   const [name, setName] = useState(initialName);
   const [error, setError] = useState<AppErrorCode | 'unexpected' | null>(null);
@@ -80,7 +82,7 @@ export function FolderNameScreen({
       >
         <TextField
           label={t('folders.nameLabel')}
-          placeholder={t('folders.namePlaceholder')}
+          placeholder={t(`folders.namePlaceholder.${language}`)}
           value={name}
           onChangeText={(value) => {
             setName(value);
