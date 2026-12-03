@@ -41,7 +41,9 @@ const progressOf = (cardId: string) =>
 /** Inserts a subfolder directly (creating subfolders arrives in Task 3.2). */
 function addSubfolder(id: string, parentId: string) {
   sqlite
-    .prepare('INSERT INTO folders (id, parent_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .prepare(
+      'INSERT INTO folders (id, parent_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    )
     .run(id, parentId, `Sub ${id}`, T0.getTime(), T0.getTime());
 }
 
@@ -143,7 +145,9 @@ describe('deleteFolder', () => {
   test('its cards move to the Inbox with their learning progress unchanged', () => {
     const folder = createFolder(db, 'Station', T0);
     const card = createCard(db, { term: '改札', folderId: folder.id }, T0);
-    sqlite.prepare('UPDATE review_states SET reps = 5, lapses = 1, state = 2 WHERE card_id = ?').run(card.id);
+    sqlite
+      .prepare('UPDATE review_states SET reps = 5, lapses = 1, state = 2 WHERE card_id = ?')
+      .run(card.id);
     const progressBefore = progressOf(card.id);
 
     deleteFolder(db, folder.id, T1);

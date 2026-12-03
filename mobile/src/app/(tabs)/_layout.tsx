@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
+import { NewFolderHeaderButton } from '@/features/library/components/NewFolderHeaderButton';
 import colors from '@/theme/colors';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -13,7 +14,11 @@ type TabIconProps = { outline: IconName; filled: IconName; focused: boolean; siz
 /** iOS convention: filled icon for the selected tab, outline for the others. */
 function TabIcon({ outline, filled, focused, size }: TabIconProps) {
   return (
-    <Ionicons name={focused ? filled : outline} color={focused ? colors.ink : colors.subtle} size={size} />
+    <Ionicons
+      name={focused ? filled : outline}
+      color={focused ? colors.ink : colors.subtle}
+      size={size}
+    />
   );
 }
 
@@ -47,7 +52,11 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="library"
-        options={{ title: t('tabs.library'), tabBarIcon: tabIcon('library-outline', 'library') }}
+        options={{
+          title: t('tabs.library'),
+          tabBarIcon: tabIcon('library-outline', 'library'),
+          headerRight: () => <NewFolderHeaderButton />,
+        }}
       />
       <Tabs.Screen
         name="add"

@@ -3,7 +3,11 @@ import { useCallback } from 'react';
 import { db } from '@/db/client';
 import { useLiveRead } from '@/db/useLiveRead';
 
-import { countActiveCardsInFolder, countInboxCards, listRootFolderSummaries } from './folderRepository';
+import {
+  countActiveCardsInFolder,
+  countInboxCards,
+  listRootFolderSummaries,
+} from './folderRepository';
 import { createFolder, deleteFolder, getFolder, renameFolder } from './folderService';
 
 /** Inbox count and top-level folders with card counts; live across card and folder changes. */

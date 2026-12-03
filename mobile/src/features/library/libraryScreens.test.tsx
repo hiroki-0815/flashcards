@@ -65,10 +65,12 @@ async function renderLibrary() {
 
 /** [name, count] for each Library row, top to bottom. */
 const libraryRows = () =>
-  screen.getAllByTestId('library-row').map((row) => [
-    within(row).getByTestId('library-row-name').props.children,
-    within(row).getByTestId('library-row-count').props.children,
-  ]);
+  screen
+    .getAllByTestId('library-row')
+    .map((row) => [
+      within(row).getByTestId('library-row-name').props.children,
+      within(row).getByTestId('library-row-count').props.children,
+    ]);
 
 async function chooseInAlert(buttonText: string) {
   const buttons = alertSpy.mock.lastCall?.[2] as AlertButton[];
@@ -139,9 +141,28 @@ describe('Library', () => {
 describe('creating a folder', () => {
   async function openNewFolder() {
     await renderLibrary();
-    await fireEvent.press(screen.getByRole('button', { name: 'New folder' }));
+    await fireEvent.press(screen.getByTestId('new-folder-header'));
     await act(async () => {});
   }
+
+  test('"New folder" is in the header, so it stays reachable with a long list', async () => {
+    for (let i = 0; i < 40; i++) createFolder(db, `Folder ${i}`);
+    await renderLibrary();
+    const header = screen.getByTestId('new-folder-header');
+    expect(header).toHaveAccessibleName('New folder');
+    // Not part of the scrolling list (whose rows come and go as you scroll).
+    expect(
+      within(screen.getByTestId('library-list')).queryByTestId('new-folder-header'),
+    ).toBeNull();
+    await fireEvent.press(header);
+    await act(async () => {});
+    expect(screen).toHavePathname('/folder/new');
+  });
+
+  test('there is only one "New folder" button (in the header)', async () => {
+    await renderLibrary();
+    expect(screen.getAllByRole('button', { name: 'New folder' })).toHaveLength(1);
+  });
 
   test('a created folder appears in the Library', async () => {
     await openNewFolder();
@@ -224,7 +245,11 @@ describe('renaming and deleting', () => {
     await act(async () => {});
     await fireEvent.press(screen.getByRole('button', { name: 'Folder actions' }));
     await chooseInAlert('Delete folder');
-    expect(alertSpy).toHaveBeenLastCalledWith('Delete “Station”?', 'The folder is empty.', expect.any(Array));
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      'Delete “Station”?',
+      'The folder is empty.',
+      expect.any(Array),
+    );
     await chooseInAlert('Delete');
     expect(getFolder(db, folder.id)).toBeNull();
     expect(screen).toHavePathname('/library');
@@ -265,7 +290,11 @@ describe('adding a card from a folder', () => {
     await openFolder('Station');
     await fireEvent.press(screen.getByRole('button', { name: 'Add card' }));
     await addCard('改札');
-    expect(listCards(db, folder.id).map((c) => c.term).sort()).toEqual(['改札', '駅'].sort());
+    expect(
+      listCards(db, folder.id)
+        .map((c) => c.term)
+        .sort(),
+    ).toEqual(['改札', '駅'].sort());
   });
 
   test('if the folder is deleted while the form is open, saving shows an error and keeps the input', async () => {

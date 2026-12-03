@@ -47,6 +47,7 @@ export function LibraryList() {
 
   return (
     <FlatList<FolderSummary>
+      testID="library-list"
       className="flex-1 bg-surface"
       // The iOS header is translucent; let it push the list below it.
       contentInsetAdjustmentBehavior="automatic"
@@ -71,23 +72,11 @@ export function LibraryList() {
       )}
       ItemSeparatorComponent={() => <View className="ml-14 h-px bg-line" />}
       ListFooterComponent={
-        <View>
-          <View className="ml-14 h-px bg-line" />
-          <Pressable
-            onPress={() => router.push('/folder/new')}
-            accessibilityRole="button"
-            accessibilityLabel={t('library.newFolder')}
-            className="flex-row items-center gap-3 px-5 py-3.5 active:bg-field"
-          >
-            <Ionicons name="add-circle" size={22} color={colors.ink} />
-            <Text className="text-lg font-medium text-ink">{t('library.newFolder')}</Text>
-          </Pressable>
-          {folders.length === 0 ? (
-            <Text className="px-5 pt-4 text-center text-base text-inkMuted">
-              {t('library.foldersHint')}
-            </Text>
-          ) : null}
-        </View>
+        folders.length === 0 ? (
+          <Text className="px-5 pt-4 text-center text-base text-inkMuted">
+            {t('library.foldersHint')}
+          </Text>
+        ) : undefined
       }
     />
   );

@@ -45,7 +45,8 @@ export function useFolderMenu(onDeleted?: () => void) {
       Alert.alert(folder.name, undefined, [
         {
           text: t('folders.rename'),
-          onPress: () => router.push({ pathname: '/folder/[id]/rename', params: { id: folder.id } }),
+          onPress: () =>
+            router.push({ pathname: '/folder/[id]/rename', params: { id: folder.id } }),
         },
         { text: t('folders.delete'), style: 'destructive', onPress: () => confirmDelete(folder) },
         { text: t('common.cancel'), style: 'cancel' },

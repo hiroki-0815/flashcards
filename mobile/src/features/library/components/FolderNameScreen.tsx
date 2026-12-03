@@ -17,7 +17,13 @@ type Props = {
 };
 
 /** Small modal with one name field, shared by "New folder" and "Rename folder". */
-export function FolderNameScreen({ title, submitLabel, initialName = '', onSubmit, fallback }: Props) {
+export function FolderNameScreen({
+  title,
+  submitLabel,
+  initialName = '',
+  onSubmit,
+  fallback,
+}: Props) {
   const { t } = useTranslation();
   const [name, setName] = useState(initialName);
   const [error, setError] = useState<AppErrorCode | 'unexpected' | null>(null);
