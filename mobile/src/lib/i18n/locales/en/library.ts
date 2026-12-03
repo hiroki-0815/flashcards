@@ -2,6 +2,7 @@ export const library = {
   inboxTitle: 'Inbox',
   cardCount_one: '{{count}} card',
   cardCount_other: '{{count}} cards',
+  study: 'Study',
   emptyTitle: 'No cards yet',
   emptyHint: 'Cards you add without choosing a folder land here.',
   addCard: 'Add card',

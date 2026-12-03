@@ -11,6 +11,7 @@ import { folders } from './folders';
 import { library } from './library';
 import { search } from './search';
 import { settings } from './settings';
+import { study } from './study';
 import { tabs } from './tabs';
 import { today } from './today';
 import { welcome } from './welcome';
@@ -28,4 +29,5 @@ export const ja: JapaneseTranslation = {
   database,
   errors,
   welcome,
+  study,
 };

@@ -3,6 +3,7 @@ import type { JapaneseTranslation } from '../types';
 export const library: JapaneseTranslation['library'] = {
   inboxTitle: '未整理',
   cardCount_other: '{{count}}枚',
+  study: '学習する',
   emptyTitle: 'まだカードがありません',
   emptyHint: 'フォルダを選ばずに追加したカードはここに入ります。',
   addCard: 'カードを追加',

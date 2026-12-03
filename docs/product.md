@@ -78,12 +78,13 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Inbox for unsorted words | MVP-1 | done |
 | Nested folders, move and multi-select | MVP-1 | in progress (top-level folders done; nesting, moving and multi-select next) |
 | Custom order of folders and cards (drag and drop) | MVP-1 | planned |
-| Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | planned |
+| Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | in progress (flip cards through the library done; spaced repetition next) |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | planned |
 | App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | done |
 | Learning language: Japanese or English, one library per language, switchable in Settings | MVP-1 | done |
 | AI help for manual entry (reading, meaning, examples) | MVP-2 | planned |
+| Study goals (e.g. 50 cards in 2 weeks) with a daily plan and reminders, even when the app is closed; AI understands goals typed in your own words | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
 | Cloud backup and sync | Later | deferred |
 | Accounts (beyond anonymous) | Later | deferred |

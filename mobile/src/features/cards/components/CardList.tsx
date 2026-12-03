@@ -1,6 +1,10 @@
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { FlatList, Pressable, Text, View } from 'react-native';
+
+import { openStudy } from '@/features/study/studyLinks';
+import colors from '@/theme/colors';
 
 import { useFolderCards } from '../useFolderCards';
 
@@ -34,9 +38,20 @@ export function CardList({ folderId }: Props) {
       ItemSeparatorComponent={() => <View className="ml-5 h-px bg-line" />}
       ListHeaderComponent={
         cards.length > 0 ? (
-          <Text className="px-5 pb-1 pt-3 text-sm text-inkMuted">
-            {t('library.cardCount', { count: cards.length })}
-          </Text>
+          <View className="flex-row items-center justify-between px-5 pb-1 pt-3">
+            <Text className="text-sm text-inkMuted">
+              {t('library.cardCount', { count: cards.length })}
+            </Text>
+            <Pressable
+              onPress={() => openStudy(folderId)}
+              accessibilityRole="button"
+              accessibilityLabel={t('library.study')}
+              className="flex-row items-center gap-1 rounded-full bg-ink px-4 py-2 active:opacity-80"
+            >
+              <Ionicons name="play" size={14} color={colors.surface} />
+              <Text className="text-base font-semibold text-surface">{t('library.study')}</Text>
+            </Pressable>
+          </View>
         ) : undefined
       }
       ListEmptyComponent={

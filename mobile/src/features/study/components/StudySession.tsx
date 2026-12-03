@@ -1,0 +1,82 @@
+import { useTranslation } from 'react-i18next';
+import { Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { goBackOr } from '@/lib/navigation';
+
+import { useSessionCards, type StudyScope } from '../useStudyCards';
+import { useStudySession } from '../useStudySession';
+import { FlipCard } from './FlipCard';
+
+/** A big full-width button for the thumb zone at the bottom of the screen. */
+function BottomButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      className="items-center rounded-2xl bg-ink py-5 active:opacity-80"
+    >
+      <Text className="text-lg font-semibold text-surface">{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Full-screen study: one card at a time, built for one hand on a moving train. */
+export function StudySession({ scope }: { scope: StudyScope }) {
+  const { t } = useTranslation();
+  const cards = useSessionCards(scope);
+  const session = useStudySession(cards);
+  const close = () => goBackOr('/');
+  const insets = useSafeAreaInsets();
+
+  return (
+    // Its own top bar instead of the iOS header (see-through, it blurred content under it).
+    // Insets as padding: the device's notch and home bar sizes are runtime values Tailwind
+    // classes can't express (SafeAreaView left the bar under the status bar here).
+    <View
+      className="flex-1 bg-field"
+      style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
+    >
+      <View className="h-12 flex-row items-center px-4">
+        <View className="flex-1 items-start">
+          {/* On the finish screen the big Close button at the bottom is enough. */}
+          {session.finished ? null : (
+            <Pressable onPress={close} hitSlop={12} accessibilityRole="button">
+              <Text className="text-lg text-ink">{t('common.close')}</Text>
+            </Pressable>
+          )}
+        </View>
+        {session.finished ? null : (
+          <Text accessibilityRole="header" className="text-base font-semibold text-inkMuted">
+            {t('study.progress', session)}
+          </Text>
+        )}
+        <View className="flex-1" />
+      </View>
+      {session.card ? (
+        <View className="flex-1 gap-4 p-4">
+          <FlipCard card={session.card} flipped={session.flipped} onFlip={session.flip} />
+          {session.flipped ? (
+            <BottomButton label={t('study.next')} onPress={session.next} />
+          ) : (
+            <BottomButton label={t('study.showAnswer')} onPress={session.flip} />
+          )}
+        </View>
+      ) : (
+        <View className="flex-1 justify-center gap-6 p-6">
+          <View className="items-center gap-2">
+            <Text accessibilityRole="header" className="text-3xl font-bold text-ink">
+              {session.total > 0 ? t('study.doneTitle') : t('study.emptyTitle')}
+            </Text>
+            {session.total > 0 ? (
+              <Text className="text-center text-lg text-inkMuted">
+                {t('study.doneMessage', { count: session.total })}
+              </Text>
+            ) : null}
+          </View>
+          <BottomButton label={t('common.close')} onPress={close} />
+        </View>
+      )}
+    </View>
+  );
+}

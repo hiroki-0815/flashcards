@@ -227,7 +227,8 @@ The learner's own language (meanings, translations) currently follows from the l
   - ✅ A three-level folder tree works, moving cards keeps their progress, and a unit test covers the subtree query.
 
 ### Phase 4: Study
-- [ ] **4.1** Card-flip component and a static study screen.
+Moved ahead of the remaining folder tasks (3.2, 3.4–3.7) on 2026-12-03: testing yourself is the core of the app, and real use will show which folder features matter.
+- [x] **4.1** Card-flip component and a static study screen: Today shows the library size and "Start studying"; the full-screen session goes through every card of the current library (newest first) with "Show answer" / "Next" at the bottom. Each folder and the Inbox has a "Study" button for just its cards.
 - [ ] **4.2** `ts-fsrs` scheduler wrapper, with unit tests.
 - [ ] **4.3** Rating writes `review_states` and `review_logs`.
 - [ ] **4.4** Queues: due today, new cards, a specific folder (including subfolders).
@@ -254,6 +255,13 @@ The learner's own language (meanings, translations) currently follows from the l
 - [ ] **7.1** Edge Function `generate-card`: word in; reading, meaning, examples and nuance out. Gemini JSON output format plus zod checks.
 - [ ] **7.2** "Fill with AI" button in the new-card form; fields stay editable; full sentences supported.
   - ✅ Works online, shows a clear message offline, and manual entry still works.
+
+### Phase 7B: Study goals and reminders
+Idea from 2026-12-03. A goal such as "memorize these 50 cards within 2 weeks" becomes a daily plan, and reminders arrive even when the app is closed.
+- [ ] **7B.1** Goal form (works without AI): pick a folder or cards, a deadline, and optionally a reminder time. The app computes the daily number of new cards, leaving room for the reviews spaced repetition will bring back, and shows progress against the plan on Today. If the learner falls behind, the plan spreads the rest over the remaining days.
+- [ ] **7B.2** Local notifications (`expo-notifications`, scheduled on the phone, so no server is needed): a daily reminder at the chosen time saying how many cards are due ("12 cards today to stay on track"). Ask for permission only when the learner turns reminders on. Check what Expo Go supports before building; anything beyond local notifications may need a development build.
+- [ ] **7B.3** AI help (Edge Function): understand a goal typed in the learner's own words ("the station folder before my trip on the 20th") and fill in the goal form, which the learner confirms; later, suggest adjusting the plan when they fall behind.
+  - ✅ A 50-card / 14-day goal shows a daily target, Today tracks it, and the reminder arrives with the app closed. Everything except 7B.3 works offline.
 
 ### Phase 8: Image capture
 - [ ] **8.1** Camera and photo picker, then resizing and compression.

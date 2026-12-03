@@ -1,0 +1,237 @@
+// Task 4.1: flip cards and a study session through the current library.
+// Real screens, router and SQLite database.
+import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import { Stack } from 'expo-router';
+import { renderRouter } from 'expo-router/testing-library';
+import { Text } from 'react-native';
+
+import TodayTab from '@/app/(tabs)/index';
+import FolderRoute from '@/app/folder/[id]/index';
+import InboxScreen from '@/app/inbox';
+import StudySessionScreen from '@/app/study/session';
+import { databaseChanged } from '@/db/testChangeListeners';
+import { createTestDrizzle } from '@/db/testDb';
+import type { Db } from '@/db/types';
+import { createCard, deleteCard } from '@/features/cards/cardService';
+import { createFolder } from '@/features/library/folderService';
+import { setLearningLanguage } from '@/features/settings/settingsService';
+import '@/lib/i18n';
+
+const mockDb: { current?: Db } = {};
+jest.mock('@/db/client', () => ({
+  get db() {
+    return mockDb.current;
+  },
+}));
+jest.mock('expo-sqlite', () => jest.requireActual('@/db/testChangeListeners').expoSqliteMock);
+
+let db: Db;
+const T0 = new Date(Date.UTC(2026, 11, 3, 8));
+const T1 = new Date(Date.UTC(2026, 11, 3, 9));
+
+beforeEach(async () => {
+  db = (await createTestDrizzle()).db;
+  mockDb.current = db;
+  setLearningLanguage(db, 'ja');
+});
+
+async function openToday(initialUrl = '/') {
+  await renderRouter(
+    {
+      _layout: () => <Stack />,
+      index: TodayTab,
+      'study/session': StudySessionScreen,
+      inbox: InboxScreen,
+      'folder/[id]/index': FolderRoute,
+      'card/new': () => <Text>New card screen</Text>,
+    },
+    { initialUrl },
+  );
+  await act(async () => {});
+}
+
+async function startStudying() {
+  await openToday();
+  await fireEvent.press(screen.getByRole('button', { name: 'Start studying' }));
+  await act(async () => {});
+  expect(screen).toHavePathname('/study/session');
+}
+
+const front = () => screen.queryByTestId('card-front');
+const back = () => screen.queryByTestId('card-back');
+const press = async (name: string) => {
+  await fireEvent.press(screen.getByRole('button', { name }));
+  await act(async () => {});
+};
+
+function addKaisatsu(now = T0) {
+  return createCard(
+    db,
+    {
+      term: '改札',
+      reading: 'かいさつ',
+      meaning: 'ticket gate',
+      examples: [{ sentence: '改札で待ってて。', translation: 'Wait at the gate.' }],
+      nuance: 'Everyday word',
+    },
+    now,
+  );
+}
+
+describe('Today', () => {
+  test('shows how many cards the library has and a Start studying button', async () => {
+    addKaisatsu();
+    createCard(db, { term: '駅' });
+    await openToday();
+    expect(screen.getByText('2 cards in your library')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Start studying' })).toBeOnTheScreen();
+  });
+
+  test('with no cards it invites adding one instead (no empty session)', async () => {
+    await openToday();
+    expect(screen.queryByRole('button', { name: 'Start studying' })).toBeNull();
+    expect(screen.getByText('Add your first word to start studying.')).toBeOnTheScreen();
+  });
+
+  test('counts only the language being learned, and updates live', async () => {
+    createCard(db, { term: 'ticket gate', language: 'en' });
+    await openToday();
+    expect(screen.queryByRole('button', { name: 'Start studying' })).toBeNull();
+    createCard(db, { term: '駅' });
+    await databaseChanged('cards');
+    expect(screen.getByText('1 card in your library')).toBeOnTheScreen();
+  });
+});
+
+describe('a study session', () => {
+  test('the front shows only the word; the answer is hidden', async () => {
+    addKaisatsu();
+    await startStudying();
+    expect(within(front()!).getByText('改札')).toBeOnTheScreen();
+    expect(screen.getByText('1 / 1')).toBeOnTheScreen();
+    for (const answer of ['かいさつ', 'ticket gate', '改札で待ってて。']) {
+      expect(screen.queryByText(answer)).toBeNull();
+    }
+  });
+
+  test('"Show answer" turns the card: reading, meaning, example and nuance appear', async () => {
+    addKaisatsu();
+    await startStudying();
+    await press('Show answer');
+    expect(front()).toBeNull();
+    const answer = within(back()!);
+    for (const text of [
+      '改札',
+      'かいさつ',
+      'ticket gate',
+      '改札で待ってて。',
+      'Wait at the gate.',
+    ]) {
+      expect(answer.getByText(text)).toBeOnTheScreen();
+    }
+    expect(answer.getByText(/Everyday word/)).toBeOnTheScreen();
+  });
+
+  test('tapping the card itself turns it, and tapping again turns it back', async () => {
+    addKaisatsu();
+    await startStudying();
+    await fireEvent.press(screen.getByText('改札'));
+    expect(back()).toBeOnTheScreen();
+    await fireEvent.press(within(back()!).getByText('ticket gate'));
+    expect(front()).toBeOnTheScreen();
+  });
+
+  test('a card without reading or meaning shows only what it has', async () => {
+    createCard(db, { term: 'カメラ' });
+    await startStudying();
+    await press('Show answer');
+    expect(within(back()!).getByText('カメラ')).toBeOnTheScreen();
+  });
+
+  test('Next shows the next card from its front; after the last, a finish screen', async () => {
+    createCard(db, { term: '駅' }, T0);
+    createCard(db, { term: '改札' }, T1); // newest first
+    await startStudying();
+
+    expect(within(front()!).getByText('改札')).toBeOnTheScreen();
+    await press('Show answer');
+    await press('Next');
+    expect(within(front()!).getByText('駅')).toBeOnTheScreen();
+    expect(back()).toBeNull();
+
+    await press('Show answer');
+    await press('Next');
+    expect(screen.getByText('Done!')).toBeOnTheScreen();
+    expect(screen.getByText('You went through 2 cards.')).toBeOnTheScreen();
+
+    await press('Close');
+    expect(screen).toHavePathname('/');
+  });
+
+  test('only active cards of the language being learned are studied', async () => {
+    addKaisatsu();
+    createCard(db, { term: 'ticket gate', language: 'en' });
+    deleteCard(db, createCard(db, { term: '切符' }).id);
+    await startStudying();
+    await press('Show answer');
+    await press('Next');
+    expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
+  });
+
+  test('cards added during a session do not change it', async () => {
+    addKaisatsu();
+    await startStudying();
+    createCard(db, { term: '駅' });
+    await databaseChanged('cards');
+    await press('Show answer');
+    await press('Next');
+    expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
+  });
+
+  test('the session can be closed at any time', async () => {
+    addKaisatsu();
+    await startStudying();
+    await press('Close');
+    expect(screen).toHavePathname('/');
+  });
+});
+
+describe('studying one folder', () => {
+  /** Studies from the given list screen and returns the words seen, in order. */
+  async function studyFrom(url: string) {
+    await openToday(url);
+    await press('Study');
+    expect(screen).toHavePathname('/study/session');
+    const seen: string[] = [];
+    while (front()) {
+      seen.push(within(front()!).getByTestId('card-term').props.children);
+      await press('Show answer');
+      await press('Next');
+    }
+    expect(screen.getByText('Done!')).toBeOnTheScreen();
+    return seen;
+  }
+
+  test("a folder's Study goes through only that folder's cards", async () => {
+    const station = createFolder(db, '駅');
+    const food = createFolder(db, '食べ物');
+    createCard(db, { term: '改札', folderId: station.id }, T0);
+    createCard(db, { term: 'ホーム', folderId: station.id }, T1);
+    createCard(db, { term: 'お茶', folderId: food.id });
+    createCard(db, { term: 'カメラ' }); // Inbox
+    expect(await studyFrom(`/folder/${station.id}`)).toEqual(['ホーム', '改札']);
+  });
+
+  test("the Inbox's Study goes through only the Inbox", async () => {
+    const station = createFolder(db, '駅');
+    createCard(db, { term: '改札', folderId: station.id });
+    createCard(db, { term: 'カメラ' });
+    expect(await studyFrom('/inbox')).toEqual(['カメラ']);
+  });
+
+  test('an empty folder has no Study button', async () => {
+    const station = createFolder(db, '駅');
+    await openToday(`/folder/${station.id}`);
+    expect(screen.queryByRole('button', { name: 'Study' })).toBeNull();
+  });
+});

@@ -5,7 +5,16 @@ import type { Db } from '@/db/types';
 import { createTestDrizzle } from '@/db/testDb';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 
-import { createCard, deleteCard, getCard, listCards, moveCard, updateCard } from './cardService';
+import {
+  countAllCards,
+  createCard,
+  deleteCard,
+  getCard,
+  listAllCards,
+  listCards,
+  moveCard,
+  updateCard,
+} from './cardService';
 
 const T0 = new Date(Date.UTC(2026, 11, 2, 7, 45)); // a morning commute
 const T1 = new Date(T0.getTime() + 60_000);
@@ -359,5 +368,26 @@ describe('moveCard', () => {
     const card = createCard(db, { term: '駅' }, T0);
     deleteCard(db, card.id, T1);
     expectAppError(() => moveCard(db, card.id, 'station', T2), 'card/not-found');
+  });
+});
+
+describe('listAllCards / countAllCards (a whole library, e.g. for studying)', () => {
+  test('every active card of the language, from the Inbox and all folders, newest first', () => {
+    addFolder('station');
+    createCard(db, { term: '駅' }, T0);
+    createCard(db, { term: '改札', folderId: 'station' }, T1);
+    createCard(db, { term: 'gate', language: 'en' }, T1);
+    const gone = createCard(db, { term: '切符' }, T2);
+    deleteCard(db, gone.id, T2);
+
+    expect(listAllCards(db, 'ja').map((c) => c.term)).toEqual(['改札', '駅']);
+    expect(countAllCards(db, 'ja')).toBe(2);
+    expect(listAllCards(db, 'en').map((c) => c.term)).toEqual(['gate']);
+    expect(countAllCards(db, 'en')).toBe(1);
+  });
+
+  test('an empty library has no cards', () => {
+    expect(listAllCards(db, 'ja')).toEqual([]);
+    expect(countAllCards(db, 'ja')).toBe(0);
   });
 });

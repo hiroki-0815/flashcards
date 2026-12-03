@@ -28,6 +28,10 @@ function RootStack() {
         <Stack.Screen name="folder/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="folder/[id]/rename" options={{ presentation: 'modal' }} />
         <Stack.Screen name="folder/pick" options={{ presentation: 'modal' }} />
+        <Stack.Screen
+          name="study/session"
+          options={{ presentation: 'fullScreenModal', headerShown: false }}
+        />
       </Stack.Protected>
     </Stack>
   );

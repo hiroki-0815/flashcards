@@ -1,5 +1,5 @@
 // Data access for cards: Drizzle queries only. Rules and validation live in cardService.ts.
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNull } from 'drizzle-orm';
 
 import { cards, type LearningLanguage } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
@@ -49,6 +49,26 @@ export function listActiveCards(
   language: LearningLanguage,
 ): Card[] {
   return activeCardsQuery(db, folderId, language).all();
+}
+
+/** Every active card of one learning language (all folders and the Inbox), newest first. */
+export function listActiveCardsInLanguage(db: DbOrTx, language: LearningLanguage): Card[] {
+  return db
+    .select()
+    .from(cards)
+    .where(and(eq(cards.language, language), isNull(cards.deletedAt)))
+    .orderBy(desc(cards.createdAt), desc(cards.id))
+    .all();
+}
+
+export function countActiveCardsInLanguage(db: DbOrTx, language: LearningLanguage): number {
+  return (
+    db
+      .select({ value: count() })
+      .from(cards)
+      .where(and(eq(cards.language, language), isNull(cards.deletedAt)))
+      .get()?.value ?? 0
+  );
 }
 
 /** Returns how many active rows changed (0 = not found or deleted). */

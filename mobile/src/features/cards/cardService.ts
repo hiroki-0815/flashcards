@@ -8,9 +8,11 @@ import { AppError } from '@/lib/errors';
 
 import {
   cardRowExists,
+  countActiveCardsInLanguage,
   findActiveCard,
   insertCard,
   listActiveCards,
+  listActiveCardsInLanguage,
   setActiveCardFolder,
   softDeleteCard,
   updateActiveCard,
@@ -127,6 +129,15 @@ export function listCards(
   language: LearningLanguage = 'ja',
 ): Card[] {
   return listActiveCards(db, folderId, language);
+}
+
+/** Every card in one language's library (all folders and the Inbox), newest first. */
+export function listAllCards(db: Db, language: LearningLanguage): Card[] {
+  return listActiveCardsInLanguage(db, language);
+}
+
+export function countAllCards(db: Db, language: LearningLanguage): number {
+  return countActiveCardsInLanguage(db, language);
 }
 
 /** Edits card content only. Folder and learning progress are never touched here. */
