@@ -103,6 +103,55 @@ describe('Today', () => {
   });
 });
 
+describe('Today: study a folder', () => {
+  const places = () =>
+    screen
+      .getAllByTestId('study-place')
+      .map((row) => [
+        row.props.accessibilityLabel,
+        row.props.accessibilityState?.disabled ?? false,
+      ]);
+
+  test('lists the Inbox, then each folder of the language being learned in Library order', async () => {
+    const station = createFolder(db, '駅');
+    createFolder(db, '食べ物');
+    createFolder(db, 'Travel', undefined, 'en');
+    createCard(db, { term: '改札', folderId: station.id });
+    createCard(db, { term: 'カメラ' });
+    await openToday();
+    expect(places()).toEqual([
+      ['Study Inbox', false],
+      ['Study 食べ物', true], // no cards: shown, but can't be started
+      ['Study 駅', false], // by name, as in the Library (食 sorts before 駅)
+    ]);
+  });
+
+  test('tapping a folder starts studying just that folder', async () => {
+    const station = createFolder(db, '駅');
+    createCard(db, { term: '改札', folderId: station.id });
+    createCard(db, { term: 'カメラ' });
+    await openToday();
+    await press('Study 駅');
+    expect(screen).toHavePathname('/study/session');
+    expect(within(front()!).getByText('改札')).toBeOnTheScreen();
+    await press('Show answer');
+    await press('Next');
+    expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
+  });
+
+  test('tapping the Inbox starts studying just the Inbox', async () => {
+    const station = createFolder(db, '駅');
+    createCard(db, { term: '改札', folderId: station.id });
+    createCard(db, { term: 'カメラ' });
+    await openToday();
+    await press('Study Inbox');
+    expect(within(front()!).getByText('カメラ')).toBeOnTheScreen();
+    await press('Show answer');
+    await press('Next');
+    expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
+  });
+});
+
 describe('a study session', () => {
   test('the front shows only the word; the answer is hidden', async () => {
     addKaisatsu();

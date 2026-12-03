@@ -228,7 +228,7 @@ The learner's own language (meanings, translations) currently follows from the l
 
 ### Phase 4: Study
 Moved ahead of the remaining folder tasks (3.2, 3.4–3.7) on 2026-12-03: testing yourself is the core of the app, and real use will show which folder features matter.
-- [x] **4.1** Card-flip component and a static study screen: Today shows the library size and "Start studying"; the full-screen session goes through every card of the current library (newest first) with "Show answer" / "Next" at the bottom. Each folder and the Inbox has a "Study" button for just its cards.
+- [x] **4.1** Card-flip component and a static study screen: Today shows the library size and "Start studying"; the full-screen session goes through every card of the current library (newest first) with "Show answer" / "Next" at the bottom. Each folder and the Inbox has a "Study" button for just its cards. Today also lists the Inbox and folders (empty ones greyed out) to start one directly.
 - [ ] **4.2** `ts-fsrs` scheduler wrapper, with unit tests.
 - [ ] **4.3** Rating writes `review_states` and `review_logs`.
 - [ ] **4.4** Queues: due today, new cards, a specific folder (including subfolders).
