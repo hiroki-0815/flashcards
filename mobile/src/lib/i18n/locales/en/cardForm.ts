@@ -1,7 +1,13 @@
 export const cardForm = {
   newTitle: 'New card',
+  editTitle: 'Edit card',
   save: 'Save',
   saved: 'Saved “{{term}}”',
+  changesSaved: 'Changes saved',
+  discardTitle: 'Discard changes?',
+  discardMessage: 'What you typed will be lost.',
+  keepEditing: 'Keep editing',
+  discard: 'Discard',
   termLabel: 'Word or expression',
   termPlaceholder: 'e.g. 改札',
   readingLabel: 'Reading',

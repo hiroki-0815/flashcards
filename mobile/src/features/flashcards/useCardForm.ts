@@ -1,48 +1,27 @@
-// Form state for creating (and later editing) a card. Validation stays in cardService:
+// Form state for creating or editing a card. Validation stays in cardService:
 // this hook only collects input, calls `onSave`, and turns AppErrors into a message code.
 import { useCallback, useRef, useState } from 'react';
 
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 
+import {
+  hasUnsavedChanges,
+  newExampleDraft,
+  toCardContentInput,
+  toFormValues,
+  type CardFormValues,
+} from './cardFormValues';
 import type { CardContentInput } from './cardService';
-
-export type ExampleDraft = { key: string; ja: string; en: string };
-
-export type CardFormValues = {
-  term: string;
-  reading: string;
-  meaning: string;
-  notes: string;
-  examples: ExampleDraft[];
-};
 
 type TextField = 'term' | 'reading' | 'meaning' | 'notes';
 
 /** An AppError code, or 'unexpected' for anything else (e.g. a database failure). */
 export type CardFormError = AppErrorCode | 'unexpected';
 
-export function toCardContentInput(values: CardFormValues): CardContentInput {
-  return {
-    term: values.term,
-    reading: values.reading,
-    meaning: values.meaning,
-    notes: values.notes,
-    examples: values.examples.map(({ ja, en }) => ({ ja, en })),
-  };
-}
-
-// Keys only need to be unique within one form, for React's list rendering.
-let exampleKeySeq = 0;
-const newExample = (): ExampleDraft => ({ key: `example-${++exampleKeySeq}`, ja: '', en: '' });
-
-export function useCardForm(onSave: (input: CardContentInput) => void) {
-  const [values, setValues] = useState<CardFormValues>(() => ({
-    term: '',
-    reading: '',
-    meaning: '',
-    notes: '',
-    examples: [newExample()],
-  }));
+/** `initial`: the values to start from (default: an empty new card). Read once, on mount. */
+export function useCardForm(onSave: (input: CardContentInput) => void, initial?: CardFormValues) {
+  const [initialValues] = useState<CardFormValues>(() => initial ?? toFormValues());
+  const [values, setValues] = useState<CardFormValues>(initialValues);
   const [error, setError] = useState<CardFormError | null>(null);
   // A ref, not state: two quick taps arrive before React re-renders.
   const saving = useRef(false);
@@ -59,7 +38,7 @@ export function useCardForm(onSave: (input: CardContentInput) => void) {
   }, []);
 
   const addExample = useCallback(() => {
-    setValues((v) => ({ ...v, examples: [...v.examples, newExample()] }));
+    setValues((v) => ({ ...v, examples: [...v.examples, newExampleDraft()] }));
   }, []);
 
   const removeExample = useCallback((key: string) => {
@@ -90,6 +69,7 @@ export function useCardForm(onSave: (input: CardContentInput) => void) {
     values,
     error,
     canSubmit: values.term.trim() !== '',
+    isDirty: hasUnsavedChanges(initialValues, values),
     setField,
     setExample,
     addExample,

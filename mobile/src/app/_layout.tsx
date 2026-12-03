@@ -10,9 +10,11 @@ import { DatabaseGate } from '@/db/DatabaseGate';
 export default function RootLayout() {
   return (
     <DatabaseGate>
-      <Stack>
+      {/* Back button shows only "<": a previous-screen label could be a route name like "(tabs)". */}
+      <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="card/new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="card/[id]/edit" options={{ presentation: 'modal' }} />
       </Stack>
       <ToastHost />
       <StatusBar style="auto" />

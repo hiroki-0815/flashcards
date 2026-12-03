@@ -191,7 +191,7 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
 - [x] **2.1** Tab navigation with placeholder screens: Today, Library, a center "+" (opens the new-card screen as a modal from any tab), Search, Settings.
 - [x] **2.2** New-card form: term, reading, meaning, examples, notes. New cards go to the Inbox. (Save in the header, disabled until a word is entered; Library shows a live Inbox count until 2.3; temporary dev panel removed.)
 - [x] **2.3** Inbox list with live updates (Library tab: newest first; word, reading, meaning; empty state).
-- [ ] **2.4** Card detail and edit screen, plus delete.
+- [x] **2.4** Card detail and edit screen, plus delete (confirmed first). Forms ask "Discard changes?" before dropping typed input; editing never touches progress, folder or hidden fields.
   - ✅ Create, edit and delete cards entirely offline (airplane mode).
 
 ### Phase 3: Folders

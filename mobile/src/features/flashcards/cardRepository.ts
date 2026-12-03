@@ -16,8 +16,13 @@ export function insertCard(db: DbOrTx, row: NewCardRow) {
   db.insert(cards).values(row).run();
 }
 
+/** One active card as an unexecuted query, so a screen can watch it live (`useLiveQuery`). */
+export function activeCardQuery(db: DbOrTx, id: string) {
+  return db.select().from(cards).where(active(id)).limit(1);
+}
+
 export function findActiveCard(db: DbOrTx, id: string): Card | undefined {
-  return db.select().from(cards).where(active(id)).get();
+  return activeCardQuery(db, id).get();
 }
 
 /**

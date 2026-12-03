@@ -2,8 +2,14 @@ import type { JapaneseTranslation } from '../types';
 
 export const cardForm: JapaneseTranslation['cardForm'] = {
   newTitle: '新しいカード',
+  editTitle: 'カードを編集',
   save: '保存',
   saved: '「{{term}}」を保存しました',
+  changesSaved: '変更を保存しました',
+  discardTitle: '変更を破棄しますか？',
+  discardMessage: '入力した内容は失われます。',
+  keepEditing: '編集を続ける',
+  discard: '破棄',
   termLabel: '単語・表現',
   termPlaceholder: '例：改札',
   readingLabel: '読み方',

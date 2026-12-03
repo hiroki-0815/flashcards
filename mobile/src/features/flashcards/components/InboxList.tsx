@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Text, View } from 'react-native';
 
@@ -17,7 +18,12 @@ export function InboxList() {
       contentInsetAdjustmentBehavior="automatic"
       data={cards}
       keyExtractor={(card) => card.id}
-      renderItem={({ item }) => <CardListItem card={item} />}
+      renderItem={({ item }) => (
+        <CardListItem
+          card={item}
+          onPress={() => router.push({ pathname: '/card/[id]', params: { id: item.id } })}
+        />
+      )}
       ItemSeparatorComponent={() => <View className="ml-5 h-px bg-line" />}
       ListHeaderComponent={
         <View className="flex-row items-baseline justify-between px-5 pb-2 pt-4">

@@ -2,6 +2,7 @@
 // Typed against English: a missing page, missing key or extra key fails typecheck.
 import type { JapaneseTranslation } from '../types';
 
+import { cardDetail } from './cardDetail';
 import { cardForm } from './cardForm';
 import { common } from './common';
 import { database } from './database';
@@ -12,4 +13,4 @@ import { settings } from './settings';
 import { tabs } from './tabs';
 import { today } from './today';
 
-export const ja: JapaneseTranslation = { common, tabs, today, library, search, settings, cardForm, database, errors };
+export const ja: JapaneseTranslation = { common, tabs, today, library, search, settings, cardForm, cardDetail, database, errors };
