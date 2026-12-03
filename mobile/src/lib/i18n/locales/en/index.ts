@@ -1,8 +1,14 @@
 // English UI text, one file per page/feature. English is the source of truth for keys:
-// add a page here and in ../ja/index.ts. Keys are `<page>.<key>`, e.g. t('home.greeting').
+// add a page here and in ../ja/index.ts. Keys are `<page>.<key>`, e.g. t('tabs.today').
 // Plurals use i18next suffixes: `_one` / `_other` (Japanese only needs `_other`).
+import { cardForm } from './cardForm';
+import { common } from './common';
 import { database } from './database';
 import { errors } from './errors';
-import { home } from './home';
+import { library } from './library';
+import { search } from './search';
+import { settings } from './settings';
+import { tabs } from './tabs';
+import { today } from './today';
 
-export const en = { home, database, errors };
+export const en = { common, tabs, today, library, search, settings, cardForm, database, errors };

@@ -8,19 +8,19 @@ const untyped = (t: TFunction) => t as unknown as (key: string, options?: object
 
 describe('createI18n', () => {
   test('English and Japanese instances show text in their language', () => {
-    expect(createI18n('en').t('home.greeting')).toBe('Hello!');
-    expect(createI18n('ja').t('home.greeting')).toBe('こんにちは！');
+    expect(createI18n('en').t('tabs.today')).toBe('Today');
+    expect(createI18n('ja').t('tabs.today')).toBe('今日');
   });
 
   test('text is ready immediately after creation (no blank first screen)', () => {
     const i18n = createI18n('ja');
     expect(i18n.isInitialized).toBe(true);
-    expect(i18n.t('home.tagline')).not.toBe('home.tagline');
+    expect(i18n.t('today.tagline')).not.toBe('today.tagline');
   });
 
   test('a language without translations falls back to English, not to raw keys', () => {
     const i18n = createI18n('ja');
-    expect(i18n.t('home.greeting', { lng: 'fr' })).toBe('Hello!');
+    expect(i18n.t('tabs.today', { lng: 'fr' })).toBe('Today');
   });
 
   test('a text missing in Japanese falls back to the English text', () => {

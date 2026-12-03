@@ -9,7 +9,10 @@ import { DatabaseGate } from '@/db/DatabaseGate';
 export default function RootLayout() {
   return (
     <DatabaseGate>
-      <Stack screenOptions={{ headerShown: false }} />
+      <Stack>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="card/new" options={{ presentation: 'modal' }} />
+      </Stack>
       <StatusBar style="auto" />
     </DatabaseGate>
   );

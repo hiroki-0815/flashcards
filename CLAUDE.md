@@ -91,4 +91,4 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the same `pnpm check` on every 
 
 ## Not yet implemented (do not add without being asked)
 
-Auth, navigation tabs, AI integration, cloud sync.
+Auth, AI integration, cloud sync.

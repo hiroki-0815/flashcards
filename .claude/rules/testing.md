@@ -26,3 +26,4 @@ Tests exist to find bugs and protect behavior, not to be green. A passing test t
 
 - Jest with the `jest-expo` preset. Run `pnpm test` in `mobile/` (`pnpm check` includes it, so the Stop hook runs it too).
 - Put tests next to the code as `name.test.ts`. **Never inside `src/app/`**: Expo Router would treat them as screens.
+- Navigation tests (`*.test.tsx` outside `src/app/`) use `renderRouter` from `expo-router/testing-library`; `await` it and `fireEvent.*` (SDK 58 / RNTL v14 are async).

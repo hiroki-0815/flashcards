@@ -188,7 +188,7 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
 - [x] **2.0** Language foundation: `i18next`, `react-i18next` and `expo-localization` (pure JS, Expo Go OK). English and Japanese dictionaries with typed keys. Follow the phone's language by default. Convert the Hello World screen.
   - ✅ Switching the iPhone's language between English and Japanese changes the app's text. Typecheck fails if a Japanese key is missing.
   - From here on, every task adds its English and Japanese strings together. No hard-coded UI text.
-- [ ] **2.1** Tab navigation (Today, Library, Settings) with placeholder screens.
+- [x] **2.1** Tab navigation with placeholder screens: Today, Library, a center "+" (opens the new-card screen as a modal from any tab), Search, Settings.
 - [ ] **2.2** New-card form: term, reading, meaning, examples, notes. New cards go to the Inbox.
 - [ ] **2.3** Inbox list with live updates.
 - [ ] **2.4** Card detail and edit screen, plus delete.
