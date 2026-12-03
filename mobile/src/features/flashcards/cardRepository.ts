@@ -1,5 +1,5 @@
 // Data access for cards: Drizzle queries only. Rules and validation live in cardService.ts.
-import { and, count, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 
 import { cards } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
@@ -20,8 +20,11 @@ export function findActiveCard(db: DbOrTx, id: string): Card | undefined {
   return db.select().from(cards).where(active(id)).get();
 }
 
-/** Active cards in a folder (null = Inbox), newest first. */
-export function listActiveCards(db: DbOrTx, folderId: string | null): Card[] {
+/**
+ * Active cards in a folder (null = Inbox), newest first, as an unexecuted query so screens
+ * can watch it live (`useLiveQuery`).
+ */
+export function activeCardsQuery(db: DbOrTx, folderId: string | null) {
   return db
     .select()
     .from(cards)
@@ -31,19 +34,11 @@ export function listActiveCards(db: DbOrTx, folderId: string | null): Card[] {
         isNull(cards.deletedAt),
       ),
     )
-    .orderBy(desc(cards.createdAt), desc(cards.id))
-    .all();
+    .orderBy(desc(cards.createdAt), desc(cards.id));
 }
 
-/**
- * Number of active Inbox cards, as an unexecuted query so screens can watch it live
- * (`useLiveQuery`); call `.get()` to run it once.
- */
-export function inboxCardCountQuery(db: DbOrTx) {
-  return db
-    .select({ value: count() })
-    .from(cards)
-    .where(and(isNull(cards.folderId), isNull(cards.deletedAt)));
+export function listActiveCards(db: DbOrTx, folderId: string | null): Card[] {
+  return activeCardsQuery(db, folderId).all();
 }
 
 /** Returns how many active rows changed (0 = not found or deleted). */

@@ -190,12 +190,13 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
   - From here on, every task adds its English and Japanese strings together. No hard-coded UI text.
 - [x] **2.1** Tab navigation with placeholder screens: Today, Library, a center "+" (opens the new-card screen as a modal from any tab), Search, Settings.
 - [x] **2.2** New-card form: term, reading, meaning, examples, notes. New cards go to the Inbox. (Save in the header, disabled until a word is entered; Library shows a live Inbox count until 2.3; temporary dev panel removed.)
-- [ ] **2.3** Inbox list with live updates.
+- [x] **2.3** Inbox list with live updates (Library tab: newest first; word, reading, meaning; empty state).
 - [ ] **2.4** Card detail and edit screen, plus delete.
   - ✅ Create, edit and delete cards entirely offline (airplane mode).
 
 ### Phase 3: Folders
 - [ ] **3.1** Create, rename and delete root folders.
+- [ ] **3.1b** Choose where a new card goes: the new-card form shows "Save to: Inbox ▾"; tapping it lists existing folders and offers "New folder" (created on the spot and selected). No choice = Inbox. Becomes a folder tree once 3.2 adds nesting.
 - [ ] **3.2** Nested folders, navigating into them, and breadcrumbs.
 - [ ] **3.3** Move one card. Its `review_states` row stays untouched.
 - [ ] **3.4** Select several cards and move or delete them together.

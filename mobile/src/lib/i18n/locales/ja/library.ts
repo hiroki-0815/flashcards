@@ -1,5 +1,8 @@
 import type { JapaneseTranslation } from '../types';
 
 export const library: JapaneseTranslation['library'] = {
-  inboxCount_other: '未整理のカード：{{count}}枚',
+  inboxTitle: '未整理',
+  cardCount_other: '{{count}}枚',
+  emptyTitle: 'まだカードがありません',
+  emptyHint: '「＋」から最初の単語を追加しましょう。',
 };

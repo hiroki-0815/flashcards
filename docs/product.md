@@ -91,6 +91,7 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-03 | When adding a card, the user can pick an existing folder or create a new one right there; with no choice it goes to the Inbox | Users who already know where a word belongs shouldn't have to sort it later, while quick capture stays one step. |
 | 2026-12-03 | Five tabs: Today, Library, a raised center "+" for adding a card, Search, Settings | Adding a word is the most frequent action and must be one thumb-tap away from any screen, also one-handed on a train. Search gets a tab because finding a word you saved is a core need. |
 | 2026-12-02 | Inbox is a virtual list of unsorted cards (always at the top, can't be deleted or renamed); new cards land there by default; deleting a folder moves its cards to the Inbox; one folder per card, tags deferred | Collecting must be fast and never destroy vocabulary or progress; one folder per card keeps organizing simple. |
 | 2026-12-02 | App interface in English and Japanese from the first screen; card explanations English for now | Learners may prefer a Japanese UI for immersion. Building translation in from the start avoids a costly retrofit of every screen. |

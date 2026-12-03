@@ -1,4 +1,7 @@
 export const library = {
-  inboxCount_one: '{{count}} card in your Inbox',
-  inboxCount_other: '{{count}} cards in your Inbox',
+  inboxTitle: 'Inbox',
+  cardCount_one: '{{count}} card',
+  cardCount_other: '{{count}} cards',
+  emptyTitle: 'No cards yet',
+  emptyHint: 'Tap + to add your first word.',
 };
