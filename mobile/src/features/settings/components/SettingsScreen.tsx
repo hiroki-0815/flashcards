@@ -1,0 +1,98 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useTranslation } from 'react-i18next';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+
+import type { LearningLanguage } from '@/db/schema';
+import colors from '@/theme/colors';
+
+import type { AppLanguageChoice } from '../settingsService';
+import { useSettings } from '../useSettings';
+
+type Choice<T> = { value: T; label: string };
+
+/** A titled group of rows where exactly one (or none yet) is checked, iOS-settings style. */
+function ChoiceSection<T extends string>({
+  testID,
+  title,
+  hint,
+  choices,
+  selected,
+  onSelect,
+}: {
+  testID: string;
+  title: string;
+  hint?: string;
+  choices: Choice<T>[];
+  selected: T | null;
+  onSelect: (value: T) => void;
+}) {
+  return (
+    <View testID={testID} className="gap-2">
+      <Text
+        accessibilityRole="header"
+        className="px-5 text-sm font-semibold uppercase text-inkMuted"
+      >
+        {title}
+      </Text>
+      <View className="mx-4 overflow-hidden rounded-xl bg-surface">
+        {choices.map((choice, index) => (
+          <Pressable
+            key={choice.value}
+            onPress={() => onSelect(choice.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: choice.value === selected }}
+            accessibilityLabel={choice.label}
+            className={`flex-row items-center px-4 py-3.5 active:bg-field ${index > 0 ? 'border-t border-line' : ''}`}
+          >
+            <Text className="flex-1 text-lg text-ink">{choice.label}</Text>
+            {choice.value === selected ? (
+              <Ionicons name="checkmark" size={22} color={colors.ink} />
+            ) : null}
+          </Pressable>
+        ))}
+      </View>
+      {hint ? <Text className="px-5 text-sm text-inkMuted">{hint}</Text> : null}
+    </View>
+  );
+}
+
+export function SettingsScreen() {
+  const { t } = useTranslation();
+  const { learningLanguage, appLanguage, chooseLearningLanguage, chooseAppLanguage } =
+    useSettings();
+
+  // Language names are written in their own language, so anyone can find theirs.
+  const japanese = t('settings.languageJapanese');
+  const english = t('settings.languageEnglish');
+
+  return (
+    <ScrollView
+      className="flex-1 bg-field"
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerClassName="gap-8 py-6"
+    >
+      <ChoiceSection<LearningLanguage>
+        testID="settings-learning"
+        title={t('settings.learningTitle')}
+        hint={t('settings.learningHint')}
+        choices={[
+          { value: 'ja', label: japanese },
+          { value: 'en', label: english },
+        ]}
+        selected={learningLanguage}
+        onSelect={chooseLearningLanguage}
+      />
+      <ChoiceSection<AppLanguageChoice>
+        testID="settings-app-language"
+        title={t('settings.appLanguageTitle')}
+        choices={[
+          { value: 'system', label: t('settings.appLanguageSystem') },
+          { value: 'en', label: english },
+          { value: 'ja', label: japanese },
+        ]}
+        selected={appLanguage}
+        onSelect={chooseAppLanguage}
+      />
+    </ScrollView>
+  );
+}

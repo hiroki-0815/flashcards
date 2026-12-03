@@ -6,10 +6,11 @@ import { StatusBar } from 'expo-status-bar';
 
 import { ToastHost } from '@/components/ui/ToastHost';
 import { DatabaseGate } from '@/db/DatabaseGate';
+import { applyStoredAppLanguage } from '@/features/settings/appLanguage';
 
 export default function RootLayout() {
   return (
-    <DatabaseGate>
+    <DatabaseGate onReady={applyStoredAppLanguage}>
       {/* Back button shows only "<": a previous-screen label could be a route name like "(tabs)". */}
       <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />

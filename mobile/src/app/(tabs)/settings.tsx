@@ -1,8 +1,5 @@
-import { useTranslation } from 'react-i18next';
+import { SettingsScreen } from '@/features/settings/components/SettingsScreen';
 
-import { PlaceholderScreen } from '@/components/ui/PlaceholderScreen';
-
-export default function SettingsScreen() {
-  const { t } = useTranslation();
-  return <PlaceholderScreen message={t('settings.comingSoon')} />;
+export default function SettingsTab() {
+  return <SettingsScreen />;
 }

@@ -24,7 +24,10 @@ const placeholders = (text: string) => [...text.matchAll(/{{\s*([\w.]+)\s*}}/g)]
 
 const JAPANESE_CHARACTER = /[぀-ヿ㐀-鿿ｦ-ﾟ]/;
 /** Japanese strings that legitimately contain no Japanese characters (e.g. "OK"). */
-const ALLOWED_WITHOUT_JAPANESE = new Set<string>([]);
+const ALLOWED_WITHOUT_JAPANESE = new Set<string>([
+  // Language names are written in their own language ("English" on a Japanese screen too).
+  'settings.languageEnglish',
+]);
 
 describe('translations', () => {
   test('every English text has a Japanese translation', () => {
