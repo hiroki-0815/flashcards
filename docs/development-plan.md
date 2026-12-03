@@ -195,6 +195,14 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
 - [x] **2.4** Card detail and edit screen, plus delete (confirmed first). Forms ask "Discard changes?" before dropping typed input; editing never touches progress, folder or hidden fields.
   - ✅ Create, edit and delete cards entirely offline (airplane mode).
 
+### Phase 2B: Learning language (Japanese or English)
+Decided 2026-12-03 (see docs/product.md decision log). Do before more folder work: study, search and AI all depend on it.
+- [ ] **2B.1** Groundwork migration, keeping all existing data: `cards.language` and `folders.language` (`'ja'` | `'en'`, existing rows → `'ja'`); example JSON renamed from `{ ja, en }` to `{ sentence, translation }` (sentence = language being learned). Tests prove every existing card, example and progress row survives.
+- [ ] **2B.2** Settings screen with two choices saved on the device (`app_settings`): **Learning** (日本語 / English) and **App language** (System / English / 日本語; moved here from 4.8).
+- [ ] **2B.3** First launch asks "What are you learning?"; the default comes from the phone (Japanese phone → English, otherwise Japanese).
+- [ ] **2B.4** Everything follows the learning language: the Library, folders and new cards use it (each language its own library); the form's labels and rules adapt (Reading only for Japanese, shown when the word has kanji, otherwise folded behind "+ Add reading"; meaning written in the learner's own language; each example needs a sentence in the language being learned).
+  - ✅ Switching the learning language in Settings shows the other library; switching back shows the first one unchanged.
+
 ### Phase 3: Folders
 - [x] **3.1** Create, rename and delete root folders. Library: Inbox first, then folders by name with card counts; long-press or "…" for Rename/Delete. Names: not empty, ≤ 50 characters, unique among siblings ignoring case and full/half width. Delete already removes subfolders and moves all their cards to the Inbox (the data part of 3.5).
 - [x] **3.1b** Choose where a new card goes: the new-card form shows "Save to: Inbox ▾"; tapping it lists existing folders and offers "New folder" (created on the spot and selected). No choice = Inbox. Becomes a folder tree once 3.2 adds nesting. (Built as a reusable `FolderPickerSheet`, which 3.3 "Move to…" will use.)
@@ -217,7 +225,7 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
 - [ ] **4.5** Timed sessions (3 / 5 / 10 min) and resuming after interruption.
 - [ ] **4.6** Text-to-speech button with the Japanese voice, and haptics.
 - [ ] **4.7** Today screen: due and new counts, a streak, simple progress.
-- [ ] **4.8** Language setting in Settings: "System / English / 日本語", saved on the device.
+- [x] ~~**4.8** Language setting in Settings~~ → moved to **2B.2**.
   - ✅ A 5-minute session on the train, offline, one-handed. Kill the app mid-session, and it resumes.
 
 ### Phase 5: Library tools
@@ -273,4 +281,4 @@ Publish, discover, save and share collections; report content.
 1. ~~**Inbox as "no folder"**~~ **Answered 2026-12-02:** the Inbox is virtual: every card whose `folder_id` is null. No database row. Always shown at the top of the Library; it can't be deleted, renamed or nested. New cards go to the Inbox unless the user explicitly picks a folder.
 2. ~~**Deleting a folder that has content**~~ **Answered 2026-12-02:** its cards move back to the Inbox.
 3. ~~**Each card in exactly one folder**~~ **Answered 2026-12-02:** yes, one folder per card; tags deferred.
-4. ~~**Translation language:** English only for meanings and example translations, or configurable?~~ **Answered 2026-12-02:** the app *interface* supports English and Japanese (tasks 2.0 and 4.8). Card *explanations* (meanings, example translations) are English for now; a per-user explanation language can be added with the AI work in Phase 7.
+4. ~~**Translation language:** English only for meanings and example translations, or configurable?~~ **Answered 2026-12-02:** the app *interface* supports English and Japanese (tasks 2.0 and 4.8). Card *explanations* (meanings, example translations) are English for now; a per-user explanation language can be added with the AI work in Phase 7. **Superseded 2026-12-03:** meanings are written in the learner's own language, which follows the learning language (Phase 2B): English for learners of Japanese, Japanese for learners of English.

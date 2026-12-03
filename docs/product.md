@@ -6,9 +6,9 @@ This file describes what the app is, who it is for and why it exists. It changes
 
 ## What the app is
 
-An iOS-first Japanese vocabulary app. Learners save the words they meet in their own lives into a personal library and memorize them in short sessions, mainly on the train.
+An iOS-first vocabulary app for **learners of Japanese** and **Japanese speakers learning English**. Learners save the words they meet in their own lives into a personal library and memorize them in short sessions, mainly on the train.
 
-It is a flashcard app built for one language. The **personal vocabulary library** and a **convenient way to memorize it** are the product. AI is the tool that makes filling the library effortless. It is not the product itself.
+Each learner learns **one language at a time** (Japanese or English, chosen on first launch and changeable in Settings); every screen, rule and study session is shaped for that language. Each learning language has its own library. The **personal vocabulary library** and a **convenient way to memorize it** are the product. AI is the tool that makes filling the library effortless. It is not the product itself.
 
 ## The problem
 
@@ -30,7 +30,9 @@ Japanese learners who:
 - Want to organize vocabulary their own way.
 - Need review to work without a reliable internet connection.
 
-**Goal:** this app becomes the one place a learner keeps *every* Japanese word they want to remember.
+Japanese speakers learning English, with the same needs (words from their own life, short study on the train), get the app in Japanese with English cards.
+
+**Goal:** this app becomes the one place a learner keeps *every* word they want to remember in the language they are learning.
 
 ## Value
 
@@ -56,7 +58,7 @@ Use these to decide trade-offs:
 2. **The user owns and controls their vocabulary.** Full editing, their own organization. Organizing must never destroy learning progress.
 3. **Built for the train.** Offline first, one hand, minimal taps, sessions of a few minutes, no lost progress.
 4. **Low friction to collect.** Capturing a word should take seconds. Sorting can happen later (Inbox).
-5. **Japanese-first.** Readings, kanji and kana, natural examples, Japanese pronunciation are first-class, not an afterthought.
+5. **Made for the language being learned.** For Japanese: readings, kanji and kana, natural examples, Japanese pronunciation are first-class. For English: meanings and explanations in Japanese, English pronunciation. Never a generic one-size-fits-all card.
 6. **Simple over clever.** Add features and complexity only when real use shows the need.
 
 ## What the app is not
@@ -79,7 +81,8 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | planned |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | planned |
-| App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | in progress (follows the phone; Settings switch in Task 4.8) |
+| App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | in progress (follows the phone; Settings switch in Phase 2B) |
+| Learning language: Japanese or English, one library per language, switchable in Settings | MVP-1 | planned |
 | AI help for manual entry (reading, meaning, examples) | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
 | Cloud backup and sync | Later | deferred |
@@ -92,6 +95,7 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-03 | Support Japanese speakers learning English as well as learners of Japanese, from the first release. One learning language per user at a time (option A), chosen on first launch and changeable in Settings; each language has its own library (cards and folders); switching never deletes or mixes anything. Card fields stay the same; their language and rules follow the learning language (e.g. Reading only for Japanese words with kanji) | A much larger audience for little extra work before the AI phase. One language at a time keeps every screen and study session simple; per-card languages (option B) would complicate everything for very few users. |
 | 2026-12-03 | Folders and cards can be put in any order by drag and drop; the order is kept. The Inbox stays first. Ordering never affects learning progress | Learners group words in their own logic (a route, a lesson, a situation); a fixed A–Z or date order fights that. |
 | 2026-12-03 | Folder names must be non-empty, at most 50 characters, and unique within the same parent (ignoring upper/lower case and full/half-width); deleting a folder first shows how many cards will move to the Inbox | Two folders that look the same would confuse; telling the count before deleting makes it clear nothing is lost. |
 | 2026-12-03 | When adding a card, the user can pick an existing folder or create a new one right there; with no choice it goes to the Inbox | Users who already know where a word belongs shouldn't have to sort it later, while quick capture stays one step. |
