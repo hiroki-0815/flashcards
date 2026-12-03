@@ -57,7 +57,7 @@ test('saving puts the card in the Inbox and closes the screen', async () => {
     expect.objectContaining({ term: '改札', meaning: 'ticket gate', folderId: null }),
   ]);
   expect(screen).toHavePathname('/');
-  expect(getToastMessage()).toBe('Saved “改札”');
+  expect(getToastMessage()).toBe('Saved “改札” to Inbox');
 });
 
 test('an invalid example shows a translated message and the screen stays open', async () => {

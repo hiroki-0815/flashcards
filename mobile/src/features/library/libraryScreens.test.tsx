@@ -250,7 +250,7 @@ describe('adding a card from a folder', () => {
     await openFolder('Station');
     await fireEvent.press(screen.getByText('Add card')); // the big button in the empty folder
     await act(async () => {});
-    expect(screen.getByText('Save to: Station')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save to: Station' })).toBeTruthy();
 
     await addCard('改札');
     expect(listCards(db, folder.id).map((c) => c.term)).toEqual(['改札']);
@@ -287,7 +287,7 @@ describe('adding a card from a folder', () => {
     await act(async () => {});
     await fireEvent.press(screen.getByText('Add card'));
     await act(async () => {});
-    expect(screen.getByText('Save to: Inbox')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save to: Inbox' })).toBeTruthy();
     await addCard('駅');
     expect(listCards(db, null).map((c) => c.term)).toEqual(['駅']);
   });

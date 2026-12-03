@@ -197,7 +197,7 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
 
 ### Phase 3: Folders
 - [x] **3.1** Create, rename and delete root folders. Library: Inbox first, then folders by name with card counts; long-press or "…" for Rename/Delete. Names: not empty, ≤ 50 characters, unique among siblings ignoring case and full/half width. Delete already removes subfolders and moves all their cards to the Inbox (the data part of 3.5).
-- [ ] **3.1b** Choose where a new card goes: the new-card form shows "Save to: Inbox ▾"; tapping it lists existing folders and offers "New folder" (created on the spot and selected). No choice = Inbox. Becomes a folder tree once 3.2 adds nesting.
+- [x] **3.1b** Choose where a new card goes: the new-card form shows "Save to: Inbox ▾"; tapping it lists existing folders and offers "New folder" (created on the spot and selected). No choice = Inbox. Becomes a folder tree once 3.2 adds nesting. (Built as a reusable `FolderPickerSheet`, which 3.3 "Move to…" will use.)
 - [ ] **3.2** Nested folders, navigating into them, and breadcrumbs.
 - [ ] **3.3** Move (transfer) one card to another folder or the Inbox: "Move to…" on the card screen opens a folder list. Its `review_states` row stays untouched.
 - [ ] **3.4** Select several cards and move or delete them together.

@@ -9,7 +9,7 @@ import type { CardFormValues } from '../cardFormValues';
 import type { CardContentInput } from '../cardService';
 import { useCardForm } from '../useCardForm';
 
-import { CardFormFields } from './CardFormFields';
+import { CardFormFields, type Destination } from './CardFormFields';
 
 type Props = {
   title: string;
@@ -19,7 +19,7 @@ type Props = {
   onSave: (input: CardContentInput) => void;
   /** Where to go when closing if there is no previous screen. */
   fallback: Href;
-  destination?: { name: string; isInbox: boolean };
+  destination?: Destination;
 };
 
 /**
