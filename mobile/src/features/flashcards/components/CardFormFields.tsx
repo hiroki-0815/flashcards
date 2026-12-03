@@ -1,0 +1,121 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+
+import { TextField, type TextFieldRef } from '@/components/ui/TextField';
+import colors from '@/theme/colors';
+
+import type { CardForm } from '../useCardForm';
+
+type Props = { form: CardForm };
+
+/** The fields of the card form. The screen owns the Save button (in the header). */
+export function CardFormFields({ form }: Props) {
+  const { t } = useTranslation();
+  const { values, error } = form;
+  const readingRef = useRef<TextFieldRef>(null);
+  const meaningRef = useRef<TextFieldRef>(null);
+
+  return (
+    <ScrollView
+      className="flex-1 bg-surface"
+      contentContainerClassName="gap-5 p-5 pb-16"
+      // iOS draws the header over the content (translucent bar); let it push the form below.
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="interactive"
+      automaticallyAdjustKeyboardInsets
+    >
+      {error ? (
+        <Text accessibilityRole="alert" className="text-base text-danger">
+          {error === 'unexpected' ? t('common.unexpectedError') : t(`errors.${error}`)}
+        </Text>
+      ) : null}
+
+      <TextField
+        label={t('cardForm.termLabel')}
+        placeholder={t('cardForm.termPlaceholder')}
+        value={values.term}
+        onChangeText={(v) => form.setField('term', v)}
+        autoFocus
+        autoCorrect={false}
+        autoCapitalize="none"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => readingRef.current?.focus()}
+        className="text-xl"
+      />
+      <TextField
+        ref={readingRef}
+        label={t('cardForm.readingLabel')}
+        placeholder={t('cardForm.readingPlaceholder')}
+        value={values.reading}
+        onChangeText={(v) => form.setField('reading', v)}
+        autoCorrect={false}
+        autoCapitalize="none"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => meaningRef.current?.focus()}
+      />
+      <TextField
+        ref={meaningRef}
+        label={t('cardForm.meaningLabel')}
+        placeholder={t('cardForm.meaningPlaceholder')}
+        value={values.meaning}
+        onChangeText={(v) => form.setField('meaning', v)}
+      />
+
+      <View className="gap-3">
+        <Text className="text-sm font-medium text-inkMuted">{t('cardForm.examplesLabel')}</Text>
+        {values.examples.map((example, index) => (
+          <View key={example.key} className="flex-row items-start gap-2">
+            <View className="flex-1 gap-2">
+              <TextField
+                accessibilityLabel={t('cardForm.exampleJaLabel', { number: index + 1 })}
+                placeholder={t('cardForm.exampleJaPlaceholder')}
+                value={example.ja}
+                onChangeText={(v) => form.setExample(example.key, 'ja', v)}
+                multiline
+                className="min-h-0"
+              />
+              <TextField
+                accessibilityLabel={t('cardForm.exampleEnLabel', { number: index + 1 })}
+                placeholder={t('cardForm.exampleEnPlaceholder')}
+                value={example.en}
+                onChangeText={(v) => form.setExample(example.key, 'en', v)}
+                multiline
+                className="min-h-0"
+              />
+            </View>
+            <Pressable
+              onPress={() => form.removeExample(example.key)}
+              accessibilityRole="button"
+              accessibilityLabel={t('cardForm.removeExample', { number: index + 1 })}
+              hitSlop={8}
+              className="mt-3 active:opacity-50"
+            >
+              <Ionicons name="close-circle" size={22} color={colors.subtle} />
+            </Pressable>
+          </View>
+        ))}
+        <Pressable
+          onPress={form.addExample}
+          accessibilityRole="button"
+          className="flex-row items-center gap-1 self-start py-1 active:opacity-50"
+        >
+          <Ionicons name="add" size={18} color={colors.ink} />
+          <Text className="text-base text-ink">{t('cardForm.addExample')}</Text>
+        </Pressable>
+      </View>
+
+      <TextField
+        label={t('cardForm.notesLabel')}
+        placeholder={t('cardForm.notesPlaceholder')}
+        value={values.notes}
+        onChangeText={(v) => form.setField('notes', v)}
+        multiline
+      />
+    </ScrollView>
+  );
+}

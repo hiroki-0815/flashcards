@@ -4,5 +4,7 @@ declare const colors: {
   subtle: string;
   line: string;
   surface: string;
+  field: string;
+  danger: string;
 };
 export = colors;

@@ -1,3 +1,4 @@
 export const library = {
-  comingSoon: 'Your unsorted words and folders will appear here.',
+  inboxCount_one: '{{count}} card in your Inbox',
+  inboxCount_other: '{{count}} cards in your Inbox',
 };

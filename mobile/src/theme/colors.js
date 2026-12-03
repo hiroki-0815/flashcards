@@ -7,4 +7,6 @@ module.exports = {
   subtle: '#94a3b8', // inactive icons, hints (slate-400)
   line: '#e2e8f0', // borders, dividers (slate-200)
   surface: '#ffffff', // backgrounds
+  field: '#f1f5f9', // input backgrounds (slate-100)
+  danger: '#dc2626', // error text (red-600)
 };

@@ -1,5 +1,5 @@
 // Data access for cards: Drizzle queries only. Rules and validation live in cardService.ts.
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNull } from 'drizzle-orm';
 
 import { cards } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
@@ -33,6 +33,17 @@ export function listActiveCards(db: DbOrTx, folderId: string | null): Card[] {
     )
     .orderBy(desc(cards.createdAt), desc(cards.id))
     .all();
+}
+
+/**
+ * Number of active Inbox cards, as an unexecuted query so screens can watch it live
+ * (`useLiveQuery`); call `.get()` to run it once.
+ */
+export function inboxCardCountQuery(db: DbOrTx) {
+  return db
+    .select({ value: count() })
+    .from(cards)
+    .where(and(isNull(cards.folderId), isNull(cards.deletedAt)));
 }
 
 /** Returns how many active rows changed (0 = not found or deleted). */

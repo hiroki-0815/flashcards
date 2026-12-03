@@ -72,7 +72,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 
 | Feature | Milestone | Status |
 |---|---|---|
-| Manual card creation and editing | MVP-1 | planned |
+| Manual card creation and editing | MVP-1 | in progress (creation done; editing in Task 2.4) |
 | Inbox for unsorted words | MVP-1 | planned |
 | Nested folders, move and multi-select | MVP-1 | planned |
 | Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | planned |
