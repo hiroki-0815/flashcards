@@ -55,6 +55,11 @@ export function updateActiveCard(db: DbOrTx, id: string, values: CardContentRow,
     .run().changes;
 }
 
+/** Puts an active card in a folder (null = Inbox); returns rows changed. */
+export function setActiveCardFolder(db: DbOrTx, id: string, folderId: string | null, now: Date) {
+  return db.update(cards).set({ folderId, updatedAt: now }).where(active(id)).run().changes;
+}
+
 /** Soft delete: the row stays (for sync and undo); returns rows changed. */
 export function softDeleteCard(db: DbOrTx, id: string, now: Date) {
   return db

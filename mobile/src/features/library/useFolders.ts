@@ -25,5 +25,7 @@ export function useFolderActions() {
     rename: useCallback((id: string, name: string) => renameFolder(db, id, name, new Date()), []),
     remove: useCallback((id: string) => deleteFolder(db, id, new Date()), []),
     cardCount: useCallback((id: string) => countActiveCardsInFolder(db, id), []),
+    /** The folder right now (not live), or null. */
+    get: useCallback((id: string) => getFolder(db, id), []),
   };
 }

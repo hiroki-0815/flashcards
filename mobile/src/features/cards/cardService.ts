@@ -11,6 +11,7 @@ import {
   findActiveCard,
   insertCard,
   listActiveCards,
+  setActiveCardFolder,
   softDeleteCard,
   updateActiveCard,
   type Card,
@@ -127,6 +128,21 @@ export function updateCard(db: Db, id: string, patch: CardContentPatch, now: Dat
  * Soft-deletes a card (kept for sync and undo; progress kept too).
  * Deleting an already-deleted card is a no-op, so a double tap is harmless.
  */
+/**
+ * Moves a card to another folder (null = Inbox). Only its place changes: content and
+ * learning progress stay as they are. Moving to where it already is changes nothing.
+ */
+export function moveCard(db: Db, id: string, folderId: string | null, now: Date = new Date()): Card {
+  return db.transaction((tx) => {
+    const card = findActiveCard(tx, id);
+    if (!card) throw new AppError('card/not-found');
+    if (card.folderId === folderId) return card;
+    if (folderId !== null && !findActiveFolder(tx, folderId)) throw new AppError('folder/not-found');
+    setActiveCardFolder(tx, id, folderId, now);
+    return findActiveCard(tx, id)!;
+  });
+}
+
 export function deleteCard(db: Db, id: string, now: Date = new Date()): void {
   if (softDeleteCard(db, id, now) > 0) return;
   if (!cardRowExists(db, id)) throw new AppError('card/not-found');

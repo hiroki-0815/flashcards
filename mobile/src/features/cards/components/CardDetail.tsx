@@ -1,15 +1,21 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import * as Haptics from 'expo-haptics';
 import { Stack, router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { PlaceholderScreen } from '@/components/ui/PlaceholderScreen';
+import { usePickFolder } from '@/features/library/usePickFolder';
+import { useFolder, useFolderActions } from '@/features/library/useFolders';
+import { isAppError } from '@/lib/errors';
 import { showToast } from '@/lib/toast';
 import { goBackOr } from '@/lib/navigation';
+import colors from '@/theme/colors';
 
 import type { Card } from '../cardRepository';
 import { useCard } from '../useCard';
-import { useDeleteCard } from '../useCardActions';
+import { useDeleteCard, useMoveCard } from '../useCardActions';
 
 type Props = { id: string };
 
@@ -18,10 +24,45 @@ export function CardDetail({ id }: Props) {
   const { t } = useTranslation();
   const state = useCard(id);
   const deleteCard = useDeleteCard();
+  const moveCard = useMoveCard();
+  const pickFolder = usePickFolder();
+  const cardFolderId = state.status === 'found' ? state.card.folderId : null;
+  const folder = useFolder(cardFolderId ?? '');
+  const folders = useFolderActions();
 
   if (state.status === 'loading') return null;
   if (state.status === 'missing') return <PlaceholderScreen message={t('errors.card/not-found')} />;
   const { card } = state;
+
+  const placeName = folder ? folder.name : t('library.inboxTitle');
+
+  const placeNameOf = (folderId: string | null) =>
+    folderId === null ? t('library.inboxTitle') : (folders.get(folderId)?.name ?? '');
+
+  const move = (target: string | null) => {
+    try {
+      const moved = moveCard(card.id, target);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      showToast(t('cardDetail.movedTo', { term: moved.term, place: placeNameOf(target) }));
+    } catch (e) {
+      // e.g. the folder was deleted meanwhile: say so, the card stays where it was.
+      showToast(isAppError(e) ? t(`errors.${e.code}`) : t('common.unexpectedError'));
+    }
+  };
+
+  /** Pick a place, then confirm before moving. */
+  const chooseNewPlace = async () => {
+    const target = await pickFolder(t('cardDetail.moveTo'), card.folderId);
+    if (target === undefined || target === card.folderId) return;
+    Alert.alert(
+      t('cardDetail.moveConfirmTitle', { term: card.term, place: placeNameOf(target) }),
+      undefined,
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('cardDetail.move'), onPress: () => move(target) },
+      ],
+    );
+  };
 
   const confirmDelete = () => {
     Alert.alert(t('cardDetail.deleteTitle', { term: card.term }), t('cardDetail.deleteMessage'), [
@@ -60,6 +101,22 @@ export function CardDetail({ id }: Props) {
         // The iOS header is translucent; let it push the content below it.
         contentInsetAdjustmentBehavior="automatic"
       >
+        <Pressable
+          onPress={() => void chooseNewPlace()}
+          accessibilityRole="button"
+          accessibilityLabel={t('cardDetail.location', { place: placeName })}
+          accessibilityHint={t('cardDetail.moveHint')}
+          className="flex-row items-center gap-2 self-start rounded-full bg-field px-4 py-2 active:opacity-60"
+        >
+          <Ionicons
+            name={folder ? 'folder-outline' : 'file-tray-outline'}
+            size={18}
+            color={colors.ink}
+          />
+          <Text className="text-base text-ink">{placeName}</Text>
+          <Ionicons name="chevron-down" size={16} color={colors.inkMuted} />
+        </Pressable>
+
         <View className="gap-1">
           <Text selectable className="text-4xl font-bold text-ink">
             {card.term}
@@ -79,7 +136,9 @@ export function CardDetail({ id }: Props) {
           </Section>
         ) : null}
 
-        {card.examples.length > 0 ? <Examples title={t('cardForm.examplesLabel')} card={card} /> : null}
+        {card.examples.length > 0 ? (
+          <Examples title={t('cardForm.examplesLabel')} card={card} />
+        ) : null}
 
         {card.notes ? (
           <Section title={t('cardForm.notesLabel')}>

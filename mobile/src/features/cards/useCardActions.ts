@@ -8,6 +8,7 @@ import {
   createCard,
   deleteCard,
   getCard,
+  moveCard,
   updateCard,
   type CardContentInput,
   type NewCardInput,
@@ -26,6 +27,11 @@ export function useCardSnapshot(id: string) {
 /** Saves edited content; learning progress and folder are never touched. Throws AppError. */
 export function useUpdateCard(id: string) {
   return useCallback((input: CardContentInput) => updateCard(db, id, input, new Date()), [id]);
+}
+
+/** Moves a card to a folder (null = Inbox); progress untouched. Throws AppError. */
+export function useMoveCard() {
+  return useCallback((id: string, folderId: string | null) => moveCard(db, id, folderId, new Date()), []);
 }
 
 /** Soft-deletes a card (it disappears from every list). */

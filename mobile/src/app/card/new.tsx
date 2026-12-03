@@ -1,12 +1,12 @@
 import * as Haptics from 'expo-haptics';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useLocalSearchParams, type Href } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { CardContentInput } from '@/features/cards/cardService';
 import { CardFormScreen } from '@/features/cards/components/CardFormScreen';
 import { useCreateCard } from '@/features/cards/useCardActions';
-import { requestFolderPick } from '@/features/library/folderPick';
+import { usePickFolder } from '@/features/library/usePickFolder';
 import { useFolder } from '@/features/library/useFolders';
 import { showToast } from '@/lib/toast';
 
@@ -18,6 +18,7 @@ export default function NewCardScreen() {
   const folder = useFolder(folderId ?? '');
   const placeName = folder ? folder.name : t('library.inboxTitle');
   const createCard = useCreateCard();
+  const pickFolder = usePickFolder();
 
   const save = useCallback(
     (input: CardContentInput) => {
@@ -30,12 +31,7 @@ export default function NewCardScreen() {
 
   // Opens the picker and applies the answer when it comes back (the tap itself returns at once).
   const chooseFolder = async () => {
-    const choice = requestFolderPick();
-    router.push({
-      pathname: '/folder/pick',
-      params: { selected: folder ? folder.id : '', title: t('cardForm.saveToTitle') },
-    });
-    const result = await choice;
+    const result = await pickFolder(t('cardForm.saveToTitle'), folder ? folder.id : null);
     if (result !== undefined) setFolderId(result);
   };
 

@@ -5,7 +5,7 @@ import type { Db } from '@/db/types';
 import { createTestDrizzle } from '@/db/testDb';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 
-import { createCard, deleteCard, getCard, listCards, updateCard } from './cardService';
+import { createCard, deleteCard, getCard, listCards, moveCard, updateCard } from './cardService';
 
 const T0 = new Date(Date.UTC(2026, 11, 2, 7, 45)); // a morning commute
 const T1 = new Date(T0.getTime() + 60_000);
@@ -269,5 +269,72 @@ describe('deleteCard', () => {
     const remove = createCard(db, { term: '駅' }, T0);
     deleteCard(db, remove.id, T1);
     expect(listCards(db, null).map((c) => c.id)).toEqual([keep.id]);
+  });
+});
+
+describe('moveCard', () => {
+  test('a card moves from the Inbox into a folder and leaves the Inbox', () => {
+    addFolder('station');
+    const card = createCard(db, { term: '改札' }, T0);
+    moveCard(db, card.id, 'station', T1);
+    expect(listCards(db, 'station').map((c) => c.id)).toEqual([card.id]);
+    expect(listCards(db, null)).toEqual([]);
+  });
+
+  test('a card moves from a folder back to the Inbox', () => {
+    addFolder('station');
+    const card = createCard(db, { term: '改札', folderId: 'station' }, T0);
+    expect(moveCard(db, card.id, null, T1).folderId).toBeNull();
+  });
+
+  test('moving never touches learning progress', () => {
+    addFolder('a');
+    addFolder('b');
+    const card = createCard(db, { term: '改札', folderId: 'a' }, T0);
+    sqlite.prepare('UPDATE review_states SET reps = 9, lapses = 3, state = 2 WHERE card_id = ?').run(card.id);
+    const before = progressOf(card.id);
+    moveCard(db, card.id, 'b', T1);
+    moveCard(db, card.id, null, T2);
+    expect(progressOf(card.id)).toEqual(before);
+  });
+
+  test('moving keeps the content and creation time, and records when it moved', () => {
+    addFolder('station');
+    const card = createCard(
+      db,
+      { term: '改札', reading: 'かいさつ', examples: [{ ja: '改札で。', en: '' }], nuance: 'n' },
+      T0,
+    );
+    const moved = moveCard(db, card.id, 'station', T1);
+    expect(moved).toMatchObject({
+      term: '改札',
+      reading: 'かいさつ',
+      examples: [{ ja: '改札で。', en: '' }],
+      nuance: 'n',
+      createdAt: T0,
+      updatedAt: T1,
+    });
+  });
+
+  test('moving to the folder it is already in changes nothing (not even the edit time)', () => {
+    addFolder('station');
+    const card = createCard(db, { term: '改札', folderId: 'station' }, T0);
+    expect(moveCard(db, card.id, 'station', T1).updatedAt).toEqual(T0);
+  });
+
+  test('moving into a folder that does not exist or was deleted is rejected; the card stays', () => {
+    addFolder('old', { deleted: true });
+    const card = createCard(db, { term: '改札' }, T0);
+    expectAppError(() => moveCard(db, card.id, 'nope', T1), 'folder/not-found');
+    expectAppError(() => moveCard(db, card.id, 'old', T1), 'folder/not-found');
+    expect(getCard(db, card.id)).toMatchObject({ folderId: null, updatedAt: T0 });
+  });
+
+  test('an unknown or deleted card cannot be moved', () => {
+    addFolder('station');
+    expectAppError(() => moveCard(db, 'missing', 'station', T1), 'card/not-found');
+    const card = createCard(db, { term: '駅' }, T0);
+    deleteCard(db, card.id, T1);
+    expectAppError(() => moveCard(db, card.id, 'station', T2), 'card/not-found');
   });
 });
