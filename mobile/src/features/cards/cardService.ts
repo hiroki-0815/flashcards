@@ -51,11 +51,11 @@ function requireTerm(term: string): string {
 function cleanExamples(examples: CardExample[]): CardExample[] {
   const result: CardExample[] = [];
   for (const example of examples) {
-    const ja = cleanOptionalText(example.ja) ?? '';
-    const en = cleanOptionalText(example.en) ?? '';
-    if (!ja && !en) continue;
-    if (!ja) throw new AppError('card/example-missing-japanese');
-    result.push({ ja, en });
+    const sentence = cleanOptionalText(example.sentence) ?? '';
+    const translation = cleanOptionalText(example.translation) ?? '';
+    if (!sentence && !translation) continue;
+    if (!sentence) throw new AppError('card/example-missing-sentence');
+    result.push({ sentence, translation });
   }
   return result;
 }
@@ -118,7 +118,12 @@ export function listCards(db: Db, folderId: string | null): Card[] {
 }
 
 /** Edits card content only. Folder and learning progress are never touched here. */
-export function updateCard(db: Db, id: string, patch: CardContentPatch, now: Date = new Date()): Card {
+export function updateCard(
+  db: Db,
+  id: string,
+  patch: CardContentPatch,
+  now: Date = new Date(),
+): Card {
   const row = toContentRow(patch);
   if (updateActiveCard(db, id, row, now) === 0) throw new AppError('card/not-found');
   return findActiveCard(db, id)!;
@@ -132,12 +137,18 @@ export function updateCard(db: Db, id: string, patch: CardContentPatch, now: Dat
  * Moves a card to another folder (null = Inbox). Only its place changes: content and
  * learning progress stay as they are. Moving to where it already is changes nothing.
  */
-export function moveCard(db: Db, id: string, folderId: string | null, now: Date = new Date()): Card {
+export function moveCard(
+  db: Db,
+  id: string,
+  folderId: string | null,
+  now: Date = new Date(),
+): Card {
   return db.transaction((tx) => {
     const card = findActiveCard(tx, id);
     if (!card) throw new AppError('card/not-found');
     if (card.folderId === folderId) return card;
-    if (folderId !== null && !findActiveFolder(tx, folderId)) throw new AppError('folder/not-found');
+    if (folderId !== null && !findActiveFolder(tx, folderId))
+      throw new AppError('folder/not-found');
     setActiveCardFolder(tx, id, folderId, now);
     return findActiveCard(tx, id)!;
   });

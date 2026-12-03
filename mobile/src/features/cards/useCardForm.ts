@@ -30,7 +30,7 @@ export function useCardForm(onSave: (input: CardContentInput) => void, initial?:
     setValues((v) => ({ ...v, [field]: value }));
   }, []);
 
-  const setExample = useCallback((key: string, part: 'ja' | 'en', value: string) => {
+  const setExample = useCallback((key: string, part: 'sentence' | 'translation', value: string) => {
     setValues((v) => ({
       ...v,
       examples: v.examples.map((e) => (e.key === key ? { ...e, [part]: value } : e)),

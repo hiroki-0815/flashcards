@@ -90,7 +90,9 @@ describe('vocabulary and progress are never lost', () => {
     db.prepare('DELETE FROM folders WHERE id = ?').run('food');
 
     expect(inboxTerms(db)).toEqual(['お茶']);
-    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 7 });
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({
+      reps: 7,
+    });
   });
 
   test('hard-deleting a parent folder also removes its subfolders, and their cards go to the Inbox', async () => {
@@ -115,7 +117,9 @@ describe('vocabulary and progress are never lost', () => {
 
     db.prepare('UPDATE cards SET folder_id = ? WHERE id = ?').run('b', 'c1');
 
-    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 3 });
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({
+      reps: 3,
+    });
   });
 
   test('data written by earlier migrations survives every later migration', async () => {
@@ -134,7 +138,9 @@ describe('vocabulary and progress are never lost', () => {
       term: '乗り換え',
       folder_id: 'f1',
     });
-    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 5 });
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({
+      reps: 5,
+    });
   });
 });
 
@@ -175,7 +181,9 @@ describe('integrity rules', () => {
     const db = await createTestDb();
     expect(() =>
       db
-        .prepare('INSERT INTO cards (id, term_normalized, created_at, updated_at) VALUES (?, ?, ?, ?)')
+        .prepare(
+          'INSERT INTO cards (id, term_normalized, created_at, updated_at) VALUES (?, ?, ?, ?)',
+        )
         .run('c1', 'x', NOW, NOW),
     ).toThrow(/NOT NULL/);
   });
@@ -218,7 +226,125 @@ describe('defaults for a new card', () => {
     insertCard(db, 'c1');
     insertReviewState(db, 'c1');
     expect(
-      db.prepare('SELECT state, reps, lapses, last_review FROM review_states WHERE card_id = ?').get('c1'),
+      db
+        .prepare('SELECT state, reps, lapses, last_review FROM review_states WHERE card_id = ?')
+        .get('c1'),
     ).toEqual({ state: 0, reps: 0, lapses: 0, last_review: null });
+  });
+});
+
+describe('learning language upgrade (Task 2B.1): existing data survives, unchanged', () => {
+  /** A database as it was on phones before Task 2B.1, so the test keeps working as migrations are added. */
+  async function createPre2B1Db() {
+    const before = readJournal().findIndex((e) => e.tag.includes('learning_language'));
+    expect(before).toBeGreaterThan(0); // the migration exists
+    return { db: await createTestDb(before), before };
+  }
+
+  function insertCardWithExamples(db: DatabaseSync, id: string, examplesJson: string, extra = {}) {
+    const row = { folderId: null as string | null, deletedAt: null as number | null, ...extra };
+    db.prepare(
+      `INSERT INTO cards (id, folder_id, term, term_normalized, examples, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, row.folderId, '改札', '改札', examplesJson, NOW, NOW, row.deletedAt);
+  }
+
+  const examplesOf = (db: DatabaseSync, id: string) =>
+    JSON.parse(
+      (db.prepare('SELECT examples FROM cards WHERE id = ?').get(id) as { examples: string })
+        .examples,
+    );
+
+  test('existing cards and folders become Japanese', async () => {
+    const { db, before } = await createPre2B1Db();
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1');
+    await upgradeTestDb(db, before);
+    expect(db.prepare('SELECT language FROM cards WHERE id = ?').get('c1')).toEqual({
+      language: 'ja',
+    });
+    expect(db.prepare('SELECT language FROM folders WHERE id = ?').get('f1')).toEqual({
+      language: 'ja',
+    });
+  });
+
+  test('examples keep their text and order under the new names (sentence, translation)', async () => {
+    const { db, before } = await createPre2B1Db();
+    insertCardWithExamples(
+      db,
+      'c1',
+      JSON.stringify([
+        { ja: '改札で待ってて。', en: 'Wait at the ticket gate.' },
+        { ja: '改札を出たら右です。', en: '' },
+        { ja: '「改札」は“gate”。', en: 'Quotes "and" \\ backslashes survive.' },
+      ]),
+    );
+    await upgradeTestDb(db, before);
+    expect(examplesOf(db, 'c1')).toEqual([
+      { sentence: '改札で待ってて。', translation: 'Wait at the ticket gate.' },
+      { sentence: '改札を出たら右です。', translation: '' },
+      { sentence: '「改札」は“gate”。', translation: 'Quotes "and" \\ backslashes survive.' },
+    ]);
+  });
+
+  test('many examples keep their order (not just the first few)', async () => {
+    const { db, before } = await createPre2B1Db();
+    const many = Array.from({ length: 25 }, (_, i) => ({ ja: `例文${i}`, en: `example ${i}` }));
+    insertCardWithExamples(db, 'c1', JSON.stringify(many));
+    await upgradeTestDb(db, before);
+    expect(examplesOf(db, 'c1').map((e: { sentence: string }) => e.sentence)).toEqual(
+      many.map((e) => e.ja),
+    );
+  });
+
+  test('a card without examples keeps an empty list', async () => {
+    const { db, before } = await createPre2B1Db();
+    insertCard(db, 'c1');
+    await upgradeTestDb(db, before);
+    expect(examplesOf(db, 'c1')).toEqual([]);
+  });
+
+  test('an example with a missing translation gets an empty one, not null', async () => {
+    const { db, before } = await createPre2B1Db();
+    insertCardWithExamples(db, 'c1', JSON.stringify([{ ja: '駅' }]));
+    await upgradeTestDb(db, before);
+    expect(examplesOf(db, 'c1')).toEqual([{ sentence: '駅', translation: '' }]);
+  });
+
+  test('cards in folders, deleted cards and progress are all kept exactly', async () => {
+    const { db, before } = await createPre2B1Db();
+    insertFolder(db, 'f1');
+    insertCardWithExamples(db, 'live', JSON.stringify([{ ja: 'a', en: 'b' }]), { folderId: 'f1' });
+    insertCardWithExamples(db, 'gone', JSON.stringify([{ ja: 'c', en: 'd' }]), { deletedAt: NOW });
+    insertReviewState(db, 'live', { reps: 7 });
+    const progressBefore = db.prepare('SELECT * FROM review_states').all();
+
+    await upgradeTestDb(db, before);
+
+    expect(db.prepare('SELECT id, folder_id, deleted_at FROM cards ORDER BY id').all()).toEqual([
+      { id: 'gone', folder_id: null, deleted_at: NOW },
+      { id: 'live', folder_id: 'f1', deleted_at: null },
+    ]);
+    expect(examplesOf(db, 'gone')).toEqual([{ sentence: 'c', translation: 'd' }]);
+    expect(db.prepare('SELECT * FROM review_states').all()).toEqual(progressBefore);
+  });
+
+  test('only Japanese or English is accepted as a language', async () => {
+    const db = await createTestDb();
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1');
+    expect(() => db.prepare("UPDATE cards SET language = 'fr' WHERE id = 'c1'").run()).toThrow();
+    expect(() => db.prepare("UPDATE folders SET language = 'fr' WHERE id = 'f1'").run()).toThrow();
+    expect(() =>
+      db.prepare("UPDATE cards SET language = 'en' WHERE id = 'c1'").run(),
+    ).not.toThrow();
+  });
+
+  test('a new card or folder without a language is Japanese (default)', async () => {
+    const db = await createTestDb();
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1');
+    expect(db.prepare('SELECT language FROM cards').get()).toEqual({ language: 'ja' });
+    expect(db.prepare('SELECT language FROM folders').get()).toEqual({ language: 'ja' });
   });
 });

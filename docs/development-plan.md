@@ -197,7 +197,7 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
 
 ### Phase 2B: Learning language (Japanese or English)
 Decided 2026-12-03 (see docs/product.md decision log). Do before more folder work: study, search and AI all depend on it.
-- [ ] **2B.1** Groundwork migration, keeping all existing data: `cards.language` and `folders.language` (`'ja'` | `'en'`, existing rows → `'ja'`); example JSON renamed from `{ ja, en }` to `{ sentence, translation }` (sentence = language being learned). Tests prove every existing card, example and progress row survives.
+- [x] **2B.1** Groundwork migration, keeping all existing data: `cards.language` and `folders.language` (`'ja'` | `'en'`, existing rows → `'ja'`); example JSON renamed from `{ ja, en }` to `{ sentence, translation }` (sentence = language being learned). Tests prove every existing card, example and progress row survives.
 - [ ] **2B.2** Settings screen with two choices saved on the device (`app_settings`): **Learning** (日本語 / English) and **App language** (System / English / 日本語; moved here from 4.8).
 - [ ] **2B.3** First launch asks "What are you learning?" with two equal choices, 日本語 and English, nothing preselected: the learner taps one to continue. Changeable later in Settings.
 - [ ] **2B.4** Everything follows the learning language: the Library, folders and new cards use it (each language its own library); the form's labels and rules adapt (Reading only for Japanese, shown when the word has kanji, otherwise folded behind "+ Add reading"; meaning written in the learner's own language; each example needs a sentence in the language being learned).

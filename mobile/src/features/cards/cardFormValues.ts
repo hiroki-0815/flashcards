@@ -3,7 +3,7 @@
 import type { CardContentInput } from './cardService';
 import type { Card } from './cardRepository';
 
-export type ExampleDraft = { key: string; ja: string; en: string };
+export type ExampleDraft = { key: string; sentence: string; translation: string };
 
 export type CardFormValues = {
   term: string;
@@ -15,17 +15,17 @@ export type CardFormValues = {
 
 // Keys only need to be unique within the app session, for React's list rendering.
 let exampleKeySeq = 0;
-export const newExampleDraft = (ja = '', en = ''): ExampleDraft => ({
+export const newExampleDraft = (sentence = '', translation = ''): ExampleDraft => ({
   key: `example-${++exampleKeySeq}`,
-  ja,
-  en,
+  sentence,
+  translation,
 });
 
 type CardContent = Pick<Card, 'term' | 'reading' | 'meaning' | 'notes' | 'examples'>;
 
 /** Form values for a new card (no argument) or for editing an existing one. Always has an example row. */
 export function toFormValues(card?: CardContent): CardFormValues {
-  const examples = (card?.examples ?? []).map((e) => newExampleDraft(e.ja, e.en));
+  const examples = (card?.examples ?? []).map((e) => newExampleDraft(e.sentence, e.translation));
   return {
     term: card?.term ?? '',
     reading: card?.reading ?? '',
@@ -42,7 +42,7 @@ export function toCardContentInput(values: CardFormValues): CardContentInput {
     reading: values.reading,
     meaning: values.meaning,
     notes: values.notes,
-    examples: values.examples.map(({ ja, en }) => ({ ja, en })),
+    examples: values.examples.map(({ sentence, translation }) => ({ sentence, translation })),
   };
 }
 
@@ -54,8 +54,8 @@ function comparable(values: CardFormValues) {
     meaning: values.meaning.trim(),
     notes: values.notes.trim(),
     examples: values.examples
-      .map((e) => ({ ja: e.ja.trim(), en: e.en.trim() }))
-      .filter((e) => e.ja !== '' || e.en !== ''),
+      .map((e) => ({ sentence: e.sentence.trim(), translation: e.translation.trim() }))
+      .filter((e) => e.sentence !== '' || e.translation !== ''),
   };
 }
 

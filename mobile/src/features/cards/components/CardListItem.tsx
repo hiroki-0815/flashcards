@@ -14,7 +14,11 @@ export function CardListItem({ card, onPress }: Props) {
       className="gap-0.5 px-5 py-3 active:bg-field"
     >
       <View className="flex-row items-baseline gap-2">
-        <Text testID="card-term" className="shrink text-lg font-semibold text-ink" numberOfLines={1}>
+        <Text
+          testID="card-term"
+          className="shrink text-lg font-semibold text-ink"
+          numberOfLines={1}
+        >
           {card.term}
         </Text>
         {card.reading ? (

@@ -31,8 +31,7 @@ const count = (table: string) =>
 
 const progressOf = (cardId: string) =>
   sqlite.prepare('SELECT * FROM review_states WHERE card_id = ?').get(cardId) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
 
 function expectAppError(fn: () => unknown, code: AppErrorCode) {
   let caught: unknown;
@@ -125,19 +124,26 @@ describe('createCard', () => {
       {
         term: '改札',
         examples: [
-          { ja: '', en: ' ' },
-          { ja: ' 改札で待ってて。', en: 'Wait at the ticket gate. ' },
+          { sentence: '', translation: ' ' },
+          { sentence: ' 改札で待ってて。', translation: 'Wait at the ticket gate. ' },
         ],
       },
       T0,
     );
-    expect(card.examples).toEqual([{ ja: '改札で待ってて。', en: 'Wait at the ticket gate.' }]);
+    expect(card.examples).toEqual([
+      { sentence: '改札で待ってて。', translation: 'Wait at the ticket gate.' },
+    ]);
   });
 
   test('an example with a translation but no Japanese is rejected, not silently dropped', () => {
     expectAppError(
-      () => createCard(db, { term: '改札', examples: [{ ja: ' ', en: 'Ticket gate' }] }, T0),
-      'card/example-missing-japanese',
+      () =>
+        createCard(
+          db,
+          { term: '改札', examples: [{ sentence: ' ', translation: 'Ticket gate' }] },
+          T0,
+        ),
+      'card/example-missing-sentence',
     );
     expect(count('cards')).toBe(0);
   });
@@ -182,7 +188,9 @@ describe('getCard and listCards', () => {
 describe('updateCard', () => {
   test('editing content never resets learning progress', () => {
     const card = createCard(db, { term: '改札' }, T0);
-    sqlite.prepare('UPDATE review_states SET reps = 9, lapses = 2, state = 2 WHERE card_id = ?').run(card.id);
+    sqlite
+      .prepare('UPDATE review_states SET reps = 9, lapses = 2, state = 2 WHERE card_id = ?')
+      .run(card.id);
     const before = progressOf(card.id);
 
     updateCard(db, card.id, { term: '改札口', meaning: 'ticket gate' }, T1);
@@ -199,7 +207,12 @@ describe('updateCard', () => {
   test('fields that are not mentioned stay unchanged', () => {
     const card = createCard(db, { term: '改札', reading: 'かいさつ', notes: 'Shinjuku' }, T0);
     const updated = updateCard(db, card.id, { meaning: 'ticket gate' }, T1);
-    expect(updated).toMatchObject({ term: '改札', reading: 'かいさつ', notes: 'Shinjuku', meaning: 'ticket gate' });
+    expect(updated).toMatchObject({
+      term: '改札',
+      reading: 'かいさつ',
+      notes: 'Shinjuku',
+      meaning: 'ticket gate',
+    });
   });
 
   test('a field can be cleared with null or blank text', () => {
@@ -215,7 +228,10 @@ describe('updateCard', () => {
 
   test('a blank term is rejected and the card keeps its old content', () => {
     const card = createCard(db, { term: '改札' }, T0);
-    expectAppError(() => updateCard(db, card.id, { term: '　', meaning: 'x' }, T1), 'card/term-empty');
+    expectAppError(
+      () => updateCard(db, card.id, { term: '　', meaning: 'x' }, T1),
+      'card/term-empty',
+    );
     expect(getCard(db, card.id)).toMatchObject({ term: '改札', meaning: null });
   });
 
@@ -291,7 +307,9 @@ describe('moveCard', () => {
     addFolder('a');
     addFolder('b');
     const card = createCard(db, { term: '改札', folderId: 'a' }, T0);
-    sqlite.prepare('UPDATE review_states SET reps = 9, lapses = 3, state = 2 WHERE card_id = ?').run(card.id);
+    sqlite
+      .prepare('UPDATE review_states SET reps = 9, lapses = 3, state = 2 WHERE card_id = ?')
+      .run(card.id);
     const before = progressOf(card.id);
     moveCard(db, card.id, 'b', T1);
     moveCard(db, card.id, null, T2);
@@ -302,14 +320,19 @@ describe('moveCard', () => {
     addFolder('station');
     const card = createCard(
       db,
-      { term: '改札', reading: 'かいさつ', examples: [{ ja: '改札で。', en: '' }], nuance: 'n' },
+      {
+        term: '改札',
+        reading: 'かいさつ',
+        examples: [{ sentence: '改札で。', translation: '' }],
+        nuance: 'n',
+      },
       T0,
     );
     const moved = moveCard(db, card.id, 'station', T1);
     expect(moved).toMatchObject({
       term: '改札',
       reading: 'かいさつ',
-      examples: [{ ja: '改札で。', en: '' }],
+      examples: [{ sentence: '改札で。', translation: '' }],
       nuance: 'n',
       createdAt: T0,
       updatedAt: T1,

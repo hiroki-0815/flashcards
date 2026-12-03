@@ -176,11 +176,11 @@ function Examples({ title, card }: { title: string; card: Card }) {
         {card.examples.map((example, index) => (
           <View key={index} className="gap-0.5 border-l-2 border-line pl-3">
             <Text selectable className="text-base text-ink">
-              {example.ja}
+              {example.sentence}
             </Text>
-            {example.en ? (
+            {example.translation ? (
               <Text selectable className="text-base text-inkMuted">
-                {example.en}
+                {example.translation}
               </Text>
             ) : null}
           </View>

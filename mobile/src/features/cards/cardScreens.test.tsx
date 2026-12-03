@@ -49,7 +49,9 @@ afterEach(() => alertSpy.mockRestore());
 
 /** What expo-sqlite does on the phone after a write. */
 async function databaseChanged() {
-  await act(async () => mockChangeListeners.forEach((listener) => listener({ tableName: 'cards' })));
+  await act(async () =>
+    mockChangeListeners.forEach((listener) => listener({ tableName: 'cards' })),
+  );
 }
 
 async function renderApp(initialUrl = '/') {
@@ -83,7 +85,7 @@ describe('card detail', () => {
       term: '改札',
       reading: 'かいさつ',
       meaning: 'ticket gate',
-      examples: [{ ja: '改札で待ってて。', en: 'Wait at the gate.' }],
+      examples: [{ sentence: '改札で待ってて。', translation: 'Wait at the gate.' }],
       notes: 'Shinjuku station',
     });
     await renderApp();
@@ -91,7 +93,13 @@ describe('card detail', () => {
     await act(async () => {});
 
     expect(screen).toHavePathname(`/card/${card.id}`);
-    for (const text of ['かいさつ', 'ticket gate', '改札で待ってて。', 'Wait at the gate.', 'Shinjuku station']) {
+    for (const text of [
+      'かいさつ',
+      'ticket gate',
+      '改札で待ってて。',
+      'Wait at the gate.',
+      'Shinjuku station',
+    ]) {
       expect(screen.getByText(text)).toBeTruthy();
     }
   });
@@ -124,14 +132,20 @@ describe('editing', () => {
       .prepare('INSERT INTO folders (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
       .run('station', 'Station', 0, 0);
     const card = createCard(db, { term: '改札', nuance: 'Used in stations', folderId: 'station' });
-    sqlite.prepare('UPDATE review_states SET reps = 7, lapses = 1, state = 2 WHERE card_id = ?').run(card.id);
+    sqlite
+      .prepare('UPDATE review_states SET reps = 7, lapses = 1, state = 2 WHERE card_id = ?')
+      .run(card.id);
     const progressBefore = progressOf(card.id);
 
     await renderApp(`/card/${card.id}/edit`);
     await fireEvent.changeText(screen.getByDisplayValue('改札'), '改札口');
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
 
-    expect(getCard(db, card.id)).toMatchObject({ term: '改札口', nuance: 'Used in stations', folderId: 'station' });
+    expect(getCard(db, card.id)).toMatchObject({
+      term: '改札口',
+      nuance: 'Used in stations',
+      folderId: 'station',
+    });
     expect(progressOf(card.id)).toEqual(progressBefore);
     // Opened directly (nothing to go back to): saving lands on the card instead of staying put.
     expect(screen).toHavePathname(`/card/${card.id}`);
@@ -188,7 +202,11 @@ describe('closing a form with unsaved input', () => {
     await openNewCardForm();
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. 改札'), '改札');
     await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
-    expect(alertSpy).toHaveBeenCalledWith('Discard changes?', expect.any(String), expect.any(Array));
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Discard changes?',
+      expect.any(String),
+      expect.any(Array),
+    );
 
     await chooseInAlert('Keep editing');
     expect(screen).toHavePathname('/card/new');
@@ -209,7 +227,11 @@ describe('closing a form with unsaved input', () => {
     await renderApp(`/card/${card.id}/edit`);
     await fireEvent.changeText(screen.getByDisplayValue('改札'), '改札口');
     await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
-    expect(alertSpy).toHaveBeenCalledWith('Discard changes?', expect.any(String), expect.any(Array));
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Discard changes?',
+      expect.any(String),
+      expect.any(Array),
+    );
     expect(getCard(db, card.id)?.term).toBe('改札');
   });
 });

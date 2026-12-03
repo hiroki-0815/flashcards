@@ -4,7 +4,7 @@
  */
 export type AppErrorCode =
   | 'card/term-empty'
-  | 'card/example-missing-japanese'
+  | 'card/example-missing-sentence'
   | 'card/not-found'
   | 'folder/not-found'
   | 'folder/name-empty'

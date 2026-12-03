@@ -13,23 +13,33 @@ const card = {
   reading: 'かいさつ',
   meaning: 'ticket gate',
   notes: null,
-  examples: [{ ja: '改札で待ってて。', en: 'Wait at the gate.' }],
+  examples: [{ sentence: '改札で待ってて。', translation: 'Wait at the gate.' }],
 };
 
-const edited = (values: CardFormValues, patch: Partial<CardFormValues>) => ({ ...values, ...patch });
+const edited = (values: CardFormValues, patch: Partial<CardFormValues>) => ({
+  ...values,
+  ...patch,
+});
 
 describe('toFormValues', () => {
   test('a new card starts empty, with one example row ready to fill', () => {
     const values = toFormValues();
     expect(values).toMatchObject({ term: '', reading: '', meaning: '', notes: '' });
     expect(values.examples).toHaveLength(1);
-    expect(values.examples[0]).toMatchObject({ ja: '', en: '' });
+    expect(values.examples[0]).toMatchObject({ sentence: '', translation: '' });
   });
 
   test('editing starts from the card, with empty fields shown as empty text', () => {
     const values = toFormValues(card);
-    expect(values).toMatchObject({ term: '改札', reading: 'かいさつ', meaning: 'ticket gate', notes: '' });
-    expect(values.examples.map(({ ja, en }) => ({ ja, en }))).toEqual(card.examples);
+    expect(values).toMatchObject({
+      term: '改札',
+      reading: 'かいさつ',
+      meaning: 'ticket gate',
+      notes: '',
+    });
+    expect(values.examples.map(({ sentence, translation }) => ({ sentence, translation }))).toEqual(
+      card.examples,
+    );
   });
 
   test('a card without examples still gets one empty example row', () => {
@@ -37,7 +47,7 @@ describe('toFormValues', () => {
   });
 
   test('every example row has its own key, also for identical sentences', () => {
-    const same = { ja: '駅', en: '' };
+    const same = { sentence: '駅', translation: '' };
     const keys = toFormValues({ ...card, examples: [same, same, same] }).examples.map((e) => e.key);
     expect(new Set(keys).size).toBe(3);
   });
@@ -67,7 +77,7 @@ describe('hasUnsavedChanges', () => {
 
   test('editing an example is a change', () => {
     const start = toFormValues(card);
-    const examples = [{ ...start.examples[0], en: 'Wait for me at the gate.' }];
+    const examples = [{ ...start.examples[0], translation: 'Wait for me at the gate.' }];
     expect(hasUnsavedChanges(start, edited(start, { examples }))).toBe(true);
   });
 

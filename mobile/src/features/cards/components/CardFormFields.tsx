@@ -108,16 +108,16 @@ export function CardFormFields({ form, destination }: Props) {
                 <TextField
                   accessibilityLabel={t('cardForm.exampleJaLabel', { number: index + 1 })}
                   placeholder={t('cardForm.exampleJaPlaceholder')}
-                  value={example.ja}
-                  onChangeText={(v) => form.setExample(example.key, 'ja', v)}
+                  value={example.sentence}
+                  onChangeText={(v) => form.setExample(example.key, 'sentence', v)}
                   multiline
                   className="min-h-0"
                 />
                 <TextField
                   accessibilityLabel={t('cardForm.exampleEnLabel', { number: index + 1 })}
                   placeholder={t('cardForm.exampleEnPlaceholder')}
-                  value={example.en}
-                  onChangeText={(v) => form.setExample(example.key, 'en', v)}
+                  value={example.translation}
+                  onChangeText={(v) => form.setExample(example.key, 'translation', v)}
                   multiline
                   className="min-h-0"
                 />

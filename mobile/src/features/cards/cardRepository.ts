@@ -62,11 +62,7 @@ export function setActiveCardFolder(db: DbOrTx, id: string, folderId: string | n
 
 /** Soft delete: the row stays (for sync and undo); returns rows changed. */
 export function softDeleteCard(db: DbOrTx, id: string, now: Date) {
-  return db
-    .update(cards)
-    .set({ deletedAt: now, updatedAt: now })
-    .where(active(id))
-    .run().changes;
+  return db.update(cards).set({ deletedAt: now, updatedAt: now }).where(active(id)).run().changes;
 }
 
 export function cardRowExists(db: DbOrTx, id: string): boolean {

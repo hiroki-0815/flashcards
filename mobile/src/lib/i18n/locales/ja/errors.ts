@@ -2,7 +2,7 @@ import type { JapaneseTranslation } from '../types';
 
 export const errors: JapaneseTranslation['errors'] = {
   'card/term-empty': '単語や表現を入力してください。',
-  'card/example-missing-japanese': '例文には日本語の文が必要です。',
+  'card/example-missing-sentence': '例文には日本語の文が必要です。',
   'card/not-found': 'このカードは存在しません。',
   'folder/not-found': 'このフォルダは存在しません。',
   'folder/name-empty': 'フォルダ名を入力してください。',

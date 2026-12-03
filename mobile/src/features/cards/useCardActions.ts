@@ -31,7 +31,10 @@ export function useUpdateCard(id: string) {
 
 /** Moves a card to a folder (null = Inbox); progress untouched. Throws AppError. */
 export function useMoveCard() {
-  return useCallback((id: string, folderId: string | null) => moveCard(db, id, folderId, new Date()), []);
+  return useCallback(
+    (id: string, folderId: string | null) => moveCard(db, id, folderId, new Date()),
+    [],
+  );
 }
 
 /** Soft-deletes a card (it disappears from every list). */

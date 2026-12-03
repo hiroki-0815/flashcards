@@ -17,6 +17,13 @@ import {
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 
+/** `sentence` is in the language being learned; `translation` in the learner's own language. */
+export type CardExample = { sentence: string; translation: string };
+
+/** The language a learner studies (Task 2B): each card and folder belongs to one. */
+export const LEARNING_LANGUAGES = ['ja', 'en'] as const;
+export type LearningLanguage = (typeof LEARNING_LANGUAGES)[number];
+
 const id = () => text('id').primaryKey();
 
 const timestamps = {
@@ -47,14 +54,21 @@ export const folders = sqliteTable(
       onDelete: 'cascade',
     }),
     name: text('name').notNull(),
+    // Each learning language has its own library (folders and cards).
+    language: text('language', { enum: LEARNING_LANGUAGES })
+      .$type<LearningLanguage>()
+      .notNull()
+      .default('ja'),
     sortOrder: integer('sort_order').notNull().default(0),
     ...timestamps,
     deletedAt,
   },
-  (t) => [index('folders_parent_id_idx').on(t.parentId)],
+  (t) => [
+    index('folders_parent_id_idx').on(t.parentId),
+    check('folders_language_check', sql`${t.language} IN ('ja', 'en')`),
+  ],
 );
 
-export type CardExample = { ja: string; en: string };
 export type CardSource = 'manual' | 'ai_text' | 'ai_image';
 
 export const cards = sqliteTable(
@@ -64,6 +78,10 @@ export const cards = sqliteTable(
     // null = Inbox. If a folder row is ever hard-deleted, its cards fall back to the Inbox.
     folderId: text('folder_id').references(() => folders.id, { onDelete: 'set null' }),
     term: text('term').notNull(),
+    language: text('language', { enum: LEARNING_LANGUAGES })
+      .$type<LearningLanguage>()
+      .notNull()
+      .default('ja'),
     reading: text('reading'),
     meaning: text('meaning'),
     examples: text('examples', { mode: 'json' }).$type<CardExample[]>().notNull().default([]),
@@ -85,6 +103,7 @@ export const cards = sqliteTable(
     index('cards_term_normalized_idx').on(t.termNormalized),
     // Enforced in the DB too, not only in TypeScript (data will also arrive via sync).
     check('cards_source_check', sql`${t.source} IN ('manual', 'ai_text', 'ai_image')`),
+    check('cards_language_check', sql`${t.language} IN ('ja', 'en')`),
   ],
 );
 

@@ -59,12 +59,12 @@ describe('useCardForm', () => {
       form.current.setField('notes', 'Heard at Shinjuku');
     });
     const firstKey = form.current.values.examples[0].key;
-    await act(() => form.current.setExample(firstKey, 'ja', '次で乗り換えます。'));
+    await act(() => form.current.setExample(firstKey, 'sentence', '次で乗り換えます。'));
     await act(() => form.current.addExample());
     const secondKey = form.current.values.examples[1].key;
     await act(() => {
-      form.current.setExample(secondKey, 'ja', '乗り換えは3分です。');
-      form.current.setExample(secondKey, 'en', 'The transfer is 3 minutes.');
+      form.current.setExample(secondKey, 'sentence', '乗り換えは3分です。');
+      form.current.setExample(secondKey, 'translation', 'The transfer is 3 minutes.');
     });
     await act(() => {
       form.current.submit();
@@ -75,8 +75,8 @@ describe('useCardForm', () => {
       meaning: 'transfer',
       notes: 'Heard at Shinjuku',
       examples: [
-        { ja: '次で乗り換えます。', en: '' },
-        { ja: '乗り換えは3分です。', en: 'The transfer is 3 minutes.' },
+        { sentence: '次で乗り換えます。', translation: '' },
+        { sentence: '乗り換えは3分です。', translation: 'The transfer is 3 minutes.' },
       ],
     });
   });
@@ -87,12 +87,12 @@ describe('useCardForm', () => {
     await act(() => form.current.addExample());
     const [a, b, c] = form.current.values.examples.map((e) => e.key);
     await act(() => {
-      form.current.setExample(a, 'ja', 'A');
-      form.current.setExample(b, 'ja', 'B');
-      form.current.setExample(c, 'ja', 'C');
+      form.current.setExample(a, 'sentence', 'A');
+      form.current.setExample(b, 'sentence', 'B');
+      form.current.setExample(c, 'sentence', 'C');
     });
     await act(() => form.current.removeExample(b));
-    expect(form.current.values.examples.map((e) => e.ja)).toEqual(['A', 'C']);
+    expect(form.current.values.examples.map((e) => e.sentence)).toEqual(['A', 'C']);
   });
 
   test('an example with only a translation shows an error, saves nothing and keeps the input', async () => {
@@ -100,17 +100,17 @@ describe('useCardForm', () => {
     const key = form.current.values.examples[0].key;
     await act(() => {
       form.current.setField('term', '改札');
-      form.current.setExample(key, 'en', 'Ticket gate');
+      form.current.setExample(key, 'translation', 'Ticket gate');
     });
     let saved = true;
     await act(() => {
       saved = form.current.submit();
     });
     expect(saved).toBe(false);
-    expect(form.current.error).toBe('card/example-missing-japanese');
+    expect(form.current.error).toBe('card/example-missing-sentence');
     expect(cardCount()).toBe(0);
     expect(form.current.values.term).toBe('改札');
-    expect(form.current.values.examples[0].en).toBe('Ticket gate');
+    expect(form.current.values.examples[0].translation).toBe('Ticket gate');
   });
 
   test('after fixing an error, saving works and the error disappears', async () => {
@@ -118,12 +118,12 @@ describe('useCardForm', () => {
     const key = form.current.values.examples[0].key;
     await act(() => {
       form.current.setField('term', '改札');
-      form.current.setExample(key, 'en', 'Ticket gate');
+      form.current.setExample(key, 'translation', 'Ticket gate');
     });
     await act(() => {
       form.current.submit();
     });
-    await act(() => form.current.setExample(key, 'ja', '改札で待ってて。'));
+    await act(() => form.current.setExample(key, 'sentence', '改札で待ってて。'));
     await act(() => {
       form.current.submit();
     });
@@ -144,7 +144,9 @@ describe('useCardForm', () => {
   test('a database failure shows a general error, keeps the input and allows retrying', async () => {
     const form = await renderForm();
     await act(() => form.current.setField('term', '改札'));
-    sqlite.exec(`CREATE TRIGGER fail BEFORE INSERT ON cards BEGIN SELECT RAISE(ABORT, 'disk full'); END;`);
+    sqlite.exec(
+      `CREATE TRIGGER fail BEFORE INSERT ON cards BEGIN SELECT RAISE(ABORT, 'disk full'); END;`,
+    );
     const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
     await act(() => {
       form.current.submit();

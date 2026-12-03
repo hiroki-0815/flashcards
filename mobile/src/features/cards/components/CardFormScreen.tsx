@@ -70,7 +70,9 @@ export function CardFormScreen({ title, initial, onSave, fallback, destination }
               accessibilityRole="button"
               accessibilityState={{ disabled: !form.canSubmit }}
             >
-              <Text className={`text-base font-semibold ${form.canSubmit ? 'text-ink' : 'text-subtle'}`}>
+              <Text
+                className={`text-base font-semibold ${form.canSubmit ? 'text-ink' : 'text-subtle'}`}
+              >
                 {t('cardForm.save')}
               </Text>
             </Pressable>
