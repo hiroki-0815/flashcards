@@ -96,6 +96,11 @@ export function moveCardsToInbox(db: DbOrTx, folderIds: string[], now: Date) {
     .run();
 }
 
+/** True if any folder was ever created (deleted ones included). */
+export function hasAnyFolderRows(db: DbOrTx): boolean {
+  return db.select({ id: folders.id }).from(folders).limit(1).get() !== undefined;
+}
+
 export function folderRowExists(db: DbOrTx, id: string): boolean {
   return db.select({ id: folders.id }).from(folders).where(eq(folders.id, id)).get() !== undefined;
 }

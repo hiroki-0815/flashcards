@@ -5,6 +5,8 @@ import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
 
 import {
+  adoptLanguageOfExistingLibrary,
+  clearLearningLanguage,
   getSettings,
   resolveAppLanguage,
   setAppLanguage,
@@ -81,4 +83,59 @@ describe('app language', () => {
     expect(resolveAppLanguage('en', ['ja-JP'])).toBe('en');
     expect(resolveAppLanguage('ja', ['en-US'])).toBe('ja');
   });
+});
+
+describe('existing installs (before the learning-language choice existed)', () => {
+  const insertCard = (deletedAt: number | null = null) =>
+    sqlite
+      .prepare(
+        "INSERT INTO cards (id, term, term_normalized, created_at, updated_at, deleted_at) VALUES ('c1', '改札', '改札', 1, 1, ?)",
+      )
+      .run(deletedAt);
+
+  test('a fresh install stays unchosen, so the first launch asks', () => {
+    adoptLanguageOfExistingLibrary(db);
+    expect(getSettings(db).learningLanguage).toBeNull();
+  });
+
+  test('a library with cards keeps learning Japanese without asking', () => {
+    insertCard();
+    adoptLanguageOfExistingLibrary(db);
+    expect(getSettings(db).learningLanguage).toBe('ja');
+  });
+
+  test('folders alone also count as an existing library', () => {
+    sqlite
+      .prepare("INSERT INTO folders (id, name, created_at, updated_at) VALUES ('f1', '駅', 1, 1)")
+      .run();
+    adoptLanguageOfExistingLibrary(db);
+    expect(getSettings(db).learningLanguage).toBe('ja');
+  });
+
+  test('a user who deleted every card is still an existing user', () => {
+    insertCard(5);
+    adoptLanguageOfExistingLibrary(db);
+    expect(getSettings(db).learningLanguage).toBe('ja');
+  });
+
+  test('a choice already made is never overwritten', () => {
+    insertCard();
+    setLearningLanguage(db, 'en');
+    adoptLanguageOfExistingLibrary(db);
+    expect(getSettings(db).learningLanguage).toBe('en');
+  });
+});
+
+test('clearing the learning language (dev tool) shows the question again and keeps cards', () => {
+  sqlite
+    .prepare(
+      "INSERT INTO cards (id, term, term_normalized, created_at, updated_at) VALUES ('c1', '改札', '改札', 1, 1)",
+    )
+    .run();
+  const before = sqlite.prepare('SELECT * FROM cards').all();
+  setLearningLanguage(db, 'ja');
+  setAppLanguage(db, 'en');
+  clearLearningLanguage(db);
+  expect(getSettings(db)).toEqual({ learningLanguage: null, appLanguage: 'en' });
+  expect(sqlite.prepare('SELECT * FROM cards').all()).toEqual(before);
 });

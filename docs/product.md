@@ -82,7 +82,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | planned |
 | App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | done |
-| Learning language: Japanese or English, one library per language, switchable in Settings | MVP-1 | in progress (choice saved in Settings; first-launch choice and separate libraries next) |
+| Learning language: Japanese or English, one library per language, switchable in Settings | MVP-1 | in progress (first-launch choice and Settings done; separate libraries per language next) |
 | AI help for manual entry (reading, meaning, examples) | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
 | Cloud backup and sync | Later | deferred |

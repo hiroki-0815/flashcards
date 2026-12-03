@@ -65,6 +65,11 @@ export function softDeleteCard(db: DbOrTx, id: string, now: Date) {
   return db.update(cards).set({ deletedAt: now, updatedAt: now }).where(active(id)).run().changes;
 }
 
+/** True if any card was ever saved (deleted ones included). */
+export function hasAnyCardRows(db: DbOrTx): boolean {
+  return db.select({ id: cards.id }).from(cards).limit(1).get() !== undefined;
+}
+
 export function cardRowExists(db: DbOrTx, id: string): boolean {
   return db.select({ id: cards.id }).from(cards).where(eq(cards.id, id)).get() !== undefined;
 }

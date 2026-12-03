@@ -9,5 +9,6 @@ export const library: JapaneseTranslation['library'] = {
   folderEmptyTitle: 'このフォルダにはまだカードがありません',
   folderEmptyHint: 'このフォルダに入れたカードがここに表示されます。',
   newFolder: '新しいフォルダ',
-  foldersHint: 'フォルダを作って単語を整理しましょう。フォルダを長押しすると、名前の変更や削除ができます。',
+  foldersHint:
+    'フォルダを作って単語を整理しましょう。フォルダを長押しすると、名前の変更や削除ができます。',
 };

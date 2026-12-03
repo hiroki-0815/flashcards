@@ -6,20 +6,37 @@ import { StatusBar } from 'expo-status-bar';
 
 import { ToastHost } from '@/components/ui/ToastHost';
 import { DatabaseGate } from '@/db/DatabaseGate';
-import { applyStoredAppLanguage } from '@/features/settings/appLanguage';
+import { prepareSettings } from '@/features/settings/startup';
+import { useSettings } from '@/features/settings/useSettings';
 
-export default function RootLayout() {
+/** The app's screens. Until a learning language is chosen, only the welcome screen is open. */
+function RootStack() {
+  const chosen = useSettings().learningLanguage !== null;
   return (
-    <DatabaseGate onReady={applyStoredAppLanguage}>
-      {/* Back button shows only "<": a previous-screen label could be a route name like "(tabs)". */}
-      <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
+    // Back button shows only "<": a previous-screen label could be a route name like "(tabs)".
+    <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
+      <Stack.Protected guard={!chosen}>
+        <Stack.Screen name="welcome" options={{ headerShown: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={chosen} redirectTo="/welcome">
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="inbox" />
+        <Stack.Screen name="card/[id]/index" />
+        <Stack.Screen name="folder/[id]/index" />
         <Stack.Screen name="card/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="card/[id]/edit" options={{ presentation: 'modal' }} />
         <Stack.Screen name="folder/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="folder/[id]/rename" options={{ presentation: 'modal' }} />
         <Stack.Screen name="folder/pick" options={{ presentation: 'modal' }} />
-      </Stack>
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <DatabaseGate onReady={prepareSettings}>
+      <RootStack />
       <ToastHost />
       <StatusBar style="auto" />
     </DatabaseGate>

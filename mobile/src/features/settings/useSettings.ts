@@ -4,8 +4,9 @@ import { db } from '@/db/client';
 import type { LearningLanguage } from '@/db/schema';
 import { useLiveRead } from '@/db/useLiveRead';
 
-import { applyAppLanguage } from './appLanguage';
+import { applyAppLanguage } from './startup';
 import {
+  clearLearningLanguage,
   getSettings,
   setAppLanguage,
   setLearningLanguage,
@@ -23,5 +24,6 @@ export function useSettings() {
     setAppLanguage(db, choice);
     void applyAppLanguage(choice);
   }, []);
-  return { ...settings, chooseLearningLanguage, chooseAppLanguage };
+  const resetLearningLanguage = useCallback(() => clearLearningLanguage(db), []);
+  return { ...settings, chooseLearningLanguage, chooseAppLanguage, resetLearningLanguage };
 }

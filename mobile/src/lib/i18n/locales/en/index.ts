@@ -12,5 +12,19 @@ import { search } from './search';
 import { settings } from './settings';
 import { tabs } from './tabs';
 import { today } from './today';
+import { welcome } from './welcome';
 
-export const en = { common, tabs, today, library, search, settings, cardForm, cardDetail, folders, database, errors };
+export const en = {
+  common,
+  tabs,
+  today,
+  library,
+  search,
+  settings,
+  cardForm,
+  cardDetail,
+  folders,
+  database,
+  errors,
+  welcome,
+};

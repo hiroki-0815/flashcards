@@ -12,7 +12,7 @@ import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
 import { i18n } from '@/lib/i18n';
 
-import { applyStoredAppLanguage } from './appLanguage';
+import { applyStoredAppLanguage } from './startup';
 import { SettingsScreen } from './components/SettingsScreen';
 import { getSettings, setAppLanguage } from './settingsService';
 
@@ -28,7 +28,8 @@ jest.mock('expo-sqlite', () => jest.requireActual('@/db/testChangeListeners').ex
 const mockPhone = { languages: ['en-US'] };
 jest.mock('expo-localization', () => ({
   // The i18n setup reads this while loading, before mockPhone exists: default to English.
-  getLocales: () => (mockPhone?.languages ?? ['en-US']).map((tag) => ({ languageCode: tag.split('-')[0] })),
+  getLocales: () =>
+    (mockPhone?.languages ?? ['en-US']).map((tag) => ({ languageCode: tag.split('-')[0] })),
 }));
 
 // The gate's migrations are covered by the DB tests; here only the startup order matters.

@@ -2,9 +2,11 @@
 // ignored and read as the default, so a bad value can never break the app.
 import { LEARNING_LANGUAGES, type LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
+import { hasAnyCardRows } from '@/features/cards/cardRepository';
+import { hasAnyFolderRows } from '@/features/library/folderRepository';
 import { resolveLanguage, type AppLanguage } from '@/lib/i18n/resolveLanguage';
 
-import { readSetting, writeSetting } from './settingsRepository';
+import { deleteSetting, readSetting, writeSetting } from './settingsRepository';
 
 export const APP_LANGUAGE_CHOICES = ['system', 'en', 'ja'] as const;
 /** 'system' follows the phone's languages; 'en' / 'ja' pin the app's text. */
@@ -30,6 +32,21 @@ export function getSettings(db: Db): Settings {
 
 export function setLearningLanguage(db: Db, language: LearningLanguage) {
   writeSetting(db, KEYS.learningLanguage, language);
+}
+
+/**
+ * Installs from before the learning-language choice existed already hold a library, and all
+ * of it is Japanese (migration 0003): keep learning Japanese without asking. A fresh install
+ * (no cards or folders ever) stays unchosen, so the first launch asks.
+ */
+export function adoptLanguageOfExistingLibrary(db: Db) {
+  if (getSettings(db).learningLanguage !== null) return;
+  if (hasAnyCardRows(db) || hasAnyFolderRows(db)) setLearningLanguage(db, 'ja');
+}
+
+/** Development only: forget the learning language so the welcome screen shows again. */
+export function clearLearningLanguage(db: Db) {
+  deleteSetting(db, KEYS.learningLanguage);
 }
 
 export function setAppLanguage(db: Db, choice: AppLanguageChoice) {

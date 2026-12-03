@@ -58,8 +58,13 @@ function ChoiceSection<T extends string>({
 
 export function SettingsScreen() {
   const { t } = useTranslation();
-  const { learningLanguage, appLanguage, chooseLearningLanguage, chooseAppLanguage } =
-    useSettings();
+  const {
+    learningLanguage,
+    appLanguage,
+    chooseLearningLanguage,
+    chooseAppLanguage,
+    resetLearningLanguage,
+  } = useSettings();
 
   // Language names are written in their own language, so anyone can find theirs.
   const japanese = t('settings.languageJapanese');
@@ -93,6 +98,17 @@ export function SettingsScreen() {
         selected={appLanguage}
         onSelect={chooseAppLanguage}
       />
+      {__DEV__ ? (
+        // Development only (never in a release build), so not translated: shows the
+        // first-launch screen again without touching any cards.
+        <Pressable
+          onPress={resetLearningLanguage}
+          accessibilityRole="button"
+          className="mx-4 rounded-xl border border-dashed border-line px-4 py-3.5 active:bg-surface"
+        >
+          <Text className="text-base text-inkMuted">DEV: Show welcome screen</Text>
+        </Pressable>
+      ) : null}
     </ScrollView>
   );
 }
