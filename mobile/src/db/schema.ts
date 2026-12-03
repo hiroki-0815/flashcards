@@ -134,3 +134,32 @@ export const reviewStates = sqliteTable(
     check('review_states_state_check', sql`${t.state} BETWEEN 0 AND 3`),
   ],
 );
+
+// Every answer in Study, append-only: how often a card was tried, statistics, and later
+// tuning FSRS to the learner. Rows are never edited; safe to sync.
+export const reviewLogs = sqliteTable(
+  'review_logs',
+  {
+    id: id(),
+    cardId: text('card_id')
+      .notNull()
+      .references(() => cards.id, { onDelete: 'cascade' }),
+    // ts-fsrs Rating: 1 Again, 2 Hard, 3 Good, 4 Easy.
+    rating: integer('rating').notNull(),
+    // The card's state and due date before this answer (0 New … 3 Relearning).
+    stateBefore: integer('state_before').notNull(),
+    dueBefore: integer('due_before', { mode: 'timestamp_ms' }).notNull(),
+    // Memory values after this answer.
+    stability: real('stability').notNull(),
+    difficulty: real('difficulty').notNull(),
+    scheduledDays: integer('scheduled_days').notNull(),
+    reviewedAt: integer('reviewed_at', { mode: 'timestamp_ms' }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    index('review_logs_card_id_idx').on(t.cardId),
+    index('review_logs_reviewed_at_idx').on(t.reviewedAt),
+    check('review_logs_rating_check', sql`${t.rating} BETWEEN 1 AND 4`),
+    check('review_logs_state_before_check', sql`${t.stateBefore} BETWEEN 0 AND 3`),
+  ],
+);

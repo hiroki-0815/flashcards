@@ -2,6 +2,9 @@ import type { JapaneseTranslation } from '../types';
 
 export const cardDetail: JapaneseTranslation['cardDetail'] = {
   edit: '編集',
+  notStudied: 'まだ学習していません',
+  tried_other: '{{count}}回学習',
+  forgot_other: '{{count}}回忘れた',
   location: '保存場所：{{place}}',
   moveHint: '別のフォルダに移動します',
   moveTo: '移動先',

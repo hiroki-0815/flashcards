@@ -1,0 +1,67 @@
+// Study rules (core layer): grading a card. Scheduling math lives in scheduler.ts.
+import { newId } from '@/db/ids';
+import type { Db } from '@/db/types';
+import { findActiveCard } from '@/features/cards/cardRepository';
+import { AppError } from '@/lib/errors';
+
+import {
+  findReviewState,
+  insertReviewLog,
+  saveReviewState,
+  type ReviewStateRow,
+} from './reviewStateRepository';
+import { review, type Progress, type ReviewGrade } from './scheduler';
+
+const RATING_NUMBER: Record<ReviewGrade, number> = { again: 1, hard: 2, good: 3, easy: 4 };
+
+/** A never-studied card's progress (used if a card somehow has no progress row). */
+const newProgress = (now: Date): Progress => ({
+  due: now,
+  stability: 0,
+  difficulty: 0,
+  scheduledDays: 0,
+  learningSteps: 0,
+  reps: 0,
+  lapses: 0,
+  state: 0,
+  lastReview: null,
+});
+
+const toProgress = ({ cardId: _cardId, updatedAt: _updatedAt, ...progress }: ReviewStateRow) =>
+  progress;
+
+/** The card's learning progress, or a fresh one if it was never studied. */
+export function getProgress(db: Db, cardId: string, now: Date = new Date()): Progress {
+  const row = findReviewState(db, cardId);
+  return row ? toProgress(row) : newProgress(now);
+}
+
+/**
+ * Records the learner's answer for a card: its progress moves on (FSRS) and the answer is
+ * added to the history, together (all or nothing). Saved on tap, so nothing is lost if the
+ * app closes mid-session.
+ */
+export function gradeCard(db: Db, cardId: string, grade: ReviewGrade, now: Date = new Date()) {
+  return db.transaction((tx) => {
+    if (!findActiveCard(tx, cardId)) throw new AppError('card/not-found');
+    const row = findReviewState(tx, cardId);
+    const before = row ? toProgress(row) : newProgress(now);
+    const { progress, record } = review(before, grade, now);
+
+    saveReviewState(tx, { cardId, ...progress, updatedAt: now });
+    insertReviewLog(tx, {
+      id: newId(),
+      cardId,
+      rating: RATING_NUMBER[grade],
+      stateBefore: record.stateBefore,
+      dueBefore: record.dueBefore,
+      stability: record.stability,
+      difficulty: record.difficulty,
+      scheduledDays: record.scheduledDays,
+      reviewedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return progress;
+  });
+}

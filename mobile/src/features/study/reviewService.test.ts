@@ -1,0 +1,108 @@
+// Task 4.3: an answer moves the card's progress on and is kept in the history.
+// Real SQLite database with the real migrations.
+import type { DatabaseSync } from 'node:sqlite';
+
+import { createTestDrizzle } from '@/db/testDb';
+import type { Db } from '@/db/types';
+import { createCard, deleteCard, moveCard, updateCard } from '@/features/cards/cardService';
+import { createFolder } from '@/features/library/folderService';
+import { isAppError } from '@/lib/errors';
+
+import { gradeCard, getProgress } from './reviewService';
+import { countReviewLogs } from './reviewStateRepository';
+
+let db: Db;
+let sqlite: DatabaseSync;
+const T0 = new Date(Date.UTC(2026, 11, 3, 8));
+const T1 = new Date(Date.UTC(2026, 11, 3, 9));
+const T2 = new Date(Date.UTC(2026, 11, 5, 9));
+
+beforeEach(async () => {
+  ({ db, sqlite } = await createTestDrizzle());
+});
+
+const logsOf = (cardId: string) =>
+  sqlite
+    .prepare(
+      'SELECT rating, state_before, reviewed_at FROM review_logs WHERE card_id = ? ORDER BY reviewed_at',
+    )
+    .all(cardId);
+const stateRow = (cardId: string) =>
+  sqlite.prepare('SELECT * FROM review_states WHERE card_id = ?').get(cardId);
+
+test('an answer saves the new progress and one history row', () => {
+  const card = createCard(db, { term: '改札' }, T0);
+  const progress = gradeCard(db, card.id, 'good', T1);
+
+  expect(getProgress(db, card.id)).toEqual(progress);
+  expect(progress).toMatchObject({ reps: 1, lastReview: T1 });
+  expect(progress.due.getTime()).toBeGreaterThan(T1.getTime());
+  expect(logsOf(card.id)).toEqual([{ rating: 3, state_before: 0, reviewed_at: T1.getTime() }]);
+});
+
+test('every try is counted: one history row per answer, in order', () => {
+  const card = createCard(db, { term: '改札' }, T0);
+  gradeCard(db, card.id, 'again', T1);
+  gradeCard(db, card.id, 'good', new Date(T1.getTime() + 600_000));
+  gradeCard(db, card.id, 'easy', T2);
+
+  expect(countReviewLogs(db, card.id)).toBe(3);
+  expect(getProgress(db, card.id).reps).toBe(3);
+  expect(logsOf(card.id).map((l) => (l as { rating: number }).rating)).toEqual([1, 3, 4]);
+});
+
+test("answers for one card never change another card's progress", () => {
+  const a = createCard(db, { term: '改札' }, T0);
+  const b = createCard(db, { term: '駅' }, T0);
+  const before = stateRow(b.id);
+  gradeCard(db, a.id, 'good', T1);
+  expect(stateRow(b.id)).toEqual(before);
+  expect(countReviewLogs(db, b.id)).toBe(0);
+});
+
+test('a deleted or unknown card cannot be graded, and nothing is written', () => {
+  const card = createCard(db, { term: '改札' }, T0);
+  deleteCard(db, card.id, T1);
+  const before = stateRow(card.id);
+  for (const id of [card.id, 'missing']) {
+    let error: unknown;
+    try {
+      gradeCard(db, id, 'good', T2);
+    } catch (e) {
+      error = e;
+    }
+    expect(isAppError(error, 'card/not-found')).toBe(true);
+  }
+  expect(stateRow(card.id)).toEqual(before);
+  expect(countReviewLogs(db, card.id)).toBe(0);
+});
+
+test('all or nothing: if the history cannot be written, progress does not move', () => {
+  const card = createCard(db, { term: '改札' }, T0);
+  const before = stateRow(card.id);
+  sqlite.exec('DROP TABLE review_logs'); // simulate a failing history write
+  expect(() => gradeCard(db, card.id, 'good', T1)).toThrow();
+  expect(stateRow(card.id)).toEqual(before);
+});
+
+test('a card with no progress row (should not happen) gets one instead of failing', () => {
+  const card = createCard(db, { term: '改札' }, T0);
+  sqlite.prepare('DELETE FROM review_states WHERE card_id = ?').run(card.id);
+  expect(gradeCard(db, card.id, 'good', T1).reps).toBe(1);
+  expect(getProgress(db, card.id).reps).toBe(1);
+});
+
+test('progress and history survive editing, moving and deleting the card', () => {
+  const folder = createFolder(db, '駅', T0);
+  const card = createCard(db, { term: '改札' }, T0);
+  gradeCard(db, card.id, 'good', T1);
+  const progress = stateRow(card.id);
+
+  updateCard(db, card.id, { meaning: 'ticket gate' }, T2);
+  moveCard(db, card.id, folder.id, T2);
+  expect(stateRow(card.id)).toEqual(progress);
+
+  deleteCard(db, card.id, T2); // soft delete: history kept for sync and undo
+  expect(countReviewLogs(db, card.id)).toBe(1);
+  expect(stateRow(card.id)).toEqual(progress);
+});

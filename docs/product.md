@@ -78,7 +78,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Inbox for unsorted words | MVP-1 | done |
 | Nested folders, move and multi-select | MVP-1 | in progress (top-level folders done; nesting, moving and multi-select next) |
 | Custom order of folders and cards (drag and drop) | MVP-1 | planned |
-| Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | in progress (flip cards through the library done; spaced repetition next) |
+| Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | in progress (flip cards, Again/Hard/Good/Easy with spaced repetition, tries shown per card; due-today queues next) |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | planned |
 | App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | done |

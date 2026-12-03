@@ -7,6 +7,7 @@ import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { PlaceholderScreen } from '@/components/ui/PlaceholderScreen';
 import { usePickFolder } from '@/features/library/usePickFolder';
+import { CardProgressLine } from '@/features/study/components/CardProgressLine';
 import { useFolder, useFolderActions } from '@/features/library/useFolders';
 import { isAppError } from '@/lib/errors';
 import { showToast } from '@/lib/toast';
@@ -127,6 +128,8 @@ export function CardDetail({ id }: Props) {
             </Text>
           ) : null}
         </View>
+
+        <CardProgressLine cardId={card.id} />
 
         {card.meaning ? (
           <Section title={t('cardForm.meaningLabel')}>

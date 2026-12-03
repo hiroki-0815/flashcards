@@ -5,7 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { goBackOr } from '@/lib/navigation';
 
 import { useSessionCards, type StudyScope } from '../useStudyCards';
+import { useGradeCard } from '../useGrading';
 import { useStudySession } from '../useStudySession';
+import { AnswerButtons } from './AnswerButtons';
 import { FlipCard } from './FlipCard';
 
 /** A big full-width button for the thumb zone at the bottom of the screen. */
@@ -25,7 +27,8 @@ function BottomButton({ label, onPress }: { label: string; onPress: () => void }
 export function StudySession({ scope }: { scope: StudyScope }) {
   const { t } = useTranslation();
   const cards = useSessionCards(scope);
-  const session = useStudySession(cards);
+  const gradeCard = useGradeCard();
+  const session = useStudySession(cards, (card, grade) => gradeCard(card.id, grade));
   const close = () => goBackOr('/');
   const insets = useSafeAreaInsets();
 
@@ -57,7 +60,7 @@ export function StudySession({ scope }: { scope: StudyScope }) {
         <View className="flex-1 gap-4 p-4">
           <FlipCard card={session.card} flipped={session.flipped} onFlip={session.flip} />
           {session.flipped ? (
-            <BottomButton label={t('study.next')} onPress={session.next} />
+            <AnswerButtons onAnswer={session.answer} />
           ) : (
             <BottomButton label={t('study.showAnswer')} onPress={session.flip} />
           )}

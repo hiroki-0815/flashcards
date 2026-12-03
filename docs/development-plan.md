@@ -229,8 +229,8 @@ The learner's own language (meanings, translations) currently follows from the l
 ### Phase 4: Study
 Moved ahead of the remaining folder tasks (3.2, 3.4–3.7) on 2026-12-03: testing yourself is the core of the app, and real use will show which folder features matter.
 - [x] **4.1** Card-flip component and a static study screen: Today shows the library size and "Start studying"; the full-screen session goes through every card of the current library (newest first) with "Show answer" / "Next" at the bottom. Each folder and the Inbox has a "Study" button for just its cards. Today also lists the Inbox and folders (empty ones greyed out) to start one directly.
-- [ ] **4.2** `ts-fsrs` scheduler wrapper, with unit tests.
-- [ ] **4.3** Rating writes `review_states` and `review_logs`.
+- [x] **4.2** `ts-fsrs` scheduler wrapper (`features/study/scheduler.ts`), with unit tests. Pinned to ts-fsrs **5.4.2**: its card fields match `review_states` and it runs synchronously (an answer is saved on tap). ts-fsrs 6 defaults to FSRS-7, which needs an extra stored field and an async scheduler: moving to it is a separate, deliberate migration. No fuzz, so dates are predictable.
+- [x] **4.3** Rating writes `review_states` and `review_logs` (one history row per try, all or nothing). After the flip: Again / Hard / Good / Easy (no interval labels: the learner asked for none) and which try this is; a double tap grades once. The card screen shows tries and times forgotten.
 - [ ] **4.4** Queues: due today, new cards, a specific folder (including subfolders).
 - [ ] **4.5** Timed sessions (3 / 5 / 10 min) and resuming after interruption.
 - [ ] **4.6** Text-to-speech button with the Japanese voice, and haptics.

@@ -20,7 +20,7 @@ iOS-first Japanese vocabulary flashcard app. Learners collect words (image recog
 | Backend | Supabase (Auth, Postgres, Storage, Edge Functions) | planned |
 | AI | Gemini API, called **only** from Supabase Edge Functions | planned |
 
-Node: `>= 22.13` (see `mobile/.nvmrc`). Target: Expo Go on a physical iPhone.
+Node: 24 (see `mobile/.nvmrc`). Target: Expo Go on a physical iPhone.
 
 ## Repository layout
 

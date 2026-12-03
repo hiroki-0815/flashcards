@@ -1,0 +1,156 @@
+// Task 4.2: spaced repetition rules (FSRS). Expectations come from what spaced repetition
+// must do for a learner, not from the library's output.
+import { GRADES, nextDueDates, review, type Progress } from './scheduler';
+
+const NOW = new Date(Date.UTC(2026, 11, 3, 8, 0));
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const later = (from: Date, ms: number) => new Date(from.getTime() + ms);
+
+/** A never-studied card, as a new card's review_states row (due at once). */
+const newCard = (): Progress => ({
+  due: NOW,
+  stability: 0,
+  difficulty: 0,
+  scheduledDays: 0,
+  learningSteps: 0,
+  reps: 0,
+  lapses: 0,
+  state: 0,
+  lastReview: null,
+});
+
+/** Answers in sequence, each when the card is due (as a diligent learner would). */
+function answerOnTime(grades: (typeof GRADES)[number][], start = newCard()) {
+  let progress = start;
+  let now = NOW;
+  for (const grade of grades) {
+    now = progress.due > now ? progress.due : now;
+    progress = review(progress, grade, now).progress;
+  }
+  return { progress, now };
+}
+
+const daysUntilDue = (p: Progress, from: Date) => (p.due.getTime() - from.getTime()) / DAY;
+
+describe('answering a new card', () => {
+  test('every answer counts as one try and records when it happened', () => {
+    for (const grade of GRADES) {
+      const { progress } = review(newCard(), grade, NOW);
+      expect(progress.reps).toBe(1);
+      expect(progress.lastReview).toEqual(NOW);
+    }
+  });
+
+  test('"Again" brings it back within minutes, the same session', () => {
+    const { progress } = review(newCard(), 'again', NOW);
+    expect(progress.due.getTime()).toBeGreaterThan(NOW.getTime());
+    expect(progress.due.getTime()).toBeLessThanOrEqual(later(NOW, 10 * MINUTE).getTime());
+  });
+
+  test('"Easy" sends it away for at least a day', () => {
+    const { progress } = review(newCard(), 'easy', NOW);
+    expect(daysUntilDue(progress, NOW)).toBeGreaterThanOrEqual(1);
+    expect(progress.state).toBe(2); // Review
+  });
+
+  test('a new card is not "forgotten": no lapse on its first Again', () => {
+    expect(review(newCard(), 'again', NOW).progress.lapses).toBe(0);
+  });
+});
+
+describe('the order of answers', () => {
+  test('a better answer never brings the card back sooner (new card)', () => {
+    const due = nextDueDates(newCard(), NOW);
+    expect(due.again.getTime()).toBeLessThanOrEqual(due.hard.getTime());
+    expect(due.hard.getTime()).toBeLessThanOrEqual(due.good.getTime());
+    expect(due.good.getTime()).toBeLessThanOrEqual(due.easy.getTime());
+    expect(due.again.getTime()).toBeLessThan(due.easy.getTime());
+  });
+
+  test('a better answer never brings the card back sooner (well-known card)', () => {
+    const { progress, now } = answerOnTime(['good', 'good', 'good', 'good']);
+    const due = nextDueDates(progress, now);
+    expect(due.again.getTime()).toBeLessThan(due.hard.getTime());
+    expect(due.hard.getTime()).toBeLessThan(due.good.getTime());
+    expect(due.good.getTime()).toBeLessThan(due.easy.getTime());
+  });
+});
+
+describe('over time', () => {
+  test('remembering it again and again spaces it out further each time', () => {
+    let progress = answerOnTime(['good', 'good']).progress;
+    let previousGap = 0;
+    for (let i = 0; i < 4; i++) {
+      const now = progress.due;
+      progress = review(progress, 'good', now).progress;
+      const gap = daysUntilDue(progress, now);
+      expect(gap).toBeGreaterThan(previousGap);
+      previousGap = gap;
+    }
+    expect(previousGap).toBeGreaterThan(7);
+  });
+
+  test('forgetting a learned card counts a lapse and brings it back soon', () => {
+    const learned = answerOnTime(['good', 'good', 'good']).progress;
+    expect(learned.state).toBe(2); // Review
+    const now = learned.due;
+    const { progress } = review(learned, 'again', now);
+    expect(progress.lapses).toBe(learned.lapses + 1);
+    expect(progress.state).toBe(3); // Relearning
+    expect(daysUntilDue(progress, now)).toBeLessThan(1);
+  });
+
+  test('tries keep counting across every answer, including Again', () => {
+    const { progress } = answerOnTime(['good', 'again', 'hard', 'good', 'again', 'easy']);
+    expect(progress.reps).toBe(6);
+  });
+
+  test('a card studied late (overdue) still gets a future due date', () => {
+    const learned = answerOnTime(['good', 'good', 'good']).progress;
+    const muchLater = later(learned.due, 30 * DAY);
+    const { progress } = review(learned, 'good', muchLater);
+    expect(progress.due.getTime()).toBeGreaterThan(muchLater.getTime());
+  });
+});
+
+describe('safety', () => {
+  test('reviewing does not change the progress it was given', () => {
+    const before = newCard();
+    const copy = structuredClone(before);
+    review(before, 'good', NOW);
+    nextDueDates(before, NOW);
+    expect(before).toEqual(copy);
+  });
+
+  test('the same answer at the same time always gives the same result (no randomness)', () => {
+    const learned = answerOnTime(['good', 'good', 'good']).progress;
+    const a = review(learned, 'good', learned.due).progress;
+    const b = review(learned, 'good', learned.due).progress;
+    expect(a).toEqual(b);
+  });
+
+  test('the record keeps the answer and the state before it', () => {
+    const learned = answerOnTime(['good', 'good', 'good']).progress;
+    const { record, progress } = review(learned, 'again', learned.due);
+    expect(record).toMatchObject({
+      grade: 'again',
+      stateBefore: 2,
+      dueBefore: learned.due,
+      reviewedAt: learned.due,
+      stability: progress.stability,
+      difficulty: progress.difficulty,
+    });
+  });
+
+  test('progress values stay valid numbers through a long, mixed history', () => {
+    const grades = Array.from({ length: 60 }, (_, i) => GRADES[(i * 7) % 4]);
+    const { progress } = answerOnTime(grades);
+    for (const value of [progress.stability, progress.difficulty, progress.scheduledDays]) {
+      expect(Number.isFinite(value)).toBe(true);
+    }
+    expect(progress.difficulty).toBeGreaterThanOrEqual(1);
+    expect(progress.difficulty).toBeLessThanOrEqual(10);
+    expect([0, 1, 2, 3]).toContain(progress.state);
+  });
+});

@@ -4,6 +4,8 @@ import { AccessibilityInfo, Animated, Pressable, ScrollView, Text, View } from '
 
 import type { Card } from '@/features/cards/cardService';
 
+import { useCardProgress } from '../useGrading';
+
 type Props = { card: Card; flipped: boolean; onFlip: () => void };
 
 /**
@@ -66,6 +68,7 @@ function Front({ card }: { card: Card }) {
 
 function Back({ card }: { card: Card }) {
   const { t } = useTranslation();
+  const { reps } = useCardProgress(card.id);
   return (
     // Long answers scroll; a short tap still turns the card back.
     // Centered like the front; a long answer grows past the card and scrolls.
@@ -73,6 +76,9 @@ function Back({ card }: { card: Card }) {
       testID="card-back"
       contentContainerClassName="flex-grow items-center justify-center gap-5 p-6"
     >
+      <Text testID="try-number" className="text-sm text-subtle">
+        {t('study.tryNumber', { count: reps + 1 })}
+      </Text>
       <View className="items-center gap-1">
         <Text className="text-center text-4xl font-bold text-ink">{card.term}</Text>
         {card.reading ? (

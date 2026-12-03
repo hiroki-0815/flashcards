@@ -6,6 +6,7 @@ import { renderRouter } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 
 import TodayTab from '@/app/(tabs)/index';
+import CardDetailRoute from '@/app/card/[id]/index';
 import FolderRoute from '@/app/folder/[id]/index';
 import InboxScreen from '@/app/inbox';
 import StudySessionScreen from '@/app/study/session';
@@ -15,6 +16,9 @@ import type { Db } from '@/db/types';
 import { createCard, deleteCard } from '@/features/cards/cardService';
 import { createFolder } from '@/features/library/folderService';
 import { setLearningLanguage } from '@/features/settings/settingsService';
+
+import { gradeCard, getProgress } from './reviewService';
+import { countReviewLogs } from './reviewStateRepository';
 import '@/lib/i18n';
 
 const mockDb: { current?: Db } = {};
@@ -43,6 +47,7 @@ async function openToday(initialUrl = '/') {
       'study/session': StudySessionScreen,
       inbox: InboxScreen,
       'folder/[id]/index': FolderRoute,
+      'card/[id]/index': CardDetailRoute,
       'card/new': () => <Text>New card screen</Text>,
     },
     { initialUrl },
@@ -63,6 +68,8 @@ const press = async (name: string) => {
   await fireEvent.press(screen.getByRole('button', { name }));
   await act(async () => {});
 };
+/** Taps an answer button. Each answer is one try at the card. */
+const answer = async (grade: 'Again' | 'Hard' | 'Good' | 'Easy') => press(grade);
 
 function addKaisatsu(now = T0) {
   return createCard(
@@ -135,7 +142,7 @@ describe('Today: study a folder', () => {
     expect(screen).toHavePathname('/study/session');
     expect(within(front()!).getByText('改札')).toBeOnTheScreen();
     await press('Show answer');
-    await press('Next');
+    await answer('Good');
     expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
   });
 
@@ -147,7 +154,7 @@ describe('Today: study a folder', () => {
     await press('Study Inbox');
     expect(within(front()!).getByText('カメラ')).toBeOnTheScreen();
     await press('Show answer');
-    await press('Next');
+    await answer('Good');
     expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
   });
 });
@@ -204,12 +211,12 @@ describe('a study session', () => {
 
     expect(within(front()!).getByText('改札')).toBeOnTheScreen();
     await press('Show answer');
-    await press('Next');
+    await answer('Good');
     expect(within(front()!).getByText('駅')).toBeOnTheScreen();
     expect(back()).toBeNull();
 
     await press('Show answer');
-    await press('Next');
+    await answer('Good');
     expect(screen.getByText('Done!')).toBeOnTheScreen();
     expect(screen.getByText('You went through 2 cards.')).toBeOnTheScreen();
 
@@ -223,7 +230,7 @@ describe('a study session', () => {
     deleteCard(db, createCard(db, { term: '切符' }).id);
     await startStudying();
     await press('Show answer');
-    await press('Next');
+    await answer('Good');
     expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
   });
 
@@ -233,7 +240,7 @@ describe('a study session', () => {
     createCard(db, { term: '駅' });
     await databaseChanged('cards');
     await press('Show answer');
-    await press('Next');
+    await answer('Good');
     expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
   });
 
@@ -255,7 +262,7 @@ describe('studying one folder', () => {
     while (front()) {
       seen.push(within(front()!).getByTestId('card-term').props.children);
       await press('Show answer');
-      await press('Next');
+      await answer('Good');
     }
     expect(screen.getByText('Done!')).toBeOnTheScreen();
     return seen;
@@ -282,5 +289,77 @@ describe('studying one folder', () => {
     const station = createFolder(db, '駅');
     await openToday(`/folder/${station.id}`);
     expect(screen.queryByRole('button', { name: 'Study' })).toBeNull();
+  });
+});
+
+describe('answering (Again / Hard / Good / Easy)', () => {
+  test('after the flip, the four answers appear (and not before)', async () => {
+    addKaisatsu();
+    await startStudying();
+    expect(screen.queryByRole('button', { name: 'Good' })).toBeNull();
+    await press('Show answer');
+    for (const grade of ['Again', 'Hard', 'Good', 'Easy']) {
+      expect(screen.getByRole('button', { name: grade })).toBeOnTheScreen();
+    }
+  });
+
+  test('the back of the card says which try this is', async () => {
+    const card = addKaisatsu();
+    gradeCard(db, card.id, 'again');
+    gradeCard(db, card.id, 'good');
+    await startStudying();
+    await press('Show answer');
+    expect(screen.getByTestId('try-number')).toHaveTextContent('Try 3');
+  });
+
+  test('an answer is saved on tap: progress moves on and the try is recorded', async () => {
+    const card = addKaisatsu();
+    await startStudying();
+    await press('Show answer');
+    await answer('Hard');
+    expect(getProgress(db, card.id).reps).toBe(1);
+    expect(countReviewLogs(db, card.id)).toBe(1);
+    expect(screen.getByText('Done!')).toBeOnTheScreen();
+  });
+
+  test('closing mid-session keeps the answers already given', async () => {
+    const first = addKaisatsu(T1);
+    const second = createCard(db, { term: '駅' }, T0);
+    await startStudying();
+    await press('Show answer');
+    await answer('Good');
+    await press('Close');
+    expect(countReviewLogs(db, first.id)).toBe(1);
+    expect(countReviewLogs(db, second.id)).toBe(0);
+  });
+});
+
+describe('the card screen shows how often the card was tried', () => {
+  test('a new card says it was not studied yet', async () => {
+    const card = addKaisatsu();
+    await openToday(`/card/${card.id}`);
+    expect(screen.getByText('Not studied yet')).toBeOnTheScreen();
+  });
+
+  test('tries and times forgotten are shown', async () => {
+    const card = addKaisatsu();
+    let now = new Date();
+    gradeCard(db, card.id, 'good', now);
+    for (let i = 0; i < 3; i++) {
+      now = getProgress(db, card.id).due; // answer each time it is due (learned)
+      gradeCard(db, card.id, 'good', now);
+    }
+    gradeCard(db, card.id, 'again', getProgress(db, card.id).due); // forgot once
+    gradeCard(db, card.id, 'good', getProgress(db, card.id).due);
+    await openToday(`/card/${card.id}`);
+    expect(screen.getByTestId('card-progress')).toHaveTextContent('Tried 6 times · Forgot 1 time');
+  });
+
+  test('the line updates live after studying', async () => {
+    const card = addKaisatsu();
+    await openToday(`/card/${card.id}`);
+    gradeCard(db, card.id, 'easy');
+    await databaseChanged('review_states');
+    expect(screen.getByTestId('card-progress')).toHaveTextContent('Tried 1 time');
   });
 });

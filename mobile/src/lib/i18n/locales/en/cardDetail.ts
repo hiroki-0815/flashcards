@@ -1,5 +1,10 @@
 export const cardDetail = {
   edit: 'Edit',
+  notStudied: 'Not studied yet',
+  tried_one: 'Tried {{count}} time',
+  tried_other: 'Tried {{count}} times',
+  forgot_one: 'Forgot {{count}} time',
+  forgot_other: 'Forgot {{count}} times',
   location: 'In {{place}}',
   moveHint: 'Move to another folder',
   moveTo: 'Move to',

@@ -1,18 +1,31 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+
+import type { ReviewGrade } from './scheduler';
 
 /**
- * Where a session is: which card, and whether its answer is showing. Pure UI state; from
- * Task 4.3 each rating is also saved as it is tapped.
+ * Where a session is: which card, and whether its answer is showing. `onAnswer` saves the
+ * learner's grade (on tap, so an interruption loses nothing); then the next card comes.
  */
-export function useStudySession<T>(cards: readonly T[]) {
+export function useStudySession<T>(
+  cards: readonly T[],
+  onAnswer: (card: T, grade: ReviewGrade) => void,
+) {
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  // A quick double tap must not grade the same card twice (refs update before re-render).
+  const answeredIndex = useRef(-1);
 
   const flip = useCallback(() => setFlipped((f) => !f), []);
-  const next = useCallback(() => {
-    setIndex((i) => Math.min(i + 1, cards.length));
-    setFlipped(false);
-  }, [cards.length]);
+  const answer = useCallback(
+    (grade: ReviewGrade) => {
+      if (index >= cards.length || answeredIndex.current === index) return;
+      answeredIndex.current = index;
+      onAnswer(cards[index], grade);
+      setIndex(index + 1);
+      setFlipped(false);
+    },
+    [cards, index, onAnswer],
+  );
 
   return {
     card: index < cards.length ? cards[index] : null,
@@ -22,6 +35,6 @@ export function useStudySession<T>(cards: readonly T[]) {
     flipped,
     finished: index >= cards.length,
     flip,
-    next,
+    answer,
   };
 }
