@@ -75,6 +75,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Manual card creation and editing | MVP-1 | done |
 | Inbox for unsorted words | MVP-1 | done |
 | Nested folders, move and multi-select | MVP-1 | in progress (top-level folders done; nesting, moving and multi-select next) |
+| Custom order of folders and cards (drag and drop) | MVP-1 | planned |
 | Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | planned |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | planned |
@@ -91,6 +92,7 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-03 | Folders and cards can be put in any order by drag and drop; the order is kept. The Inbox stays first. Ordering never affects learning progress | Learners group words in their own logic (a route, a lesson, a situation); a fixed A–Z or date order fights that. |
 | 2026-12-03 | Folder names must be non-empty, at most 50 characters, and unique within the same parent (ignoring upper/lower case and full/half-width); deleting a folder first shows how many cards will move to the Inbox | Two folders that look the same would confuse; telling the count before deleting makes it clear nothing is lost. |
 | 2026-12-03 | When adding a card, the user can pick an existing folder or create a new one right there; with no choice it goes to the Inbox | Users who already know where a word belongs shouldn't have to sort it later, while quick capture stays one step. |
 | 2026-12-03 | Five tabs: Today, Library, a raised center "+" for adding a card, Search, Settings | Adding a word is the most frequent action and must be one thumb-tap away from any screen, also one-handed on a train. Search gets a tab because finding a word you saved is a core need. |

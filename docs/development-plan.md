@@ -202,6 +202,11 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
 - [ ] **3.3** Move (transfer) one card to another folder or the Inbox: "Move to…" on the card screen opens a folder list. Its `review_states` row stays untouched.
 - [ ] **3.4** Select several cards and move or delete them together.
 - [ ] **3.5** Folder deletion: soft-delete the folder and all its subfolders; their cards move to the Inbox (progress kept).
+- [ ] **3.6** Reorder folders by drag and drop (long-press a folder, drag it, drop). The order is saved and kept; the Inbox always stays first. New folders go to the end. Existing folders start in their current A–Z order.
+- [ ] **3.7** Reorder cards inside a folder (and the Inbox) by drag and drop. Needs a new `position` column on `cards` (migration that keeps existing order: newest first). New cards go to the top. Order is display only: it never changes learning progress or what Study picks.
+  - Order keys: fractional (e.g. `"a0"`, `"a0V"`), so a drop updates only the moved row. This keeps reordering fast and avoids sync conflicts later (Phase 9).
+  - Drag library: check first that it runs in Expo Go. `react-native-gesture-handler` + Reanimated are in Expo Go; candidates like `react-native-draggable-flatlist` are pure JS on top of them. Long-press must not clash with the existing long-press menu on folders (decide: drag handle, or an "Edit order" mode).
+  - Sorting (5.2) gets a "Custom order" option; dragging switches a list to it.
   - ✅ A three-level folder tree works, moving cards keeps their progress, and a unit test covers the subtree query.
 
 ### Phase 4: Study
