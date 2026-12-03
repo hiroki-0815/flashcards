@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
 
-import { showToast } from '@/components/ui/toast';
+import { showToast } from '@/lib/toast';
 
 import { useFolderActions } from './useFolders';
 

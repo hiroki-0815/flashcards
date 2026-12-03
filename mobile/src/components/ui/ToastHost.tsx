@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getToastMessage, subscribeToast } from './toast';
+import { getToastMessage, subscribeToast } from '@/lib/toast';
 
 /** Renders the current toast at the top of the screen. Mount once, above all screens. */
 export function ToastHost() {

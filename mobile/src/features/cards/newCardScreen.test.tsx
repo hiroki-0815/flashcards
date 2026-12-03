@@ -10,7 +10,7 @@ import { createTestDrizzle } from '@/db/testDb';
 import NewCardScreen from '@/app/card/new';
 import '@/lib/i18n';
 
-import { getToastMessage } from '@/components/ui/toast';
+import { getToastMessage } from '@/lib/toast';
 
 import { listCards } from './cardService';
 

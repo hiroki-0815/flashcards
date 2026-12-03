@@ -30,15 +30,16 @@ Frontend and backend are separate top-level folders that only talk over the netw
 mobile/                Frontend: the Expo app, incl. the on-device SQLite DB. Uses **pnpm** (never npm/npx); run commands here.
   src/
     app/               Routes/screens ONLY: thin, no business logic or queries ("handlers")
-    features/<name>/   One folder per feature, layered inside:
+    features/<name>/   One folder per feature, named as users see it (cards, library, study), layered inside:
       <name>Service.ts     core: business rules and validation; receives `db` as a parameter
       <name>Repository.ts  data access: Drizzle queries only, no rules
       use<Thing>.ts        hooks connecting screens to services/live queries
-      components/          feature UI
+      components/          UI that knows the feature's data (CardList, FolderScreen)
       *.test.ts            tests next to the code
-    components/ui/     Shared, presentational UI primitives
+    components/ui/     Generic UI that knows nothing about cards or folders (TextField, ToastHost)
     db/                client.ts, schema.ts, migrations/, migrateSafely.ts (shared infrastructure)
-    lib/               App-wide helpers: errors.ts (AppError), i18n/ (en/ and ja/ text, one file per page; see .claude/rules/i18n.md)
+    lib/               App-wide non-UI helpers: errors.ts (AppError), i18n/ (en/ and ja/ text, one file per page; see .claude/rules/i18n.md), text.ts, toast.ts, navigation.ts
+    theme/             colors.js: design tokens shared by Tailwind and navigation options
     global.css         Tailwind entry (imported once in src/app/_layout.tsx)
   assets/images/
 supabase/              Backend (server), added from Phase 6. Never imported by mobile/.
@@ -51,6 +52,8 @@ docs/                  product.md, development-plan.md, api/<function>.md (spec 
 ```
 
 **Dependency rule:** screen → hook → service → repository → db. Never the reverse; repositories never call services, and services never import React. **No empty folders:** create a folder when its first file is added. Move code to shared folders only when a second feature needs it.
+
+**Between features:** a feature may use another feature's hooks and components (library shows cards' `CardList`), and a service may call another feature's repository for a check (cards checks that a folder exists). Never create import cycles between files, and never reach into another feature's internals to change its data: call its service.
 
 ## Conventions
 

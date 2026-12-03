@@ -5,8 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 
 import { PlaceholderScreen } from '@/components/ui/PlaceholderScreen';
-import { AddCardHeaderButton } from '@/features/flashcards/components/AddCardButton';
-import { CardList } from '@/features/flashcards/components/CardList';
+import { AddCardHeaderButton } from '@/features/cards/components/AddCardButton';
+import { CardList } from '@/features/cards/components/CardList';
 import { goBackOr } from '@/lib/navigation';
 import colors from '@/theme/colors';
 

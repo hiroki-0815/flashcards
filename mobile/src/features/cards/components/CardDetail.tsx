@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { PlaceholderScreen } from '@/components/ui/PlaceholderScreen';
-import { showToast } from '@/components/ui/toast';
+import { showToast } from '@/lib/toast';
 import { goBackOr } from '@/lib/navigation';
 
 import type { Card } from '../cardRepository';

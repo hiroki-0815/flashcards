@@ -2,7 +2,7 @@
 import type { CardExample, CardSource } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { newId } from '@/db/ids';
-import { findActiveFolder } from '@/features/folders/folderRepository';
+import { findActiveFolder } from '@/features/library/folderRepository';
 import { insertNewReviewState } from '@/features/study/reviewStateRepository';
 import { AppError } from '@/lib/errors';
 
@@ -16,7 +16,7 @@ import {
   type Card,
   type CardContentRow,
 } from './cardRepository';
-import { cleanOptionalText, normalizeTerm } from './text';
+import { cleanOptionalText, normalizeTerm } from '@/lib/text';
 
 export type { Card };
 

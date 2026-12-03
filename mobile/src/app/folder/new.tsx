@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next';
 
-import { showToast } from '@/components/ui/toast';
-import { FolderNameScreen } from '@/features/folders/components/FolderNameScreen';
-import { useFolderActions } from '@/features/folders/useFolders';
+import { showToast } from '@/lib/toast';
+import { FolderNameScreen } from '@/features/library/components/FolderNameScreen';
+import { useFolderActions } from '@/features/library/useFolders';
 
 export default function NewFolderScreen() {
   const { t } = useTranslation();

@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { PlaceholderScreen } from '@/components/ui/PlaceholderScreen';
-import { FolderNameScreen } from '@/features/folders/components/FolderNameScreen';
-import { useFolder, useFolderActions } from '@/features/folders/useFolders';
+import { FolderNameScreen } from '@/features/library/components/FolderNameScreen';
+import { useFolder, useFolderActions } from '@/features/library/useFolders';
 
 export default function RenameFolderScreen() {
   const { t } = useTranslation();

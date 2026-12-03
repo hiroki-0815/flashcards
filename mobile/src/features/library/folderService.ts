@@ -2,7 +2,7 @@
 // 3.1: top-level folders. Deleting already handles subfolders (3.2) so no card can be stranded.
 import { newId } from '@/db/ids';
 import type { Db, DbOrTx } from '@/db/types';
-import { normalizeTerm } from '@/features/flashcards/text';
+import { normalizeTerm } from '@/lib/text';
 import { AppError } from '@/lib/errors';
 
 import {

@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 
-import { FolderScreen } from '@/features/folders/components/FolderScreen';
+import { FolderScreen } from '@/features/library/components/FolderScreen';
 
 export default function FolderRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();

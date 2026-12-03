@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import type { Db } from '@/db/types';
 import { createTestDrizzle } from '@/db/testDb';
-import { createCard, getCard, listCards } from '@/features/flashcards/cardService';
+import { createCard, getCard, listCards } from '@/features/cards/cardService';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 
 import { countInboxCards, listRootFolderSummaries } from './folderRepository';

@@ -16,7 +16,7 @@ import InboxScreen from '@/app/inbox';
 import { databaseChanged } from '@/db/testChangeListeners';
 import type { Db } from '@/db/types';
 import { createTestDrizzle } from '@/db/testDb';
-import { createCard, getCard, listCards } from '@/features/flashcards/cardService';
+import { createCard, getCard, listCards } from '@/features/cards/cardService';
 import '@/lib/i18n';
 
 import { createFolder, deleteFolder, getFolder } from './folderService';

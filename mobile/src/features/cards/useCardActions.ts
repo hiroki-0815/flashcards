@@ -1,8 +1,22 @@
+// Hooks that let screens change cards. Rules live in cardService; these only pass the app's
+// database and the current time.
 import { useCallback } from 'react';
 
 import { db } from '@/db/client';
 
-import { deleteCard, getCard, updateCard, type CardContentInput } from './cardService';
+import {
+  createCard,
+  deleteCard,
+  getCard,
+  updateCard,
+  type CardContentInput,
+  type NewCardInput,
+} from './cardService';
+
+/** Saves a new card (Inbox unless a folder is given). Throws AppError on invalid input. */
+export function useCreateCard() {
+  return useCallback((input: NewCardInput) => createCard(db, input, new Date()), []);
+}
 
 /** The card as it is right now (read once, e.g. to fill the edit form). */
 export function useCardSnapshot(id: string) {

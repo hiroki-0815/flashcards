@@ -3,11 +3,11 @@ import { useLocalSearchParams, type Href } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { showToast } from '@/components/ui/toast';
-import type { CardContentInput } from '@/features/flashcards/cardService';
-import { CardFormScreen } from '@/features/flashcards/components/CardFormScreen';
-import { useCreateCard } from '@/features/flashcards/useCreateCard';
-import { useFolder } from '@/features/folders/useFolders';
+import { showToast } from '@/lib/toast';
+import type { CardContentInput } from '@/features/cards/cardService';
+import { CardFormScreen } from '@/features/cards/components/CardFormScreen';
+import { useCreateCard } from '@/features/cards/useCardActions';
+import { useFolder } from '@/features/library/useFolders';
 
 /** New card. `?folderId=` saves it into that folder; without it, into the Inbox. */
 export default function NewCardScreen() {

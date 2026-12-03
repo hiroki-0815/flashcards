@@ -3,11 +3,11 @@ import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { showToast } from '@/components/ui/toast';
-import { toFormValues } from '@/features/flashcards/cardFormValues';
-import type { CardContentInput } from '@/features/flashcards/cardService';
-import { CardFormScreen } from '@/features/flashcards/components/CardFormScreen';
-import { useCardSnapshot, useUpdateCard } from '@/features/flashcards/useCardActions';
+import { showToast } from '@/lib/toast';
+import { toFormValues } from '@/features/cards/cardFormValues';
+import type { CardContentInput } from '@/features/cards/cardService';
+import { CardFormScreen } from '@/features/cards/components/CardFormScreen';
+import { useCardSnapshot, useUpdateCard } from '@/features/cards/useCardActions';
 import { goBackOr } from '@/lib/navigation';
 
 export default function EditCardScreen() {
