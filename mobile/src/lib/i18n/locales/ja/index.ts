@@ -7,10 +7,11 @@ import { cardForm } from './cardForm';
 import { common } from './common';
 import { database } from './database';
 import { errors } from './errors';
+import { folders } from './folders';
 import { library } from './library';
 import { search } from './search';
 import { settings } from './settings';
 import { tabs } from './tabs';
 import { today } from './today';
 
-export const ja: JapaneseTranslation = { common, tabs, today, library, search, settings, cardForm, cardDetail, database, errors };
+export const ja: JapaneseTranslation = { common, tabs, today, library, search, settings, cardForm, cardDetail, folders, database, errors };

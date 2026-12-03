@@ -6,7 +6,10 @@ export type AppErrorCode =
   | 'card/term-empty'
   | 'card/example-missing-japanese'
   | 'card/not-found'
-  | 'folder/not-found';
+  | 'folder/not-found'
+  | 'folder/name-empty'
+  | 'folder/name-too-long'
+  | 'folder/name-taken';
 
 export class AppError extends Error {
   constructor(

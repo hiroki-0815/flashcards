@@ -15,6 +15,8 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="card/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="card/[id]/edit" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="folder/new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="folder/[id]/rename" options={{ presentation: 'modal' }} />
       </Stack>
       <ToastHost />
       <StatusBar style="auto" />

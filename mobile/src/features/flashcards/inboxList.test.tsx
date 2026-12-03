@@ -10,7 +10,7 @@ import { createTestDrizzle } from '@/db/testDb';
 import '@/lib/i18n';
 
 import { createCard, deleteCard } from './cardService';
-import { InboxList } from './components/InboxList';
+import { CardList } from './components/CardList';
 
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
@@ -47,16 +47,17 @@ beforeEach(async () => {
 });
 
 async function renderInbox() {
-  await render(<InboxList />);
+  await render(<CardList folderId={null} />);
   await act(async () => {}); // let the first query resolve
 }
 
 const shownTerms = () => screen.queryAllByTestId('card-term').map((node) => node.props.children);
 
-test('an empty Inbox explains how to add the first card', async () => {
+test('an empty Inbox explains what it is for and offers a button to add a card', async () => {
   await renderInbox();
   expect(screen.getByText('No cards yet')).toBeTruthy();
-  expect(screen.getByText('Tap + to add your first word.')).toBeTruthy();
+  expect(screen.getByText('Cards you add without choosing a folder land here.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add card' })).toBeTruthy();
 });
 
 test('cards are listed newest first', async () => {

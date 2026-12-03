@@ -1,5 +1,5 @@
-import { InboxList } from '@/features/flashcards/components/InboxList';
+import { LibraryList } from '@/features/folders/components/LibraryList';
 
 export default function LibraryScreen() {
-  return <InboxList />;
+  return <LibraryList />;
 }

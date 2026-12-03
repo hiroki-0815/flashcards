@@ -4,12 +4,19 @@ import { FlatList, Text, View } from 'react-native';
 
 import { useFolderCards } from '../useFolderCards';
 
+import { AddCardButton } from './AddCardButton';
 import { CardListItem } from './CardListItem';
 
-/** The Inbox: unsorted cards, newest first, updating live as cards are added or deleted. */
-export function InboxList() {
+type Props = {
+  /** null = the Inbox. */
+  folderId: string | null;
+};
+
+/** Cards of the Inbox or one folder, newest first, updating live as cards change. */
+export function CardList({ folderId }: Props) {
   const { t } = useTranslation();
-  const cards = useFolderCards(null);
+  const cards = useFolderCards(folderId);
+  const isInbox = folderId === null;
 
   return (
     <FlatList
@@ -26,15 +33,21 @@ export function InboxList() {
       )}
       ItemSeparatorComponent={() => <View className="ml-5 h-px bg-line" />}
       ListHeaderComponent={
-        <View className="flex-row items-baseline justify-between px-5 pb-2 pt-4">
-          <Text className="text-xl font-bold text-ink">{t('library.inboxTitle')}</Text>
-          <Text className="text-sm text-inkMuted">{t('library.cardCount', { count: cards.length })}</Text>
-        </View>
+        cards.length > 0 ? (
+          <Text className="px-5 pb-1 pt-3 text-sm text-inkMuted">
+            {t('library.cardCount', { count: cards.length })}
+          </Text>
+        ) : undefined
       }
       ListEmptyComponent={
         <View className="items-center gap-2 px-8 pt-16">
-          <Text className="text-center text-lg font-semibold text-ink">{t('library.emptyTitle')}</Text>
-          <Text className="text-center text-base text-inkMuted">{t('library.emptyHint')}</Text>
+          <Text className="text-center text-lg font-semibold text-ink">
+            {isInbox ? t('library.emptyTitle') : t('library.folderEmptyTitle')}
+          </Text>
+          <Text className="text-center text-base text-inkMuted">
+            {isInbox ? t('library.emptyHint') : t('library.folderEmptyHint')}
+          </Text>
+          <AddCardButton folderId={folderId} />
         </View>
       }
     />

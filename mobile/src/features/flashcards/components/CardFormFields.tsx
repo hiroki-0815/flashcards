@@ -8,10 +8,14 @@ import colors from '@/theme/colors';
 
 import type { CardForm } from '../useCardForm';
 
-type Props = { form: CardForm };
+type Props = {
+  form: CardForm;
+  /** Where a new card will be saved (folder name or Inbox); omitted when editing. */
+  destination?: { name: string; isInbox: boolean };
+};
 
 /** The fields of the card form. The screen owns the Save button (in the header). */
-export function CardFormFields({ form }: Props) {
+export function CardFormFields({ form, destination }: Props) {
   const { t } = useTranslation();
   const { values, error } = form;
   const readingRef = useRef<TextFieldRef>(null);
@@ -27,6 +31,18 @@ export function CardFormFields({ form }: Props) {
       keyboardDismissMode="interactive"
       automaticallyAdjustKeyboardInsets
     >
+      {destination ? (
+        <View className="flex-row items-center gap-2">
+          <Ionicons
+            name={destination.isInbox ? 'file-tray-outline' : 'folder-outline'}
+            size={18}
+            color={colors.inkMuted}
+          />
+          <Text className="text-base text-inkMuted">
+            {t('cardForm.saveTo', { name: destination.name })}
+          </Text>
+        </View>
+      ) : null}
       {error ? (
         <Text accessibilityRole="alert" className="text-base text-danger">
           {error === 'unexpected' ? t('common.unexpectedError') : t(`errors.${error}`)}

@@ -5,4 +5,7 @@ export const errors: JapaneseTranslation['errors'] = {
   'card/example-missing-japanese': '例文には日本語の文が必要です。',
   'card/not-found': 'このカードは存在しません。',
   'folder/not-found': 'このフォルダは存在しません。',
+  'folder/name-empty': 'フォルダ名を入力してください。',
+  'folder/name-too-long': 'フォルダ名は50文字までです。',
+  'folder/name-taken': '同じ名前のフォルダがすでにあります。',
 };

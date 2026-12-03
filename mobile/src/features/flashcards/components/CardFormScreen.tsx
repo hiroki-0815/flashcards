@@ -19,13 +19,14 @@ type Props = {
   onSave: (input: CardContentInput) => void;
   /** Where to go when closing if there is no previous screen. */
   fallback: Href;
+  destination?: { name: string; isInbox: boolean };
 };
 
 /**
  * Modal screen shared by "New card" and "Edit card": Close and Save in the header, and
  * a "Discard changes?" prompt so typed input is never lost by accident.
  */
-export function CardFormScreen({ title, initial, onSave, fallback }: Props) {
+export function CardFormScreen({ title, initial, onSave, fallback, destination }: Props) {
   const { t } = useTranslation();
   const form = useCardForm(
     useCallback(
@@ -76,7 +77,7 @@ export function CardFormScreen({ title, initial, onSave, fallback }: Props) {
           ),
         }}
       />
-      <CardFormFields form={form} />
+      <CardFormFields form={form} destination={destination} />
     </>
   );
 }

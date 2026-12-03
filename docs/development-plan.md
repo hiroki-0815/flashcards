@@ -195,7 +195,7 @@ Every task ends with the app running on an iPhone and checks passing (typecheck,
   - ✅ Create, edit and delete cards entirely offline (airplane mode).
 
 ### Phase 3: Folders
-- [ ] **3.1** Create, rename and delete root folders.
+- [x] **3.1** Create, rename and delete root folders. Library: Inbox first, then folders by name with card counts; long-press or "…" for Rename/Delete. Names: not empty, ≤ 50 characters, unique among siblings ignoring case and full/half width. Delete already removes subfolders and moves all their cards to the Inbox (the data part of 3.5).
 - [ ] **3.1b** Choose where a new card goes: the new-card form shows "Save to: Inbox ▾"; tapping it lists existing folders and offers "New folder" (created on the spot and selected). No choice = Inbox. Becomes a folder tree once 3.2 adds nesting.
 - [ ] **3.2** Nested folders, navigating into them, and breadcrumbs.
 - [ ] **3.3** Move one card. Its `review_states` row stays untouched.

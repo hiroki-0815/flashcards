@@ -16,7 +16,7 @@ import { createTestDrizzle } from '@/db/testDb';
 import '@/lib/i18n';
 
 import { createCard, getCard, listCards } from './cardService';
-import { InboxList } from './components/InboxList';
+import { CardList } from './components/CardList';
 
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
@@ -56,7 +56,7 @@ async function renderApp(initialUrl = '/') {
   await renderRouter(
     {
       _layout: () => <Stack />,
-      index: InboxList,
+      index: () => <CardList folderId={null} />,
       'card/new': NewCardScreen,
       'card/[id]/index': CardDetailScreen,
       'card/[id]/edit': EditCardScreen,

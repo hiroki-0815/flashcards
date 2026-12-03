@@ -20,6 +20,7 @@ jest.mock('@/db/client', () => ({
     return mockDb.current;
   },
 }));
+jest.mock('expo-sqlite', () => jest.requireActual('@/db/testChangeListeners').expoSqliteMock);
 
 beforeEach(async () => {
   mockDb.current = (await createTestDrizzle()).db;

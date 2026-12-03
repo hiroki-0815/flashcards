@@ -6,4 +6,7 @@ export const errors = {
   'card/example-missing-japanese': 'Each example needs a Japanese sentence.',
   'card/not-found': 'This card no longer exists.',
   'folder/not-found': 'This folder no longer exists.',
+  'folder/name-empty': 'Enter a folder name.',
+  'folder/name-too-long': 'Folder names can be up to 50 characters.',
+  'folder/name-taken': 'A folder with this name already exists.',
 } satisfies Record<AppErrorCode, string>;

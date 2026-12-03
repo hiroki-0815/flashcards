@@ -4,5 +4,6 @@ export const common: JapaneseTranslation['common'] = {
   close: '閉じる',
   cancel: 'キャンセル',
   delete: '削除',
+  save: '保存',
   unexpectedError: '問題が発生しました。もう一度お試しください。',
 };

@@ -3,5 +3,10 @@ export const library = {
   cardCount_one: '{{count}} card',
   cardCount_other: '{{count}} cards',
   emptyTitle: 'No cards yet',
-  emptyHint: 'Tap + to add your first word.',
+  emptyHint: 'Cards you add without choosing a folder land here.',
+  addCard: 'Add card',
+  folderEmptyTitle: 'No cards in this folder yet',
+  folderEmptyHint: 'Cards you put in this folder will appear here.',
+  newFolder: 'New folder',
+  foldersHint: 'Create folders to organize your words. Long-press a folder to rename or delete it.',
 };

@@ -2,6 +2,7 @@ export const cardForm = {
   newTitle: 'New card',
   editTitle: 'Edit card',
   save: 'Save',
+  saveTo: 'Save to: {{name}}',
   saved: 'Saved “{{term}}”',
   changesSaved: 'Changes saved',
   discardTitle: 'Discard changes?',

@@ -4,6 +4,7 @@ export const cardForm: JapaneseTranslation['cardForm'] = {
   newTitle: '新しいカード',
   editTitle: 'カードを編集',
   save: '保存',
+  saveTo: '保存先：{{name}}',
   saved: '「{{term}}」を保存しました',
   changesSaved: '変更を保存しました',
   discardTitle: '変更を破棄しますか？',
