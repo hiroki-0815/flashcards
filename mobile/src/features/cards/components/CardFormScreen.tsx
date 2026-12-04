@@ -23,13 +23,23 @@ type Props = {
   /** The card's language (new card: the one being learned). */
   language: LearningLanguage;
   destination?: Destination;
+  /** The card being edited (left out of the duplicate warning). */
+  cardId?: string;
 };
 
 /**
  * Modal screen shared by "New card" and "Edit card": Close and Save in the header, and
  * a "Discard changes?" prompt so typed input is never lost by accident.
  */
-export function CardFormScreen({ title, initial, onSave, fallback, language, destination }: Props) {
+export function CardFormScreen({
+  title,
+  initial,
+  onSave,
+  fallback,
+  language,
+  destination,
+  cardId,
+}: Props) {
   const { t } = useTranslation();
   const form = useCardForm(
     useCallback(
@@ -82,7 +92,7 @@ export function CardFormScreen({ title, initial, onSave, fallback, language, des
           ),
         }}
       />
-      <CardFormFields form={form} language={language} destination={destination} />
+      <CardFormFields form={form} language={language} destination={destination} cardId={cardId} />
     </>
   );
 }

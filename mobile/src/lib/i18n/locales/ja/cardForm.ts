@@ -13,6 +13,8 @@ export const cardForm: JapaneseTranslation['cardForm'] = {
   discardMessage: '入力した内容は失われます。',
   keepEditing: '編集を続ける',
   discard: '破棄',
+  duplicate: '{{word}} は「{{place}}」にあります',
+  duplicateMore: 'ほか{{count}}件',
   termLabel: '単語・表現',
   readingLabel: '読み方',
   addReading: '読み方を追加',

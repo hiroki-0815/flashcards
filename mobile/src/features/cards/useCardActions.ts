@@ -3,11 +3,14 @@
 import { useCallback } from 'react';
 
 import { db } from '@/db/client';
+import { useLiveRead } from '@/db/useLiveRead';
+import type { LearningLanguage } from '@/lib/languages';
 import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 
 import {
   createCard,
   deleteCard,
+  findDuplicateCards,
   getCard,
   moveCard,
   updateCard,
@@ -46,4 +49,18 @@ export function useMoveCard() {
 /** Soft-deletes a card (it disappears from every list). */
 export function useDeleteCard() {
   return useCallback((id: string) => deleteCard(db, id, new Date()), []);
+}
+
+/** Saved cards that look like the word being typed (live; the edited card left out). */
+export function useDuplicateCards(
+  language: LearningLanguage,
+  term: string,
+  reading: string,
+  excludeId?: string,
+) {
+  return useLiveRead(
+    () => findDuplicateCards(db, language, { term, reading }, excludeId),
+    ['cards', 'folders'],
+    [language, term, reading, excludeId ?? ''].join('\n'),
+  );
 }

@@ -138,7 +138,7 @@ Root Stack (_layout: open the database and run migrations before rendering)
 
 ### Duplicate detection
 
-- Each card stores `term_normalized`: the term with character widths normalized (NFKC) and spaces trimmed. Readings are compared after converting katakana to hiragana.
+- Each card stores `term_normalized`: the term with character widths normalized (NFKC) and spaces trimmed. Matching (`duplicates.ts`) also folds katakana into hiragana and compares a word with another card's reading (かいさつ ↔ 改札); two readings alone never match.
 - A match shows a warning ("already in folder X"), not a block. The same written word can have different readings and meanings.
 
 ### Search
@@ -241,7 +241,7 @@ Moved ahead of the remaining folder tasks (3.2, 3.4–3.7) on 2026-12-03: testin
 ### Phase 5: Library tools
 - [x] **5.1** Search tab (`features/search/`): results while typing across term, reading and meaning of the learning language, with each card's folder. Matching uses `searchKey` (widths, case, katakana = hiragana); every word must match; exact word or reading first, then starts-with, then contains, newest first. Filtered in memory (enough for thousands of cards; FTS5 if it is ever slow).
 - [x] **5.2** Search tab filters (`browse.ts`): status (All / New / Learning incl. relearning / Learned / Due today), folder (All / Inbox / each folder), sort (Best match while typing / Newest / Oldest / A–Z・あいう by reading / Most forgotten). A filter alone lists cards without typing. Folder screens keep their newest-first list for now.
-- [ ] **5.3** Normalization and duplicate warning when creating a card, with unit tests.
+- [x] **5.3** Duplicate warning on the card form, new and edit (`duplicates.ts`): matches the same word, or a word against another card's reading, after normalizing widths/spaces/case and katakana → hiragana. Two readings alone never match (橋/箸). Shows the word and its folder (up to 3, then "and N more"); never blocks saving.
   - 🎯 **MVP-1 complete. Use it for about a week before starting the AI work.**
 
 ### Phase 6: Supabase foundation

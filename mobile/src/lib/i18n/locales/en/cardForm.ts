@@ -11,6 +11,8 @@ export const cardForm = {
   discardMessage: 'What you typed will be lost.',
   keepEditing: 'Keep editing',
   discard: 'Discard',
+  duplicate: '{{word}} is already in {{place}}',
+  duplicateMore: 'and {{count}} more',
   termLabel: 'Word or expression',
   readingLabel: 'Reading',
   addReading: 'Add reading',

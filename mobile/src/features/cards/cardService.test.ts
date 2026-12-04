@@ -3,12 +3,14 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import type { Db } from '@/db/types';
 import { createTestDrizzle } from '@/db/testDb';
+import { createFolder, renameFolder } from '@/features/library/folderService';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 
 import {
   countAllCards,
   createCard,
   deleteCard,
+  findDuplicateCards,
   getCard,
   listAllCards,
   listCards,
@@ -389,5 +391,53 @@ describe('listAllCards / countAllCards (a whole library, e.g. for studying)', ()
   test('an empty library has no cards', () => {
     expect(listAllCards(db, 'ja')).toEqual([]);
     expect(countAllCards(db, 'ja')).toBe(0);
+  });
+});
+
+describe('duplicate warnings (5.3)', () => {
+  const dupes = (term: string, reading: string | null = null, excludeId?: string) =>
+    findDuplicateCards(db, 'ja', { term, reading }, excludeId);
+
+  test('a saved word is found with the folder it is in', () => {
+    const station = createFolder(db, '駅・電車', T0);
+    createCard(db, { term: '改札', reading: 'かいさつ', folderId: station.id, language: 'ja' }, T0);
+    expect(dupes('改札')).toEqual([
+      expect.objectContaining({ term: '改札', reading: 'かいさつ', folderName: '駅・電車' }),
+    ]);
+  });
+
+  test('a word in the Inbox has no folder name', () => {
+    createCard(db, { term: 'カメラ', language: 'ja' }, T0);
+    expect(dupes('ｶﾒﾗ')).toEqual([expect.objectContaining({ term: 'カメラ', folderName: null })]);
+  });
+
+  test('the folder name is the current one after a rename', () => {
+    const f = createFolder(db, '駅', T0);
+    createCard(db, { term: '改札', folderId: f.id, language: 'ja' }, T0);
+    renameFolder(db, f.id, '駅・電車', T1);
+    expect(dupes('改札')[0].folderName).toBe('駅・電車');
+  });
+
+  test('deleted cards and the other learning language are not duplicates', () => {
+    const gone = createCard(db, { term: '改札', language: 'ja' }, T0);
+    deleteCard(db, gone.id, T1);
+    createCard(db, { term: '改札', language: 'en' }, T0);
+    expect(dupes('改札')).toEqual([]);
+  });
+
+  test('the card being edited is left out', () => {
+    const card = createCard(db, { term: '改札', language: 'ja' }, T0);
+    expect(dupes('改札', null, card.id)).toEqual([]);
+  });
+
+  test('nothing typed, nothing found', () => {
+    createCard(db, { term: '改札', language: 'ja' }, T0);
+    expect(dupes('  ')).toEqual([]);
+  });
+
+  test('a duplicate can still be saved: it is only a warning', () => {
+    createCard(db, { term: '改札', language: 'ja' }, T0);
+    createCard(db, { term: '改札', language: 'ja' }, T1);
+    expect(dupes('改札')).toHaveLength(2);
   });
 });

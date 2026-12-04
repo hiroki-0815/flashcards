@@ -111,6 +111,20 @@ describe('card detail', () => {
 });
 
 describe('editing', () => {
+  test('editing a card does not warn that the card itself is a duplicate', async () => {
+    const card = createCard(db, { term: '改札', language: 'ja' });
+    await renderApp(`/card/${card.id}/edit`);
+    expect(screen.queryByTestId('duplicate-warning')).toBeNull();
+  });
+
+  test('editing still warns about another card with the same word', async () => {
+    const card = createCard(db, { term: '改札', language: 'ja' });
+    createCard(db, { term: 'かいさつ', language: 'ja' });
+    await renderApp(`/card/${card.id}/edit`);
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. かいさつ'), 'かいさつ');
+    expect(screen.getByText('かいさつ is already in Inbox')).toBeOnTheScreen();
+  });
+
   test('the edit form starts with the card content, and saving updates the card and closes', async () => {
     const card = createCard(db, { term: '改札', meaning: 'gate' });
     await renderApp(`/card/${card.id}`);

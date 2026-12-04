@@ -7,6 +7,7 @@ import { TextField, type TextFieldRef } from '@/components/ui/TextField';
 import { LANGUAGE_PROFILES, type LearningLanguage } from '@/lib/languages';
 import colors from '@/theme/colors';
 
+import { useDuplicateCards } from '../useCardActions';
 import type { CardForm } from '../useCardForm';
 
 /** Where a new card will be saved; `onPress` lets the user choose another place. */
@@ -18,15 +19,18 @@ type Props = {
   language: LearningLanguage;
   /** Shown as the first row when adding a card; omitted when editing. */
   destination?: Destination;
+  /** The card being edited, so it is not reported as its own duplicate. */
+  cardId?: string;
 };
 
 /** The fields of the card form. The screen owns the Save button (in the header). */
-export function CardFormFields({ form, language, destination }: Props) {
+export function CardFormFields({ form, language, destination, cardId }: Props) {
   const { t } = useTranslation();
   const { values, error } = form;
   const readingRef = useRef<TextFieldRef>(null);
   const meaningRef = useRef<TextFieldRef>(null);
   const [readingRequested, setReadingRequested] = useState(false);
+  const duplicates = useDuplicateCards(language, values.term, values.reading, cardId);
 
   const { reading } = LANGUAGE_PROFILES[language];
   const texts = `cardForm.byLanguage.${language}` as const;
@@ -92,6 +96,31 @@ export function CardFormFields({ form, language, destination }: Props) {
           onSubmitEditing={() => (readingOpen ? readingRef : meaningRef).current?.focus()}
           className="text-xl"
         />
+        {duplicates.length > 0 ? (
+          // A warning, not a block: saving the same word twice can be on purpose.
+          <View
+            testID="duplicate-warning"
+            accessibilityLiveRegion="polite"
+            className="flex-row gap-2 rounded-xl bg-field px-3 py-2.5"
+          >
+            <Ionicons name="alert-circle-outline" size={20} color={colors.gradeHard} />
+            <View className="flex-1 gap-0.5">
+              {duplicates.slice(0, 3).map((d) => (
+                <Text key={d.id} className="text-base text-ink">
+                  {t('cardForm.duplicate', {
+                    word: d.reading ? `${d.term}（${d.reading}）` : d.term,
+                    place: d.folderName ?? t('library.inboxTitle'),
+                  })}
+                </Text>
+              ))}
+              {duplicates.length > 3 ? (
+                <Text className="text-sm text-inkMuted">
+                  {t('cardForm.duplicateMore', { count: duplicates.length - 3 })}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
         {readingOpen ? (
           <TextField
             ref={readingRef}

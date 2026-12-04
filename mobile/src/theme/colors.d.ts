@@ -6,5 +6,8 @@ declare const colors: {
   surface: string;
   field: string;
   danger: string;
+  gradeHard: string;
+  gradeGood: string;
+  gradeEasy: string;
 };
 export = colors;

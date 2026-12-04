@@ -2,7 +2,7 @@
 import type { CardExample, CardSource, LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { newId } from '@/db/ids';
-import { findActiveFolder } from '@/features/library/folderRepository';
+import { findActiveFolder, listActiveFolderNames } from '@/features/library/folderRepository';
 import { insertNewReviewState } from '@/features/study/reviewStateRepository';
 import { AppError } from '@/lib/errors';
 
@@ -20,6 +20,8 @@ import {
   type CardContentRow,
 } from './cardRepository';
 import { cleanOptionalText, normalizeTerm } from '@/lib/text';
+
+import { findDuplicates } from './duplicates';
 
 export type { Card };
 
@@ -181,4 +183,33 @@ export function moveCard(
 export function deleteCard(db: Db, id: string, now: Date = new Date()): void {
   if (softDeleteCard(db, id, now) > 0) return;
   if (!cardRowExists(db, id)) throw new AppError('card/not-found');
+}
+
+/** A saved card that looks like the word being typed, and where it is (null = the Inbox). */
+export type DuplicateCard = {
+  id: string;
+  term: string;
+  reading: string | null;
+  folderName: string | null;
+};
+
+/**
+ * Saved cards of the language that look like the typed word (duplicates.ts), so the form can
+ * warn. A warning only: the same written word can be saved twice on purpose.
+ */
+export function findDuplicateCards(
+  db: Db,
+  language: LearningLanguage,
+  typed: { term: string; reading: string | null },
+  excludeId?: string,
+): DuplicateCard[] {
+  if (typed.term.trim() === '') return [];
+  const folderNames = listActiveFolderNames(db, language);
+  return findDuplicates(typed, listActiveCardsInLanguage(db, language), excludeId).map((card) => ({
+    id: card.id,
+    term: card.term,
+    reading: card.reading,
+    // A card whose folder is gone shows as in the Inbox, like everywhere else.
+    folderName: card.folderId ? (folderNames.get(card.folderId) ?? null) : null,
+  }));
 }

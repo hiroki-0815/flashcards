@@ -12,7 +12,7 @@ import '@/lib/i18n';
 
 import { getToastMessage } from '@/lib/toast';
 
-import { listCards } from './cardService';
+import { createCard, listCards } from './cardService';
 
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
@@ -72,4 +72,36 @@ test('an invalid example shows a translated message and the screen stays open', 
   expect(screen.getByText('Each example needs a sentence, not only a translation.')).toBeTruthy();
   expect(screen).toHavePathname('/card/new');
   expect(listCards(mockDb.current!, null)).toEqual([]);
+});
+
+describe('duplicate warning (5.3)', () => {
+  const typeWord = (text: string) =>
+    fireEvent.changeText(screen.getByPlaceholderText('e.g. 改札'), text);
+
+  test('typing a word already saved says where it is, and it can still be saved', async () => {
+    createCard(mockDb.current!, { term: '改札', reading: 'かいさつ', language: 'ja' });
+    await openNewCard();
+    expect(screen.queryByTestId('duplicate-warning')).toBeNull();
+    await typeWord('改札');
+    expect(screen.getByText('改札（かいさつ） is already in Inbox')).toBeOnTheScreen();
+    await fireEvent.press(saveButton());
+    expect(listCards(mockDb.current!, null)).toHaveLength(2);
+  });
+
+  test('the warning goes away when the word changes', async () => {
+    createCard(mockDb.current!, { term: '改札', language: 'ja' });
+    await openNewCard();
+    await typeWord('改札');
+    expect(screen.getByTestId('duplicate-warning')).toBeOnTheScreen();
+    await typeWord('改札口');
+    expect(screen.queryByTestId('duplicate-warning')).toBeNull();
+  });
+
+  test('many matches show three and how many more', async () => {
+    for (let i = 0; i < 5; i++) createCard(mockDb.current!, { term: 'カメラ', language: 'ja' });
+    await openNewCard();
+    await typeWord('かめら');
+    expect(screen.getAllByText('カメラ is already in Inbox')).toHaveLength(3);
+    expect(screen.getByText('and 2 more')).toBeOnTheScreen();
+  });
 });
