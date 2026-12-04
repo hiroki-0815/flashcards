@@ -18,7 +18,7 @@ export function DragHandle() {
       onLongPress={drag}
       delayLongPress={250}
       hitSlop={12}
-      accessibilityLabel={t('folders.dragHandle')}
+      accessibilityLabel={t('common.dragHandle')}
     >
       <Ionicons name="reorder-three" size={26} color={colors.subtle} />
     </Pressable>
@@ -30,8 +30,8 @@ export function useReorderActions(index: number, count: number, move: (toIndex: 
   const { t } = useTranslation();
   return {
     accessibilityActions: [
-      ...(index > 0 ? [{ name: 'moveUp', label: t('folders.moveUp') }] : []),
-      ...(index < count - 1 ? [{ name: 'moveDown', label: t('folders.moveDown') }] : []),
+      ...(index > 0 ? [{ name: 'moveUp', label: t('common.moveUp') }] : []),
+      ...(index < count - 1 ? [{ name: 'moveDown', label: t('common.moveDown') }] : []),
     ],
     onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) =>
       move(nativeEvent.actionName === 'moveUp' ? index - 1 : index + 1),

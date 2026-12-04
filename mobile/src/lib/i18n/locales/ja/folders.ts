@@ -17,8 +17,5 @@ export const folders: JapaneseTranslation['folders'] = {
   newSubfolder: 'この中に新しいフォルダ',
   newSubfolderTitle: '「{{parent}}」に新しいフォルダ',
   path: '場所',
-  dragHandle: 'ドラッグして並べ替え',
-  moveUp: '上へ移動',
-  moveDown: '下へ移動',
   deleted: '「{{name}}」を削除しました',
 };

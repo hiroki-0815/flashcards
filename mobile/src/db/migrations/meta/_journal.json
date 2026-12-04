@@ -50,6 +50,13 @@
       "when": 1796356636126,
       "tag": "0006_study_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796373583034,
+      "tag": "0007_card_position",
+      "breakpoints": true
     }
   ]
 }

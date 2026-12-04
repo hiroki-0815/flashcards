@@ -1,0 +1,1 @@
+ALTER TABLE `cards` ADD `position` real DEFAULT 0 NOT NULL;

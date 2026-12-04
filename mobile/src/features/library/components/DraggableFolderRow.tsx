@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 
+import { DragHandle, useReorderActions } from '@/components/ui/DragHandle';
+
 import type { FolderNode } from '../folderTree';
-import { DragHandle, useReorderActions } from './DragHandle';
 import { FolderRow } from './FolderRow';
 
 type Props = {

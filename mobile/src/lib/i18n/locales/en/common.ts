@@ -6,4 +6,7 @@ export const common = {
   save: 'Save',
   done: 'Done',
   unexpectedError: 'Something went wrong. Please try again.',
+  dragHandle: 'Drag to reorder',
+  moveUp: 'Move up',
+  moveDown: 'Move down',
 };

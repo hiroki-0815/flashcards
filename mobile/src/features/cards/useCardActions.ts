@@ -14,6 +14,7 @@ import {
   findDuplicateCards,
   getCard,
   moveCard,
+  moveCardTo,
   moveCards,
   updateCard,
   type CardContentInput,
@@ -46,6 +47,11 @@ export function useMoveCard() {
     (id: string, folderId: string | null) => moveCard(db, id, folderId, new Date()),
     [],
   );
+}
+
+/** Puts a card at a new place in its own list (display order only; progress untouched). */
+export function useMoveCardTo() {
+  return useCallback((id: string, toIndex: number) => moveCardTo(db, id, toIndex, new Date()), []);
 }
 
 /** Soft-deletes a card (it disappears from every list). */

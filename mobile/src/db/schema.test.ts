@@ -363,3 +363,27 @@ describe('study sessions (Task 4.5)', () => {
     expect(countRows(db, 'study_sessions')).toBe(1);
   });
 });
+
+describe('card order upgrade (Task 3.7): existing cards keep everything', () => {
+  test('cards from before custom order keep content, folder and progress, all at position 0', async () => {
+    const before = readJournal().findIndex((e) => e.tag.includes('card_position'));
+    expect(before).toBeGreaterThan(0); // the migration exists
+    const db = await createTestDb(before);
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1', '乗り換え');
+    insertCard(db, 'c2', null, '改札');
+    insertReviewState(db, 'c1', { reps: 3 });
+
+    await upgradeTestDb(db, before);
+
+    expect(db.prepare('SELECT id, folder_id, term, position FROM cards ORDER BY id').all()).toEqual(
+      [
+        { id: 'c1', folder_id: 'f1', term: '乗り換え', position: 0 },
+        { id: 'c2', folder_id: null, term: '改札', position: 0 },
+      ],
+    );
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({
+      reps: 3,
+    });
+  });
+});

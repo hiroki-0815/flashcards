@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, Text, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { Pressable, Text, View, type AccessibilityActionEvent } from 'react-native';
 
 import { GradeBadge } from '@/features/study/components/GradeBadge';
 import type { ReviewGrade } from '@/features/study/scheduler';
@@ -17,10 +18,25 @@ type Props = {
   onLongPress?: () => void;
   /** Set while choosing several cards: shows a check circle (true = chosen). */
   selected?: boolean;
+  /** Shown at the right end, e.g. a ≡ drag handle. */
+  handle?: ReactNode;
+  /** Extra VoiceOver actions (e.g. Move up / Move down). */
+  accessibilityActions?: { name: string; label: string }[];
+  onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
 };
 
 /** One card in a list: the word, its reading, and the meaning on one line. */
-export function CardListItem({ card, place, lastGrade, onPress, onLongPress, selected }: Props) {
+export function CardListItem({
+  card,
+  place,
+  lastGrade,
+  onPress,
+  onLongPress,
+  selected,
+  handle,
+  accessibilityActions,
+  onAccessibilityAction,
+}: Props) {
   const selecting = selected !== undefined;
   return (
     <Pressable
@@ -29,6 +45,8 @@ export function CardListItem({ card, place, lastGrade, onPress, onLongPress, sel
       onLongPress={onLongPress}
       accessibilityRole={selecting ? 'checkbox' : 'button'}
       accessibilityState={selecting ? { checked: selected } : undefined}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       className="flex-row items-center gap-3 px-5 py-3 active:bg-field"
     >
       {selecting ? (
@@ -73,6 +91,7 @@ export function CardListItem({ card, place, lastGrade, onPress, onLongPress, sel
           </Text>
         ) : null}
       </View>
+      {handle}
     </Pressable>
   );
 }

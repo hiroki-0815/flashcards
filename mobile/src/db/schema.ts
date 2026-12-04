@@ -97,6 +97,10 @@ export const cards = sqliteTable(
       .default('manual'),
     // Normalized term for search and duplicate detection (filled by the card repository).
     termNormalized: text('term_normalized').notNull(),
+    // The learner's order inside a folder or the Inbox: lower comes first. A drop puts a card
+    // halfway between its neighbours, so usually only that row changes. Cards that were never
+    // reordered share 0 and show newest first. Display only: study order ignores it.
+    position: real('position').notNull().default(0),
     ...timestamps,
     deletedAt,
   },

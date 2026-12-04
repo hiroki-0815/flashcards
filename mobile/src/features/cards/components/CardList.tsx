@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
-import type { ReactElement } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { Alert, Pressable, Text, View } from 'react-native';
 import ReorderableList, { type ReorderableListReorderEvent } from 'react-native-reorderable-list';
 
+import { DragHandle, useReorderActions } from '@/components/ui/DragHandle';
 import { usePickFolder } from '@/features/library/usePickFolder';
 import { useFolderActions } from '@/features/library/useFolders';
 import { openStudy } from '@/features/study/studyLinks';
@@ -15,7 +16,7 @@ import { useLastGrades } from '@/features/study/useGrading';
 import colors from '@/theme/colors';
 import { useHeaderHeight } from '@/lib/headerHeight';
 
-import { useDeleteCards, useMoveCards } from '../useCardActions';
+import { useDeleteCards, useMoveCardTo, useMoveCards } from '../useCardActions';
 import { useCardSelection } from '../useCardSelection';
 import type { Card } from '../cardRepository';
 import { useFolderCards } from '../useFolderCards';
@@ -23,6 +24,27 @@ import { useFolderCards } from '../useFolderCards';
 import { AddCardButton } from './AddCardButton';
 import { CardListItem } from './CardListItem';
 import { SelectionBar } from './SelectionBar';
+
+type CardRowProps = ComponentProps<typeof CardListItem> & {
+  card: Card;
+  index: number;
+  count: number;
+  canReorder: boolean;
+  onMove: (id: string, toIndex: number) => void;
+};
+
+/** A card in a folder or the Inbox: with 2+ cards, a ≡ handle drags it (VoiceOver: Move up/down). */
+function CardRow({ card, index, count, canReorder, onMove, ...item }: CardRowProps) {
+  const reorderActions = useReorderActions(index, count, (to) => onMove(card.id, to));
+  return (
+    <CardListItem
+      card={card}
+      {...item}
+      handle={canReorder ? <DragHandle /> : undefined}
+      {...(canReorder ? reorderActions : {})}
+    />
+  );
+}
 
 type Props = {
   /** null = the Inbox. */
@@ -45,7 +67,7 @@ type Props = {
 type Item =
   | { kind: 'leading'; key: string; index: number }
   | { kind: 'section'; key: string }
-  | { kind: 'card'; key: string; card: Card };
+  | { kind: 'card'; key: string; card: Card; index: number };
 
 /**
  * Cards of the Inbox or one folder, newest first, updating live as cards change. "Select" (or a
@@ -68,6 +90,7 @@ export function CardList({
   const selection = useCardSelection(cards.map((card) => card.id));
   const { selecting, selected } = selection;
   const moveCards = useMoveCards();
+  const moveCardTo = useMoveCardTo();
   const deleteCards = useDeleteCards();
   const pickFolder = usePickFolder();
   const folders = useFolderActions();
@@ -81,13 +104,22 @@ export function CardList({
       index,
     })),
     { kind: 'section', key: 'section' },
-    ...cards.map((card) => ({ kind: 'card' as const, key: card.id, card })),
+    ...cards.map((card, index) => ({ kind: 'card' as const, key: card.id, card, index })),
   ];
 
+  // Folders stay above the section, cards below it: a row dropped on the other side of the
+  // section lands at the nearest end of its own group.
+  const firstCard = leading.length + 1;
   const handleReorder = ({ from, to }: ReorderableListReorderEvent) => {
-    if (from >= leading.length) return;
-    const target = Math.min(to, leading.length - 1); // dropped among the cards: last place
-    if (target !== from) onMoveLeading?.(from, target);
+    if (from < leading.length) {
+      const target = Math.min(to, leading.length - 1);
+      if (target !== from) onMoveLeading?.(from, target);
+    } else if (from >= firstCard) {
+      // Dropped up among the folders: a negative place, which the service clamps to the first card.
+      const card = cards[from - firstCard];
+      const target = to - firstCard;
+      if (card && target !== from - firstCard) moveCardTo(card.id, target);
+    }
   };
 
   const placeName = (id: string | null) =>
@@ -200,8 +232,13 @@ export function CardList({
     return (
       <View className="bg-surface">
         {card.id === cards[0]?.id ? null : <View className="ml-5 h-px bg-line" />}
-        <CardListItem
+        <CardRow
           card={card}
+          index={item.index}
+          count={cards.length}
+          // No dragging while choosing cards: the rows are checkboxes then.
+          canReorder={!selecting && cards.length > 1}
+          onMove={moveCardTo}
           lastGrade={lastGrades.get(card.id)}
           selected={selecting ? selection.isSelected(card.id) : undefined}
           onPress={() =>

@@ -1,6 +1,6 @@
 // Card rules (core layer). Queries live in cardRepository.ts; screens call these via hooks.
 import type { CardExample, CardSource, LearningLanguage } from '@/db/schema';
-import type { Db } from '@/db/types';
+import type { Db, DbOrTx } from '@/db/types';
 import { newId } from '@/db/ids';
 import { findActiveFolder, listActiveFolderNames } from '@/features/library/folderRepository';
 import { insertNewReviewState } from '@/features/study/reviewStateRepository';
@@ -14,7 +14,9 @@ import {
   listActiveCards,
   listActiveCardsInLanguage,
   setActiveCardFolder,
+  setCardPosition,
   softDeleteCard,
+  topCardPosition,
   updateActiveCard,
   type Card,
   type CardContentRow,
@@ -100,6 +102,7 @@ export function createCard(db: Db, input: NewCardInput, now: Date = new Date()):
       id,
       folderId,
       language,
+      position: positionAboveAll(tx, folderId, language),
       term: content.term!,
       termNormalized: content.termNormalized!,
       reading: content.reading ?? null,
@@ -122,8 +125,9 @@ export function getCard(db: Db, id: string): Card | null {
 }
 
 /**
- * One language's cards directly in a folder (null = that language's Inbox), newest first.
- * Deleted cards never appear.
+ * One language's cards directly in a folder (null = that language's Inbox), in the learner's
+ * order (new and moved-in cards on top; never reordered = newest first). Deleted cards never
+ * appear.
  */
 export function listCards(
   db: Db,
@@ -171,7 +175,8 @@ export function moveCard(
     // Only folders in the card's own language's library.
     if (folderId !== null && findActiveFolder(tx, folderId)?.language !== card.language)
       throw new AppError('folder/not-found');
-    setActiveCardFolder(tx, id, folderId, now);
+    // It arrives on top of its new list, where the learner sees it.
+    setActiveCardFolder(tx, id, folderId, positionAboveAll(tx, folderId, card.language), now);
     return findActiveCard(tx, id)!;
   });
 }
@@ -228,13 +233,21 @@ export function moveCards(
   return db.transaction((tx) => {
     const target = folderId === null ? null : findActiveFolder(tx, folderId);
     if (folderId !== null && !target) throw new AppError('folder/not-found');
-    let moved = 0;
+    const toMove: Card[] = [];
     for (const id of ids) {
       const card = findActiveCard(tx, id);
       if (!card || card.folderId === folderId) continue;
       if (target && target.language !== card.language) throw new AppError('folder/not-found');
-      moved += setActiveCardFolder(tx, id, folderId, now);
+      if (!toMove.some((c) => c.id === id)) toMove.push(card);
     }
+    if (toMove.length === 0) return 0;
+    // They arrive on top of the new list, in the order they had before.
+    toMove.sort(compareCardOrder);
+    const top = positionAboveAll(tx, folderId, toMove[0].language) + 1;
+    let moved = 0;
+    toMove.forEach((card, i) => {
+      moved += setActiveCardFolder(tx, card.id, folderId, top - toMove.length + i, now);
+    });
     return moved;
   });
 }
@@ -248,5 +261,57 @@ export function deleteCards(db: Db, ids: readonly string[], now: Date = new Date
     let deleted = 0;
     for (const id of ids) deleted += softDeleteCard(tx, id, now);
     return deleted;
+  });
+}
+
+/** Display order of cards in one list: position, then newest first (as the list query sorts). */
+function compareCardOrder(a: Card, b: Card): number {
+  if (a.position !== b.position) return a.position - b.position;
+  if (a.createdAt.getTime() !== b.createdAt.getTime()) {
+    return b.createdAt.getTime() - a.createdAt.getTime();
+  }
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+/** A position that puts a card above every card in the list (0 in an empty list). */
+function positionAboveAll(db: DbOrTx, folderId: string | null, language: LearningLanguage) {
+  const top = topCardPosition(db, folderId, language);
+  return top === null ? 0 : top - 1;
+}
+
+/** A position strictly between two neighbours (either may be missing), or null if none fits. */
+function positionBetween(before: number | undefined, after: number | undefined): number | null {
+  if (before === undefined) return after === undefined ? 0 : after - 1;
+  if (after === undefined) return before + 1;
+  const middle = (before + after) / 2;
+  return before < middle && middle < after ? middle : null;
+}
+
+/**
+ * Puts a card at `toIndex` in its own list (folder or Inbox; clamped to the list). Usually only
+ * that card changes: it takes a position halfway between its new neighbours. When there is no
+ * room (cards never reordered all share 0), the list is numbered 0, 1, 2… first, in its
+ * current order. Order is display only: content and learning progress never change. Returns
+ * false when the card was already there.
+ */
+export function moveCardTo(db: Db, id: string, toIndex: number, now: Date = new Date()): boolean {
+  return db.transaction((tx) => {
+    const card = findActiveCard(tx, id);
+    if (!card) throw new AppError('card/not-found');
+    const list = listActiveCards(tx, card.folderId, card.language);
+    const from = list.findIndex((c) => c.id === id);
+    const to = Math.max(0, Math.min(Math.trunc(toIndex), list.length - 1));
+    if (from === to) return false;
+
+    const others = list.filter((c) => c.id !== id);
+    let position = positionBetween(others[to - 1]?.position, others[to]?.position);
+    if (position === null) {
+      others.forEach((c, i) => {
+        if (c.position !== i) setCardPosition(tx, c.id, i, now);
+      });
+      position = positionBetween(to - 1, to < others.length ? to : undefined)!;
+    }
+    setCardPosition(tx, id, position, now);
+    return true;
   });
 }

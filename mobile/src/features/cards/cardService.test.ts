@@ -17,6 +17,7 @@ import {
   listAllCards,
   listCards,
   moveCard,
+  moveCardTo,
   moveCards,
   updateCard,
 } from './cardService';
@@ -531,5 +532,172 @@ describe('moving and deleting several cards (3.4)', () => {
     };
     expect(row.deleted_at).not.toBeNull();
     expect(getProgress(db, a.id)).toEqual(before);
+  });
+});
+
+describe('custom card order (3.7)', () => {
+  const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
+  const terms = (folderId: string | null = null) => listCards(db, folderId).map((c) => c.term);
+  /** Creates cards one minute apart, so the last one is the newest. */
+  const addCards = (names: string[], folderId: string | null = null) =>
+    names.map((term, i) => createCard(db, { term, folderId }, at(i)));
+  const idOf = (term: string) => listAllCards(db, 'ja').find((c) => c.term === term)!.id;
+  /** Cards whose row was written by a reorder at `when`. */
+  const touchedAt = (when: Date) =>
+    (
+      sqlite.prepare('SELECT term FROM cards WHERE updated_at = ?').all(when.getTime()) as {
+        term: string;
+      }[]
+    ).map((r) => r.term);
+
+  test('a list nobody reordered shows newest first', () => {
+    addCards(['A', 'B', 'C']);
+    expect(terms()).toEqual(['C', 'B', 'A']);
+  });
+
+  test('cards saved before custom order existed (all at position 0) still show newest first', () => {
+    addCards(['A', 'B', 'C']);
+    sqlite.prepare('UPDATE cards SET position = 0').run();
+    expect(terms()).toEqual(['C', 'B', 'A']);
+  });
+
+  test('dragging a card down saves its new place', () => {
+    addCards(['A', 'B', 'C']); // shown C, B, A
+    expect(moveCardTo(db, idOf('C'), 2, at(10))).toBe(true);
+    expect(terms()).toEqual(['B', 'A', 'C']);
+  });
+
+  test('dragging a card up saves its new place', () => {
+    addCards(['A', 'B', 'C', 'D']); // shown D, C, B, A
+    moveCardTo(db, idOf('A'), 1, at(10));
+    expect(terms()).toEqual(['D', 'A', 'C', 'B']);
+  });
+
+  test('a card can be put first and last', () => {
+    addCards(['A', 'B', 'C']); // C, B, A
+    moveCardTo(db, idOf('A'), 0, at(10));
+    expect(terms()).toEqual(['A', 'C', 'B']);
+    moveCardTo(db, idOf('A'), 2, at(11));
+    expect(terms()).toEqual(['C', 'B', 'A']);
+  });
+
+  test('a place past either end is clamped to the first or last place', () => {
+    addCards(['A', 'B', 'C']); // C, B, A
+    moveCardTo(db, idOf('B'), 99, at(10));
+    expect(terms()).toEqual(['C', 'A', 'B']);
+    moveCardTo(db, idOf('B'), -1, at(11));
+    expect(terms()).toEqual(['B', 'C', 'A']);
+  });
+
+  test('dropping a card where it already is changes nothing', () => {
+    addCards(['A', 'B', 'C']);
+    expect(moveCardTo(db, idOf('B'), 1, at(10))).toBe(false);
+    expect(touchedAt(at(10))).toEqual([]);
+  });
+
+  test('once a list has its own order, a later drop changes only the moved card', () => {
+    addCards(['A', 'B', 'C', 'D', 'E']);
+    moveCardTo(db, idOf('A'), 0, at(10)); // first drop: may number the list
+    moveCardTo(db, idOf('E'), 3, at(11));
+    expect(touchedAt(at(11))).toEqual(['E']);
+    expect(terms()).toEqual(['A', 'D', 'C', 'E', 'B']);
+  });
+
+  test('many drops into the same gap keep the order right', () => {
+    addCards(['A', 'B', 'C']); // C, B, A
+    // Repeatedly put the card from the end between the first two: halving the gap each time,
+    // until no number fits and the list is numbered again.
+    for (let i = 0; i < 80; i++) {
+      const list = listCards(db, null);
+      moveCardTo(db, list[list.length - 1].id, 1, at(10 + i));
+      const after = listCards(db, null);
+      expect(after[1].id).toBe(list[list.length - 1].id);
+      expect(after.map((c) => c.id).sort()).toEqual(list.map((c) => c.id).sort());
+    }
+  });
+
+  test('a new card goes on top of a reordered list', () => {
+    addCards(['A', 'B', 'C']);
+    moveCardTo(db, idOf('C'), 2, at(10)); // B, A, C
+    createCard(db, { term: 'D' }, at(11));
+    expect(terms()).toEqual(['D', 'B', 'A', 'C']);
+  });
+
+  test('a card moved to another folder goes on top there', () => {
+    addFolder('f1');
+    addCards(['X', 'Y'], 'f1'); // Y, X
+    addCards(['A']);
+    moveCard(db, idOf('A'), 'f1', at(10));
+    expect(terms('f1')).toEqual(['A', 'Y', 'X']);
+  });
+
+  test('several cards moved together go on top, in the order they had', () => {
+    addFolder('f1');
+    addCards(['X'], 'f1');
+    addCards(['A', 'B', 'C']); // C, B, A
+    moveCardTo(db, idOf('A'), 0, at(10)); // A, C, B
+    moveCards(db, [idOf('B'), idOf('A')], 'f1', at(11));
+    expect(terms('f1')).toEqual(['A', 'B', 'X']);
+    expect(terms()).toEqual(['C']);
+  });
+
+  test('cards from a never-reordered list keep newest-first when moved together', () => {
+    addFolder('f1');
+    // Same position (as before custom order existed); ids sort the opposite way to dates, so
+    // only the dates can give the right order.
+    const insert = sqlite.prepare(
+      'INSERT INTO cards (id, term, term_normalized, position, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)',
+    );
+    (
+      [
+        ['id-3', 'A', 0],
+        ['id-2', 'B', 1],
+        ['id-1', 'C', 2],
+      ] as const
+    ).forEach(([id, term, minute]) => {
+      const when = at(minute).getTime();
+      insert.run(id, term, term, when, when);
+    });
+    expect(terms()).toEqual(['C', 'B', 'A']);
+    moveCards(db, ['id-3', 'id-1'], 'f1', at(10)); // chosen oldest first
+    expect(terms('f1')).toEqual(['C', 'A']);
+  });
+
+  test('reordering only changes the order inside that list', () => {
+    addFolder('f1');
+    addCards(['X', 'Y'], 'f1');
+    addCards(['A', 'B']);
+    moveCardTo(db, idOf('B'), 1, at(10));
+    expect(terms('f1')).toEqual(['Y', 'X']);
+    expect(terms()).toEqual(['A', 'B']);
+  });
+
+  test('reordering keeps learning progress and content', () => {
+    addCards(['A', 'B']);
+    gradeCard(db, idOf('A'), 'good', at(5));
+    const progressBefore = progressOf(idOf('A'));
+    const cardBefore = getCard(db, idOf('A'))!;
+    moveCardTo(db, idOf('A'), 0, at(10));
+    expect(progressOf(idOf('A'))).toEqual(progressBefore);
+    const { position: _p, updatedAt: _u, ...after } = getCard(db, idOf('A'))!;
+    const { position: _p0, updatedAt: _u0, ...before } = cardBefore;
+    expect(after).toEqual(before);
+  });
+
+  test('a deleted card cannot be reordered, and deleted cards do not count as places', () => {
+    addCards(['A', 'B', 'C']); // C, B, A
+    const b = idOf('B');
+    deleteCard(db, b, at(5));
+    expectAppError(() => moveCardTo(db, b, 0, at(10)), 'card/not-found');
+    moveCardTo(db, idOf('A'), 0, at(11));
+    expect(terms()).toEqual(['A', 'C']);
+  });
+
+  test('order is the same for each learning language’s own Inbox', () => {
+    createCard(db, { term: 'apple', language: 'en' }, at(0));
+    addCards(['A', 'B']);
+    moveCardTo(db, idOf('A'), 0, at(10));
+    expect(terms()).toEqual(['A', 'B']);
+    expect(listCards(db, null, 'en').map((c) => c.term)).toEqual(['apple']);
   });
 });
