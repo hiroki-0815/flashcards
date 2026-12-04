@@ -1,52 +1,21 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Text, View } from 'react-native';
 
-import colors from '@/theme/colors';
-
-import type { FolderSummary } from '../folderRepository';
+import type { FolderNode } from '../folderTree';
 import { useFolderMenu } from '../useFolderMenu';
 import { useLibraryOverview } from '../useFolders';
+import { FolderRow } from './FolderRow';
 
-type RowProps = {
-  icon: ComponentProps<typeof Ionicons>['name'];
-  name: string;
-  count: number;
-  onPress: () => void;
-  onLongPress?: () => void;
-};
-
-function LibraryRow({ icon, name, count, onPress, onLongPress }: RowProps) {
-  return (
-    <Pressable
-      testID="library-row"
-      onPress={onPress}
-      onLongPress={onLongPress}
-      accessibilityRole="button"
-      className="flex-row items-center gap-3 px-5 py-3.5 active:bg-field"
-    >
-      <Ionicons name={icon} size={22} color={colors.inkMuted} />
-      <Text testID="library-row-name" className="flex-1 text-lg text-ink" numberOfLines={1}>
-        {name}
-      </Text>
-      <Text testID="library-row-count" className="text-base text-inkMuted">
-        {count}
-      </Text>
-      <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
-    </Pressable>
-  );
-}
-
-/** The Library tab: the Inbox first (always), then top-level folders by name. */
+/** The Library tab: the Inbox first (always), then top-level folders by name (counts include
+ * their subfolders). */
 export function LibraryList() {
   const { t } = useTranslation();
   const { inboxCount, folders } = useLibraryOverview();
   const openMenu = useFolderMenu();
 
   return (
-    <FlatList<FolderSummary>
+    <FlatList<FolderNode>
       testID="library-list"
       className="flex-1 bg-surface"
       // The iOS header is translucent; let it push the list below it.
@@ -54,7 +23,7 @@ export function LibraryList() {
       data={folders}
       keyExtractor={(folder) => folder.id}
       ListHeaderComponent={
-        <LibraryRow
+        <FolderRow
           icon="file-tray-outline"
           name={t('library.inboxTitle')}
           count={inboxCount}
@@ -62,7 +31,7 @@ export function LibraryList() {
         />
       }
       renderItem={({ item }) => (
-        <LibraryRow
+        <FolderRow
           icon="folder-outline"
           name={item.name}
           count={item.cardCount}

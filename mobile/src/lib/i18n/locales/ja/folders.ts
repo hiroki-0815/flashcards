@@ -11,7 +11,11 @@ export const folders: JapaneseTranslation['folders'] = {
   delete: 'フォルダを削除',
   moreActions: 'フォルダの操作',
   deleteTitle: '「{{name}}」を削除しますか？',
-  deleteMessage_other: '中のカード{{count}}枚は「未整理」に移動します。',
-  deleteMessageEmpty: 'このフォルダは空です。',
+  deleteMessage_other: 'カード{{count}}枚は学習の記録とともに「未整理」に移動します。',
+  deleteMessageEmpty: 'カードは入っていません。',
+  deleteSubfolders_other: '中のフォルダ{{count}}個も削除されます。',
+  newSubfolder: 'この中に新しいフォルダ',
+  newSubfolderTitle: '「{{parent}}」に新しいフォルダ',
+  path: '場所',
   deleted: '「{{name}}」を削除しました',
 };

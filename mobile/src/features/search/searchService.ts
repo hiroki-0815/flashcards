@@ -2,7 +2,7 @@
 import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import type { Card } from '@/features/cards/cardRepository';
-import { listActiveFolderNames } from '@/features/library/folderRepository';
+import { activeSubtreeIds, listActiveFolderNames } from '@/features/library/folderRepository';
 
 import { browse, type BrowseOptions } from './browse';
 import { listCardsForBrowsing } from './searchRepository';
@@ -25,7 +25,10 @@ export function browseLibrary(
     card: row.card,
   }));
   const folderNames = listActiveFolderNames(db, language);
-  return browse(rows, options, now).map(({ card }) => ({
+  const inFolder = new Set(
+    typeof options.folder === 'string' ? activeSubtreeIds(db, options.folder) : [],
+  );
+  return browse(rows, options, now, inFolder).map(({ card }) => ({
     card,
     folderName: card.folderId ? (folderNames.get(card.folderId) ?? null) : null,
   }));

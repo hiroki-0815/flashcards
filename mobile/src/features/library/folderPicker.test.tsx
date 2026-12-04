@@ -13,8 +13,7 @@ import { listCards } from '@/features/cards/cardService';
 import { getToastMessage } from '@/lib/toast';
 import '@/lib/i18n';
 
-import { listRootFolderSummaries } from './folderRepository';
-import { createFolder } from './folderService';
+import { createFolder, getFolderTree } from './folderService';
 
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
@@ -125,7 +124,7 @@ test('a folder created in the picker is selected and receives the card', async (
   expect(destination()).toHaveAccessibleName('Save to: 駅');
 
   await saveCard('改札');
-  const [folder] = listRootFolderSummaries(db, 'ja');
+  const [folder] = getFolderTree(db, 'ja');
   expect(folder).toMatchObject({ name: '駅', cardCount: 1 });
 });
 
@@ -137,7 +136,7 @@ test('a taken name in the picker shows a message, creates nothing and keeps the 
   await fireEvent.changeText(screen.getByPlaceholderText('e.g. 駅'), 'STATION');
   await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
   expect(screen.getByText('A folder with this name already exists.')).toBeTruthy();
-  expect(listRootFolderSummaries(db, 'ja')).toHaveLength(1);
+  expect(getFolderTree(db, 'ja')).toHaveLength(1);
 
   await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
   await act(async () => {});
@@ -162,4 +161,21 @@ test('choosing a folder alone is not "unsaved input": Close does not ask', async
   await choose(station.name);
   await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
   expect(screen).toHavePathname('/');
+});
+
+test('the picker shows subfolders under their parent, and a subfolder can be chosen', async () => {
+  const station = createFolder(db, '駅');
+  const transfer = createFolder(db, '乗り換え', new Date(), 'ja', station.id);
+  createFolder(db, '食べ物');
+  await openNewCard();
+  await openPicker();
+  const order = screen
+    .getAllByRole('button')
+    .map((b) => b.props.accessibilityLabel)
+    .filter((l) => ['Inbox', '駅', '乗り換え', '食べ物'].includes(l));
+  // Top level by name (食 sorts before 駅), each followed by its own subfolders.
+  expect(order).toEqual(['Inbox', '食べ物', '駅', '乗り換え']);
+  await choose('乗り換え');
+  expect(destination()).toHaveAccessibleName('Save to: 乗り換え');
+  expect(transfer.parentId).toBe(station.id);
 });

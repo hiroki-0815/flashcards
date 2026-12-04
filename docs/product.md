@@ -76,7 +76,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 |---|---|---|
 | Manual card creation and editing | MVP-1 | done |
 | Inbox for unsorted words | MVP-1 | done |
-| Nested folders, move and multi-select | MVP-1 | in progress (top-level folders done; nesting, moving and multi-select next) |
+| Nested folders, move and multi-select | MVP-1 | in progress (nested folders with a path, moving a card; multi-select next) |
 | Custom order of folders and cards (drag and drop) | MVP-1 | planned |
 | Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | done (flip cards, Again/Hard/Good/Easy with spaced repetition, tries per card, each card's last answer (Again/Hard/Good/Easy) shown in the Library and search, every card each session in spaced-repetition order (due first), timed sessions that resume, words read aloud offline, haptics, streak and progress on Today) |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
@@ -96,6 +96,8 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-04 | Folders nest at most 5 levels deep | Deeper trees get hard to read on a phone (indents, long Today list) and slow to reach on a commute. A cap is easy to raise later, while lowering it would strand existing folders. |
+| 2026-12-04 | A folder includes its subfolders: its count, studying it and filtering search by it cover everything below. The Library lists top-level folders; Today lists subfolders too (indented), so a part of a topic can be studied alone | A parent folder is a topic (駅); studying it should cover all of the topic, and learners also want to study one part. |
 | 2026-12-04 | Study never hides a card: every session goes through all cards (of the library or folder). Spaced repetition only sets the order: due today first, then new cards (20 a day), then the rest by due date. Replaces the earlier "today's cards only" rule and the separate Practice button | The learner wants every word to keep coming back, even after "Easy". Ordering still puts weak words first, and timed sessions mean the first minutes go where they matter most. |
 | 2026-12-04 | Sessions last 3, 5 or 10 minutes or have no limit (5 by default); only time with the app open counts, and time up never cuts off the card on screen. An interrupted session can be continued the same day; closing it on purpose ends it | Commute study comes in short, broken stretches: the clock must match the ride, not the time the phone spent in a pocket, and a call or a station stop must not lose the learner's place. |
 | 2026-12-04 | Study shows only today's cards: due reviews first, then up to 20 new cards a day; "Again" brings a card back in the same session; "Practice all cards" is always available, so learners can go through cards as often as they like. Answer buttons show no intervals; each card shows how many times it was tried | Short commute sessions should spend time where memory is weakest, and a daily limit on new words keeps future reviews manageable. The learner wants to see effort (tries), not scheduling details. |

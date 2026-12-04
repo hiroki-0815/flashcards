@@ -1,5 +1,6 @@
 // Folder rules (core layer). Queries live in folderRepository.ts.
-// 3.1: top-level folders. Deleting already handles subfolders (3.2) so no card can be stranded.
+// Folders nest (3.2): each points to its parent. Deleting removes the whole subtree; its cards
+// move to the Inbox.
 import { newId } from '@/db/ids';
 import type { LearningLanguage } from '@/db/schema';
 import type { Db, DbOrTx } from '@/db/types';
@@ -8,19 +9,32 @@ import { AppError } from '@/lib/errors';
 
 import {
   activeSubtreeIds,
+  countActiveCardsInFolders,
+  countCardsByFolder,
   findActiveFolder,
+  folderDepth,
   folderRowExists,
   insertFolder,
   listActiveChildFolders,
+  listActiveFolderRows,
   moveCardsToInbox,
   renameActiveFolder,
   softDeleteFolders,
   type Folder,
 } from './folderRepository';
+import { buildFolderTree, type FolderNode } from './folderTree';
 
-export type { Folder };
+export type { Folder, FolderNode };
 
 export const FOLDER_NAME_MAX_LENGTH = 50;
+
+/** Levels of folders, the top level included: 駅 › 乗り換え › … at most 5 deep. */
+export const MAX_FOLDER_LEVELS = 5;
+
+/** True if a folder at this depth (0 = top level) may get folders inside it. */
+export function canHoldSubfolders(depth: number): boolean {
+  return depth + 1 < MAX_FOLDER_LEVELS;
+}
 
 /**
  * Trimmed name with runs of spaces collapsed, or an AppError. Length counts characters as
@@ -51,24 +65,30 @@ function assertNameFree(
 }
 
 /**
- * Creates a top-level folder in one learning language's library. Names must be unique among
- * that library's active top-level folders (each language's library is separate).
+ * Creates a folder in one learning language's library: at the top level, or inside `parentId`
+ * (an active folder of the same library). Names must be unique among its siblings.
  */
 export function createFolder(
   db: Db,
   name: string,
   now: Date = new Date(),
   language: LearningLanguage = 'ja',
+  parentId: string | null = null,
 ): Folder {
   const cleaned = cleanName(name);
   return db.transaction((tx) => {
-    assertNameFree(tx, null, language, cleaned);
+    if (parentId !== null) {
+      const parent = findActiveFolder(tx, parentId);
+      if (!parent || parent.language !== language) throw new AppError('folder/not-found');
+      if (!canHoldSubfolders(folderDepth(tx, parentId))) throw new AppError('folder/too-deep');
+    }
+    assertNameFree(tx, parentId, language, cleaned);
     const id = newId();
     insertFolder(tx, {
       id,
       name: cleaned,
       language,
-      parentId: null,
+      parentId,
       createdAt: now,
       updatedAt: now,
     });
@@ -106,4 +126,23 @@ export function deleteFolder(db: Db, id: string, now: Date = new Date()): void {
     moveCardsToInbox(tx, ids, now);
     softDeleteFolders(tx, ids, now);
   });
+}
+
+/** One language's folders as a tree, each with its card count including subfolders. */
+export function getFolderTree(db: Db, language: LearningLanguage): FolderNode[] {
+  return buildFolderTree(listActiveFolderRows(db, language), countCardsByFolder(db, language));
+}
+
+/** What deleting a folder affects: its cards (subfolders included) and how many subfolders. */
+export function getDeleteImpact(db: Db, id: string): { cards: number; subfolders: number } {
+  const ids = activeSubtreeIds(db, id);
+  return {
+    cards: countActiveCardsInFolders(db, ids),
+    subfolders: Math.max(ids.length - 1, 0),
+  };
+}
+
+/** The folder and every active folder below it (empty if it is gone). */
+export function getSubtreeIds(db: Db, id: string): string[] {
+  return activeSubtreeIds(db, id);
 }

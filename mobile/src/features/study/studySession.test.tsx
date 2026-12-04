@@ -161,6 +161,34 @@ describe('Today: study a folder', () => {
     ]);
   });
 
+  test('subfolders with cards are listed right under their parent', async () => {
+    const station = createFolder(db, '駅');
+    const transfer = createFolder(db, '乗り換え', undefined, 'ja', station.id);
+    createFolder(db, '新幹線', undefined, 'ja', station.id); // empty: not listed
+    const food = createFolder(db, '食べ物');
+    createCard(db, { term: '乗車', folderId: transfer.id });
+    createCard(db, { term: 'お茶', folderId: food.id });
+    await openToday();
+    expect(places()).toEqual([
+      ['Study 食べ物', false],
+      ['Study 駅', false], // has cards through its subfolder
+      ['Study 乗り換え', false],
+    ]);
+  });
+
+  test('a subfolder can be studied on its own; its parent covers both', async () => {
+    const station = createFolder(db, '駅');
+    const transfer = createFolder(db, '乗り換え', undefined, 'ja', station.id);
+    createCard(db, { term: '駅前', folderId: station.id }, T0);
+    createCard(db, { term: '乗車', folderId: transfer.id }, T0);
+    await openToday();
+    await press('Study 乗り換え');
+    expect(within(front()!).getByText('乗車')).toBeOnTheScreen();
+    await press('Show answer');
+    await answer('Good');
+    expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
+  });
+
   test('tapping a folder starts studying just that folder', async () => {
     const station = createFolder(db, '駅');
     createCard(db, { term: '改札', folderId: station.id });

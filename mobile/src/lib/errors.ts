@@ -9,7 +9,8 @@ export type AppErrorCode =
   | 'folder/not-found'
   | 'folder/name-empty'
   | 'folder/name-too-long'
-  | 'folder/name-taken';
+  | 'folder/name-taken'
+  | 'folder/too-deep';
 
 export class AppError extends Error {
   constructor(

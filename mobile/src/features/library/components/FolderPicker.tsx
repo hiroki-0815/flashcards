@@ -8,8 +8,8 @@ import { TextField } from '@/components/ui/TextField';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 import colors from '@/theme/colors';
 
-import type { FolderSummary } from '../folderRepository';
-import { useFolderActions, useLibraryOverview } from '../useFolders';
+import { flattenTree, type FolderNode } from '../folderTree';
+import { useFolderActions, useFolderTree } from '../useFolders';
 
 type Props = {
   /** The current choice; null = Inbox. */
@@ -22,16 +22,21 @@ type RowProps = {
   name: string;
   selected: boolean;
   onPress: () => void;
+  /** 0 = top level; deeper folders are indented under their parent. */
+  depth?: number;
 };
 
-function ChoiceRow({ icon, name, selected, onPress }: RowProps) {
+// Full class names so Tailwind keeps them; deeper levels share the last indent.
+const INDENT = ['pl-5', 'pl-11', 'pl-[68px]', 'pl-[92px]', 'pl-[116px]'];
+
+function ChoiceRow({ icon, name, selected, onPress, depth = 0 }: RowProps) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected }}
       accessibilityLabel={name}
-      className="flex-row items-center gap-3 px-5 py-3.5 active:bg-field"
+      className={`flex-row items-center gap-3 py-3.5 pr-5 active:bg-field ${INDENT[Math.min(depth, INDENT.length - 1)]}`}
     >
       <Ionicons name={icon} size={22} color={colors.inkMuted} />
       <Text className="flex-1 text-lg text-ink" numberOfLines={1}>
@@ -124,7 +129,8 @@ function NewFolderRow({ onCreated }: { onCreated: (folderId: string) => void }) 
  */
 export function FolderPicker({ selectedId, onSelect }: Props) {
   const { t } = useTranslation();
-  const { folders } = useLibraryOverview();
+  // Every folder, each followed by its subfolders (indented).
+  const folders = flattenTree(useFolderTree());
 
   return (
     // See CardFormFields: KeyboardAvoidingView instead of automaticallyAdjustKeyboardInsets.
@@ -132,7 +138,7 @@ export function FolderPicker({ selectedId, onSelect }: Props) {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       className="flex-1"
     >
-      <FlatList<FolderSummary>
+      <FlatList<FolderNode>
         className="flex-1 bg-surface"
         // The iOS header is translucent; let it push the list below it.
         contentInsetAdjustmentBehavior="automatic"
@@ -153,6 +159,7 @@ export function FolderPicker({ selectedId, onSelect }: Props) {
             name={item.name}
             selected={item.id === selectedId}
             onPress={() => onSelect(item.id)}
+            depth={item.depth}
           />
         )}
         ItemSeparatorComponent={() => <View className="ml-14 h-px bg-line" />}

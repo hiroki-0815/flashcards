@@ -7,8 +7,8 @@ import type { Db } from '@/db/types';
 import { createCard, getCard, listCards, moveCard } from '@/features/cards/cardService';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 
-import { countInboxCards, listRootFolderSummaries } from './folderRepository';
-import { createFolder, deleteFolder, renameFolder } from './folderService';
+import { countInboxCards } from './folderRepository';
+import { createFolder, deleteFolder, getFolderTree, renameFolder } from './folderService';
 
 let db: Db;
 let sqlite: DatabaseSync;
@@ -30,8 +30,7 @@ function expectAppError(fn: () => unknown, code: AppErrorCode) {
 }
 
 const terms = (cards: { term: string }[]) => cards.map((c) => c.term).sort();
-const folderNames = (language: 'ja' | 'en') =>
-  listRootFolderSummaries(db, language).map((f) => f.name);
+const folderNames = (language: 'ja' | 'en') => getFolderTree(db, language).map((f) => f.name);
 const countRows = (table: string) =>
   (sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
 
@@ -58,9 +57,11 @@ test('each language has its own folders, with their own card counts', () => {
   createCard(db, { term: 'platform', language: 'en', folderId: travel.id }, T0);
   createCard(db, { term: 'ticket', language: 'en', folderId: travel.id }, T0);
 
-  expect(listRootFolderSummaries(db, 'ja')).toEqual([{ id: station.id, name: '駅', cardCount: 1 }]);
-  expect(listRootFolderSummaries(db, 'en')).toEqual([
-    { id: travel.id, name: 'Travel', cardCount: 2 },
+  expect(getFolderTree(db, 'ja')).toEqual([
+    expect.objectContaining({ id: station.id, name: '駅', cardCount: 1 }),
+  ]);
+  expect(getFolderTree(db, 'en')).toEqual([
+    expect.objectContaining({ id: travel.id, name: 'Travel', cardCount: 2 }),
   ]);
 });
 

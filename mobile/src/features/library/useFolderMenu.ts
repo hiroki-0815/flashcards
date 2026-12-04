@@ -7,7 +7,8 @@ import { showToast } from '@/lib/toast';
 
 import { useFolderActions } from './useFolders';
 
-type FolderRef = { id: string; name: string };
+/** `canAddSubfolder`: false at the deepest level (default true: top-level folders). */
+type FolderRef = { id: string; name: string; canAddSubfolder?: boolean };
 
 /**
  * The actions for one folder (Rename, Delete), shown as an iOS action list. Deleting asks
@@ -15,14 +16,18 @@ type FolderRef = { id: string; name: string };
  */
 export function useFolderMenu(onDeleted?: () => void) {
   const { t } = useTranslation();
-  const { remove, cardCount } = useFolderActions();
+  const { remove, deleteImpact } = useFolderActions();
 
   const confirmDelete = useCallback(
     (folder: FolderRef) => {
-      const count = cardCount(folder.id);
+      const { cards: count, subfolders } = deleteImpact(folder.id);
+      const cardsLine =
+        count === 0 ? t('folders.deleteMessageEmpty') : t('folders.deleteMessage', { count });
       Alert.alert(
         t('folders.deleteTitle', { name: folder.name }),
-        count === 0 ? t('folders.deleteMessageEmpty') : t('folders.deleteMessage', { count }),
+        subfolders === 0
+          ? cardsLine
+          : `${t('folders.deleteSubfolders', { count: subfolders })}\n${cardsLine}`,
         [
           { text: t('common.cancel'), style: 'cancel' },
           {
@@ -37,12 +42,23 @@ export function useFolderMenu(onDeleted?: () => void) {
         ],
       );
     },
-    [cardCount, onDeleted, remove, t],
+    [deleteImpact, onDeleted, remove, t],
   );
 
   return useCallback(
     (folder: FolderRef) => {
+      const addInside =
+        folder.canAddSubfolder === false
+          ? []
+          : [
+              {
+                text: t('folders.newSubfolder'),
+                onPress: () =>
+                  router.push({ pathname: '/folder/new', params: { parentId: folder.id } }),
+              },
+            ];
       Alert.alert(folder.name, undefined, [
+        ...addInside,
         {
           text: t('folders.rename'),
           onPress: () =>

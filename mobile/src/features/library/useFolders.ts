@@ -4,21 +4,31 @@ import { db } from '@/db/client';
 import { useLiveRead } from '@/db/useLiveRead';
 import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 
+import { countInboxCards } from './folderRepository';
 import {
-  countActiveCardsInFolder,
-  countInboxCards,
-  listRootFolderSummaries,
-} from './folderRepository';
-import { createFolder, deleteFolder, getFolder, renameFolder } from './folderService';
+  createFolder,
+  deleteFolder,
+  getDeleteImpact,
+  getFolder,
+  getFolderTree,
+  renameFolder,
+} from './folderService';
+import type { FolderNode } from './folderTree';
 
-/** Inbox count and top-level folders with card counts; live across card and folder changes. */
+/** The whole folder tree of the language being learned, with card counts; live. */
+export function useFolderTree(): FolderNode[] {
+  const language = useLearningLanguage();
+  return useLiveRead(() => getFolderTree(db, language), ['cards', 'folders'], language);
+}
+
+/**
+ * Inbox count and top-level folders (counts include their subfolders); live across card and
+ * folder changes.
+ */
 export function useLibraryOverview() {
   const language = useLearningLanguage();
   return useLiveRead(
-    () => ({
-      inboxCount: countInboxCards(db, language),
-      folders: listRootFolderSummaries(db, language),
-    }),
+    () => ({ inboxCount: countInboxCards(db, language), folders: getFolderTree(db, language) }),
     ['cards', 'folders'],
     language,
   );
@@ -32,11 +42,16 @@ export function useFolder(id: string) {
 export function useFolderActions() {
   const language = useLearningLanguage();
   return {
-    /** Creates a folder in the library of the language being learned. */
-    create: useCallback((name: string) => createFolder(db, name, new Date(), language), [language]),
+    /** Creates a folder (inside `parentId`, or at the top level) in the current library. */
+    create: useCallback(
+      (name: string, parentId: string | null = null) =>
+        createFolder(db, name, new Date(), language, parentId),
+      [language],
+    ),
     rename: useCallback((id: string, name: string) => renameFolder(db, id, name, new Date()), []),
     remove: useCallback((id: string) => deleteFolder(db, id, new Date()), []),
-    cardCount: useCallback((id: string) => countActiveCardsInFolder(db, id), []),
+    /** Cards and subfolders that deleting the folder would affect. */
+    deleteImpact: useCallback((id: string) => getDeleteImpact(db, id), []),
     /** The folder right now (not live), or null. */
     get: useCallback((id: string) => getFolder(db, id), []),
   };

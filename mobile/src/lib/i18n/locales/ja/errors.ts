@@ -8,4 +8,5 @@ export const errors: JapaneseTranslation['errors'] = {
   'folder/name-empty': 'フォルダ名を入力してください。',
   'folder/name-too-long': 'フォルダ名は50文字までです。',
   'folder/name-taken': '同じ名前のフォルダがすでにあります。',
+  'folder/too-deep': 'フォルダは5階層までしか作れません。',
 };

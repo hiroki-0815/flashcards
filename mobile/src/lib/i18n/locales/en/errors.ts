@@ -9,4 +9,5 @@ export const errors = {
   'folder/name-empty': 'Enter a folder name.',
   'folder/name-too-long': 'Folder names can be up to 50 characters.',
   'folder/name-taken': 'A folder with this name already exists.',
+  'folder/too-deep': 'Folders can only go 5 levels deep.',
 } satisfies Record<AppErrorCode, string>;

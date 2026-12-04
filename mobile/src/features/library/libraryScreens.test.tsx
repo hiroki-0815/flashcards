@@ -21,8 +21,7 @@ import '@/lib/i18n';
 
 import { setLearningLanguage } from '@/features/settings/settingsService';
 
-import { listRootFolderSummaries } from './folderRepository';
-import { createFolder, deleteFolder, getFolder } from './folderService';
+import { createFolder, deleteFolder, getFolder, getFolderTree } from './folderService';
 
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
@@ -172,8 +171,8 @@ describe('creating a folder', () => {
     await openNewFolder();
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. Station'), 'Travel');
     await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
-    expect(listRootFolderSummaries(db, 'en').map((f) => f.name)).toEqual(['Travel']);
-    expect(listRootFolderSummaries(db, 'ja')).toEqual([]);
+    expect(getFolderTree(db, 'en').map((f) => f.name)).toEqual(['Travel']);
+    expect(getFolderTree(db, 'ja')).toEqual([]);
   });
 
   test('a created folder appears in the Library', async () => {
@@ -227,7 +226,7 @@ describe('renaming and deleting', () => {
 
     expect(alertSpy).toHaveBeenLastCalledWith(
       'Delete “Station”?',
-      'Its 2 cards will move to the Inbox.',
+      '2 cards will move to the Inbox, with their progress.',
       expect.any(Array),
     );
     expect(getFolder(db, folder.id)).not.toBeNull(); // nothing happens before confirming
@@ -259,7 +258,7 @@ describe('renaming and deleting', () => {
     await chooseInAlert('Delete folder');
     expect(alertSpy).toHaveBeenLastCalledWith(
       'Delete “Station”?',
-      'The folder is empty.',
+      'There are no cards in it.',
       expect.any(Array),
     );
     await chooseInAlert('Delete');
@@ -338,3 +337,150 @@ describe('adding a card from a folder', () => {
 function deleteFolderElsewhere(id: string) {
   deleteFolder(db, id);
 }
+
+describe('nested folders (3.2)', () => {
+  const sub = (name: string, parentId: string) =>
+    createFolder(db, name, new Date(), 'ja', parentId);
+  // Earlier screens stay mounted under the top one: press the newest row with this name.
+  const open = async (name: string) => {
+    const rows = screen
+      .getAllByTestId('library-row')
+      .filter((row) => within(row).getByTestId('library-row-name').props.children === name);
+    await fireEvent.press(rows[rows.length - 1]);
+    await act(async () => {});
+  };
+  const pathText = () =>
+    within(screen.getByTestId('breadcrumbs'))
+      .getAllByText(/./)
+      .map((t) => t.props.children)
+      .filter((t) => t !== '›');
+
+  test('the Library lists only top-level folders, counting cards in their subfolders', async () => {
+    const station = createFolder(db, '駅');
+    const transfer = sub('乗り換え', station.id);
+    createCard(db, { term: '駅', folderId: station.id });
+    createCard(db, { term: '乗り換え', folderId: transfer.id });
+    await renderLibrary();
+    expect(libraryRows()).toEqual([
+      ['Inbox', 0],
+      ['駅', 2],
+    ]);
+  });
+
+  test('a folder shows its subfolders above its own cards, and opens them', async () => {
+    const station = createFolder(db, '駅');
+    const transfer = sub('乗り換え', station.id);
+    createCard(db, { term: '駅前', folderId: station.id });
+    createCard(db, { term: '乗車', folderId: transfer.id });
+    await renderLibrary();
+    await open('駅');
+    expect(within(screen.getByTestId('subfolders')).getByText('乗り換え')).toBeOnTheScreen();
+    expect(screen.getByText('駅前')).toBeOnTheScreen();
+    expect(screen.queryByText('乗車')).toBeNull(); // a subfolder's cards stay in it
+    expect(screen.getByText('2 cards')).toBeOnTheScreen(); // Study covers the subfolder too
+    await open('乗り換え');
+    expect(screen).toHavePathname(`/folder/${transfer.id}`);
+    expect(screen.getByText('乗車')).toBeOnTheScreen();
+  });
+
+  test('every folder screen shows a visible button to make a folder inside it', async () => {
+    const station = createFolder(db, '駅');
+    await renderLibrary();
+    await open('駅');
+    await fireEvent.press(screen.getByRole('button', { name: 'New folder in “駅”' }));
+    await act(async () => {});
+    expect(screen).toHavePathname('/folder/new');
+    expect(screen).toHaveSearchParams({ parentId: station.id });
+  });
+
+  test('the 5th level has no way to add a folder inside; the 4th still does', async () => {
+    let parent = createFolder(db, 'L1');
+    for (let level = 2; level <= 5; level++) parent = sub(`L${level}`, parent.id);
+    await renderLibrary();
+    for (let level = 1; level <= 4; level++) await open(`L${level}`);
+    expect(screen.getByRole('button', { name: 'New folder in “L4”' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Folder actions' }).at(-1)!);
+    expect((alertSpy.mock.lastCall?.[2] as AlertButton[]).map((b) => b.text)).toContain(
+      'New folder inside',
+    );
+    await open('L5');
+    expect(screen.queryByRole('button', { name: 'New folder in “L5”' })).toBeNull();
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Folder actions' }).at(-1)!);
+    expect((alertSpy.mock.lastCall?.[2] as AlertButton[]).map((b) => b.text)).toEqual([
+      'Rename',
+      'Delete folder',
+      'Cancel',
+    ]);
+  });
+
+  test('a folder with only subfolders is not shown as empty', async () => {
+    const station = createFolder(db, '駅');
+    sub('乗り換え', station.id);
+    await renderLibrary();
+    await open('駅');
+    expect(screen.queryByText('No cards in this folder yet')).toBeNull();
+    expect(screen.getByTestId('subfolders')).toBeOnTheScreen();
+  });
+
+  test('a nested folder shows its path; a top-level folder does not need one', async () => {
+    const station = createFolder(db, '駅');
+    const transfer = sub('乗り換え', station.id);
+    sub('新幹線', transfer.id);
+    await renderLibrary();
+    await open('駅');
+    expect(screen.queryByTestId('breadcrumbs')).toBeNull();
+    await open('乗り換え');
+    await open('新幹線');
+    expect(pathText()).toEqual(['Library', '駅', '乗り換え', '新幹線']);
+  });
+
+  test('tapping a folder in the path goes straight back to it', async () => {
+    const station = createFolder(db, '駅');
+    const transfer = sub('乗り換え', station.id);
+    sub('新幹線', transfer.id);
+    await renderLibrary();
+    await open('駅');
+    await open('乗り換え');
+    await open('新幹線');
+    await fireEvent.press(within(screen.getByTestId('breadcrumbs')).getByText('駅'));
+    await act(async () => {});
+    expect(screen).toHavePathname(`/folder/${station.id}`);
+    await open('乗り換え');
+    await fireEvent.press(within(screen.getByTestId('breadcrumbs')).getByText('Library'));
+    await act(async () => {});
+    expect(screen).toHavePathname('/library');
+  });
+
+  test('"New folder inside" creates the folder in this folder', async () => {
+    const station = createFolder(db, '駅');
+    await renderLibrary();
+    await open('駅');
+    await fireEvent.press(screen.getByRole('button', { name: 'Folder actions' }));
+    await chooseInAlert('New folder inside');
+    await act(async () => {});
+    expect(screen).toHavePathname('/folder/new');
+    expect(screen).toHaveSearchParams({ parentId: station.id });
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. 駅'), '乗り換え');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
+    await databaseChanged('folders'); // the app's database tells open screens it changed
+    const [root] = getFolderTree(db, 'ja');
+    expect(root.children.map((f) => f.name)).toEqual(['乗り換え']);
+    expect(screen).toHavePathname(`/folder/${station.id}`);
+    expect(within(screen.getByTestId('subfolders')).getByText('乗り換え')).toBeOnTheScreen();
+  });
+
+  test('deleting a folder with subfolders says they go too, and how many cards move', async () => {
+    const station = createFolder(db, '駅');
+    const transfer = sub('乗り換え', station.id);
+    createCard(db, { term: '乗車', folderId: transfer.id });
+    await renderLibrary();
+    await open('駅');
+    await fireEvent.press(screen.getByRole('button', { name: 'Folder actions' }));
+    await chooseInAlert('Delete folder');
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      'Delete “駅”?',
+      'Its 1 subfolder will be deleted too.\n1 card will move to the Inbox, with its progress.',
+      expect.any(Array),
+    );
+  });
+});

@@ -77,13 +77,20 @@ export function browse<T extends BrowseItem>(
   items: readonly T[],
   options: BrowseOptions,
   now: Date,
+  /** The chosen folder and its subfolders (a folder lists everything below it). */
+  inFolder: ReadonlySet<string> = new Set(
+    typeof options.folder === 'string' ? [options.folder] : [],
+  ),
 ): T[] {
   if (!isBrowsing(options)) return [];
   const endOfToday = startOfNextLocalDay(now).getTime();
   const filtered = items.filter(
     (item) =>
       matchesStatus(item, options.status, endOfToday) &&
-      (options.folder === 'all' || item.folderId === options.folder),
+      (options.folder === 'all' ||
+        (options.folder === null
+          ? item.folderId === null
+          : item.folderId !== null && inFolder.has(item.folderId))),
   );
   const sort = effectiveSort(options);
   if (options.query.trim() !== '') {

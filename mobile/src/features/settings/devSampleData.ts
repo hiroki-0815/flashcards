@@ -3,7 +3,7 @@
 import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { createCard, listAllCards } from '@/features/cards/cardService';
-import { listRootFolderSummaries } from '@/features/library/folderRepository';
+import { listActiveChildFolders } from '@/features/library/folderRepository';
 import { createFolder } from '@/features/library/folderService';
 import { gradeCard } from '@/features/study/reviewService';
 import type { ReviewGrade } from '@/features/study/scheduler';
@@ -191,7 +191,7 @@ const HISTORY: ReviewGrade[][] = [
  */
 export function loadSampleData(db: Db, language: LearningLanguage, now: Date = new Date()) {
   const existingTerms = new Set(listAllCards(db, language).map((c) => normalizeTerm(c.term)));
-  const folderIds = new Map(listRootFolderSummaries(db, language).map((f) => [f.name, f.id]));
+  const folderIds = new Map(listActiveChildFolders(db, null, language).map((f) => [f.name, f.id]));
   const start = now.getTime() - (HISTORY.length + 3) * DAY;
   const added: string[] = [];
 

@@ -1,4 +1,5 @@
 export const library = {
+  subfolders: 'Folders',
   inboxTitle: 'Inbox',
   cardCount_one: '{{count}} card',
   cardCount_other: '{{count}} cards',

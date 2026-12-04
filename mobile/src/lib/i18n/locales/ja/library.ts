@@ -1,6 +1,7 @@
 import type { JapaneseTranslation } from '../types';
 
 export const library: JapaneseTranslation['library'] = {
+  subfolders: 'フォルダ',
   inboxTitle: '未整理',
   cardCount_other: '{{count}}枚',
   study: '学習する',

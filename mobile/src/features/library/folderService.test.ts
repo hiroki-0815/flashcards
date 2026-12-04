@@ -6,10 +6,20 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Db } from '@/db/types';
 import { createTestDrizzle } from '@/db/testDb';
 import { createCard, getCard, listCards } from '@/features/cards/cardService';
+import { getProgress, gradeCard } from '@/features/study/reviewService';
+import { getStudyCards } from '@/features/study/studyQueueService';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 
-import { countInboxCards, listRootFolderSummaries } from './folderRepository';
-import { createFolder, deleteFolder, getFolder, renameFolder } from './folderService';
+import { countInboxCards } from './folderRepository';
+import {
+  createFolder,
+  deleteFolder,
+  getDeleteImpact,
+  MAX_FOLDER_LEVELS,
+  getFolder,
+  getFolderTree,
+  renameFolder,
+} from './folderService';
 
 const T0 = new Date(Date.UTC(2026, 11, 3, 8, 0));
 const T1 = new Date(T0.getTime() + 60_000);
@@ -230,9 +240,7 @@ describe('library overview queries', () => {
     const gone = createCard(db, { term: '改札', folderId: station.id }, T0);
     sqlite.prepare('UPDATE cards SET deleted_at = 1 WHERE id = ?').run(gone.id);
 
-    expect(
-      listRootFolderSummaries(db, 'ja').map(({ name, cardCount }) => [name, cardCount]),
-    ).toEqual([
+    expect(getFolderTree(db, 'ja').map(({ name, cardCount }) => [name, cardCount])).toEqual([
       ['Art', 0],
       ['food', 1],
       ['Station', 1],
@@ -243,7 +251,7 @@ describe('library overview queries', () => {
     const root = createFolder(db, 'Travel', T0);
     addSubfolder('sub', root.id);
     deleteFolder(db, createFolder(db, 'Old', T0).id, T1);
-    expect(listRootFolderSummaries(db, 'ja').map((f) => f.name)).toEqual(['Travel']);
+    expect(getFolderTree(db, 'ja').map((f) => f.name)).toEqual(['Travel']);
   });
 
   test('the Inbox count includes only active cards without a folder', () => {
@@ -253,5 +261,135 @@ describe('library overview queries', () => {
     const gone = createCard(db, { term: '改札' }, T0);
     sqlite.prepare('UPDATE cards SET deleted_at = 1 WHERE id = ?').run(gone.id);
     expect(countInboxCards(db, 'ja')).toBe(1);
+  });
+});
+
+describe('nested folders (3.2)', () => {
+  const sub = (name: string, parentId: string, language: 'ja' | 'en' = 'ja') =>
+    createFolder(db, name, T0, language, parentId);
+
+  test('folders go at most 5 levels deep: the 5th level cannot hold folders', () => {
+    expect(MAX_FOLDER_LEVELS).toBe(5);
+    let parent = createFolder(db, 'L1', T0);
+    for (let level = 2; level <= 5; level++) parent = sub(`L${level}`, parent.id);
+    expectAppError(() => sub('L6', parent.id), 'folder/too-deep');
+    const [root] = getFolderTree(db, 'ja');
+    let deepest = root;
+    while (deepest.children.length > 0) deepest = deepest.children[0];
+    expect(deepest).toMatchObject({ name: 'L5', depth: 4 });
+  });
+
+  test('the cap counts the real depth, not just the parent', () => {
+    const l1 = createFolder(db, 'L1', T0);
+    const l2 = sub('L2', l1.id);
+    const l3 = sub('L3', l2.id);
+    expect(() => sub('L4', l3.id)).not.toThrow(); // level 4 is fine
+  });
+
+  test('a folder can be created inside another, several levels deep', () => {
+    const station = createFolder(db, '駅', T0);
+    const transfer = sub('乗り換え', station.id);
+    const shinkansen = sub('新幹線', transfer.id);
+    expect(getFolder(db, shinkansen.id)!.parentId).toBe(transfer.id);
+    const [root] = getFolderTree(db, 'ja');
+    expect(root.children[0].children[0]).toMatchObject({ name: '新幹線', depth: 2 });
+  });
+
+  test('names only need to be unique among folders in the same place', () => {
+    const station = createFolder(db, '駅', T0);
+    const food = createFolder(db, '食べ物', T0);
+    sub('その他', station.id);
+    expect(() => sub('その他', food.id)).not.toThrow();
+    expect(() => createFolder(db, 'その他', T0)).not.toThrow();
+    expectAppError(() => sub('その他', station.id), 'folder/name-taken');
+  });
+
+  test('a subfolder may have the same name as a top-level folder', () => {
+    createFolder(db, '改札', T0);
+    const station = createFolder(db, '駅', T0);
+    expect(sub('改札', station.id).parentId).toBe(station.id);
+  });
+
+  test('renaming a subfolder checks names in its own place only', () => {
+    const station = createFolder(db, '駅', T0);
+    createFolder(db, '改札', T0);
+    const gate = sub('出口', station.id);
+    expect(renameFolder(db, gate.id, '改札', T1).name).toBe('改札');
+    sub('乗り換え', station.id);
+    expectAppError(() => renameFolder(db, gate.id, '乗り換え', T1), 'folder/name-taken');
+  });
+
+  test('a folder cannot be created inside a deleted or unknown folder, or another language’s', () => {
+    const station = createFolder(db, '駅', T0);
+    deleteFolder(db, station.id, T1);
+    expectAppError(() => sub('乗り換え', station.id), 'folder/not-found');
+    expectAppError(() => sub('乗り換え', 'no-such-folder'), 'folder/not-found');
+    const travel = createFolder(db, 'Travel', T0, 'en');
+    expectAppError(() => sub('乗り換え', travel.id), 'folder/not-found');
+  });
+
+  test('a top-level folder’s count includes the cards in its subfolders', () => {
+    const station = createFolder(db, '駅', T0);
+    const transfer = sub('乗り換え', station.id);
+    createCard(db, { term: '駅', folderId: station.id }, T0);
+    createCard(db, { term: '乗り換え', folderId: transfer.id }, T0);
+    createCard(db, { term: '乗車', folderId: transfer.id }, T0);
+    const [root] = getFolderTree(db, 'ja');
+    expect(root.cardCount).toBe(3);
+    expect(root.children[0].cardCount).toBe(2);
+  });
+
+  test('only top-level folders are at the top of the tree', () => {
+    const station = createFolder(db, '駅', T0);
+    sub('乗り換え', station.id);
+    expect(getFolderTree(db, 'ja').map((f) => f.name)).toEqual(['駅']);
+  });
+
+  test('deleting a folder tells how many cards and subfolders it affects', () => {
+    const station = createFolder(db, '駅', T0);
+    const transfer = sub('乗り換え', station.id);
+    sub('新幹線', transfer.id);
+    createCard(db, { term: '乗り換え', folderId: transfer.id }, T0);
+    createCard(db, { term: '駅', folderId: station.id }, T0);
+    expect(getDeleteImpact(db, station.id)).toEqual({ cards: 2, subfolders: 2 });
+    expect(getDeleteImpact(db, transfer.id)).toEqual({ cards: 1, subfolders: 1 });
+  });
+
+  test('deleting a parent moves every card below it to the Inbox, keeping progress', () => {
+    const station = createFolder(db, '駅', T0);
+    const transfer = sub('乗り換え', station.id);
+    const card = createCard(db, { term: '乗り換え', folderId: transfer.id }, T0);
+    gradeCard(db, card.id, 'good', T1);
+    const before = getProgress(db, card.id);
+    deleteFolder(db, station.id, T2);
+    expect(getCard(db, card.id)!.folderId).toBeNull();
+    expect(getProgress(db, card.id)).toEqual(before);
+    expect(getFolder(db, transfer.id)).toBeNull();
+  });
+
+  test('deleting a subfolder keeps its parent and the parent’s cards', () => {
+    const station = createFolder(db, '駅', T0);
+    const transfer = sub('乗り換え', station.id);
+    const kept = createCard(db, { term: '駅', folderId: station.id }, T0);
+    deleteFolder(db, transfer.id, T1);
+    expect(getFolder(db, station.id)).not.toBeNull();
+    expect(getCard(db, kept.id)!.folderId).toBe(station.id);
+  });
+
+  test('studying a folder includes its subfolders, but not its siblings or the Inbox', () => {
+    const station = createFolder(db, '駅', T0);
+    const transfer = sub('乗り換え', station.id);
+    const shinkansen = sub('新幹線', transfer.id);
+    const other = createFolder(db, '食べ物', T0);
+    createCard(db, { term: '駅', folderId: station.id }, T0);
+    createCard(db, { term: '新幹線', folderId: shinkansen.id }, T0);
+    createCard(db, { term: 'お茶', folderId: other.id }, T0);
+    createCard(db, { term: '傘' }, T0);
+    const studied = (id: string) =>
+      getStudyCards(db, { kind: 'folder', folderId: id }, 'ja', T1)
+        .map((c) => c.term)
+        .sort();
+    expect(studied(station.id)).toEqual(['新幹線', '駅']);
+    expect(studied(transfer.id)).toEqual(['新幹線']);
   });
 });

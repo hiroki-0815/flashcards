@@ -1,16 +1,16 @@
 // Data access for building study queues: cards joined with their progress. Queries only.
-import { and, countDistinct, eq, gte, isNull } from 'drizzle-orm';
+import { and, countDistinct, eq, gte, inArray, isNull } from 'drizzle-orm';
 
 import { cards, reviewLogs, reviewStates, type LearningLanguage } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
 import type { Card } from '@/features/cards/cardRepository';
 
-/** null = the language's Inbox; undefined = every card of the language. */
-export type FolderFilter = string | null | undefined;
+/** null = the language's Inbox; undefined = every card of the language; else these folders. */
+export type FolderFilter = readonly string[] | null | undefined;
 
 export type CardWithProgress = { card: Card; due: Date; state: number };
 
-/** Active cards of one language (optionally one folder) with their due date and state. */
+/** Active cards of one language (optionally of some folders) with their due date and state. */
 export function listCardsWithProgress(
   db: DbOrTx,
   language: LearningLanguage,
@@ -21,7 +21,7 @@ export function listCardsWithProgress(
       ? undefined
       : folder === null
         ? isNull(cards.folderId)
-        : eq(cards.folderId, folder);
+        : inArray(cards.folderId, [...folder]);
   return (
     db
       .select({ card: cards, due: reviewStates.due, state: reviewStates.state })

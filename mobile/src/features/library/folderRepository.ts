@@ -5,7 +5,6 @@ import { cards, folders, type LearningLanguage } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
 
 export type Folder = typeof folders.$inferSelect;
-export type FolderSummary = { id: string; name: string; cardCount: number };
 
 const activeFolder = (id: string) => and(eq(folders.id, id), isNull(folders.deletedAt));
 
@@ -33,18 +32,6 @@ export function listActiveChildFolders(
     .all();
 }
 
-/** One language's top-level folders with their active card counts, by name (A = a). */
-export function listRootFolderSummaries(db: DbOrTx, language: LearningLanguage): FolderSummary[] {
-  return db
-    .select({ id: folders.id, name: folders.name, cardCount: count(cards.id) })
-    .from(folders)
-    .leftJoin(cards, and(eq(cards.folderId, folders.id), isNull(cards.deletedAt)))
-    .where(and(isNull(folders.parentId), eq(folders.language, language), isNull(folders.deletedAt)))
-    .groupBy(folders.id)
-    .orderBy(sql`${folders.name} COLLATE NOCASE`, folders.id)
-    .all();
-}
-
 /** Number of active cards in one language's Inbox (its cards without a folder). */
 export function countInboxCards(db: DbOrTx, language: LearningLanguage): number {
   return (
@@ -52,16 +39,6 @@ export function countInboxCards(db: DbOrTx, language: LearningLanguage): number 
       .select({ value: count() })
       .from(cards)
       .where(and(isNull(cards.folderId), eq(cards.language, language), isNull(cards.deletedAt)))
-      .get()?.value ?? 0
-  );
-}
-
-export function countActiveCardsInFolder(db: DbOrTx, folderId: string): number {
-  return (
-    db
-      .select({ value: count() })
-      .from(cards)
-      .where(and(eq(cards.folderId, folderId), isNull(cards.deletedAt)))
       .get()?.value ?? 0
   );
 }
@@ -118,4 +95,51 @@ export function listActiveFolderNames(db: DbOrTx, language: LearningLanguage): M
     .where(and(eq(folders.language, language), isNull(folders.deletedAt)))
     .all();
   return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+/** Every active folder of one learning language, flat (id, name, parent). */
+export function listActiveFolderRows(db: DbOrTx, language: LearningLanguage) {
+  return db
+    .select({ id: folders.id, name: folders.name, parentId: folders.parentId })
+    .from(folders)
+    .where(and(eq(folders.language, language), isNull(folders.deletedAt)))
+    .all();
+}
+
+/** Active cards directly in each folder of one language (folders without cards are absent). */
+export function countCardsByFolder(db: DbOrTx, language: LearningLanguage): Map<string, number> {
+  const rows = db
+    .select({ folderId: cards.folderId, value: count() })
+    .from(cards)
+    .where(and(eq(cards.language, language), isNull(cards.deletedAt)))
+    .groupBy(cards.folderId)
+    .all();
+  return new Map(
+    rows.filter((r) => r.folderId !== null).map((r) => [r.folderId as string, r.value]),
+  );
+}
+
+/** Active cards in these folders. */
+export function countActiveCardsInFolders(db: DbOrTx, folderIds: string[]): number {
+  if (folderIds.length === 0) return 0;
+  return (
+    db
+      .select({ value: count() })
+      .from(cards)
+      .where(and(inArray(cards.folderId, folderIds), isNull(cards.deletedAt)))
+      .get()?.value ?? 0
+  );
+}
+
+/** How many folders are above this one (0 = top level). */
+export function folderDepth(db: DbOrTx, folderId: string): number {
+  const row = db.get<{ depth: number }>(sql`
+    WITH RECURSIVE up(id, parent_id, depth) AS (
+      SELECT id, parent_id, 0 FROM folders WHERE id = ${folderId}
+      UNION ALL
+      SELECT f.id, f.parent_id, up.depth + 1 FROM folders f JOIN up ON f.id = up.parent_id
+      WHERE up.depth < 100
+    )
+    SELECT max(depth) AS depth FROM up`);
+  return row?.depth ?? 0;
 }

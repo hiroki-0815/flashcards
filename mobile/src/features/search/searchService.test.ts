@@ -93,6 +93,17 @@ describe('browsing by status, folder and order (5.2)', () => {
     expect(listed({ folder: null, query: '改札' })).toEqual(['改札口']);
   });
 
+  test('a folder lists the cards in its subfolders too, but not the other way round', () => {
+    const station = createFolder(db, '駅', T0);
+    const transfer = createFolder(db, '乗り換え', T0, 'ja', station.id);
+    createCard(db, { term: '駅前', folderId: station.id }, T0);
+    createCard(db, { term: '乗車', folderId: transfer.id }, T0);
+    createCard(db, { term: '傘' }, T0);
+    expect(listed({ folder: station.id }).sort()).toEqual(['乗車', '駅前']);
+    expect(listed({ folder: transfer.id })).toEqual(['乗車']);
+    expect(listed({ folder: null })).toEqual(['傘']);
+  });
+
   test('most forgotten first uses how often each card was forgotten', () => {
     const a = createCard(db, { term: '改札' }, T0);
     createCard(db, { term: '駅' }, T1);

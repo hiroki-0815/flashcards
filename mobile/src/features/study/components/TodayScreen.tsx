@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { AddCardButton } from '@/features/cards/components/AddCardButton';
+import { flattenTree } from '@/features/library/folderTree';
 import { useLibraryOverview } from '@/features/library/useFolders';
 import colors from '@/theme/colors';
 
@@ -19,13 +20,18 @@ type FolderRowProps = {
   /** All cards in the place: stays the same while studying. */
   count: number;
   onPress: () => void;
+  /** 0 = top level; subfolders are indented under their parent. */
+  depth?: number;
 };
 
+// Full class names so Tailwind keeps them; deeper levels share the last indent.
+const INDENT = ['pl-4', 'pl-10', 'pl-16', 'pl-[88px]', 'pl-[112px]'];
+
 /**
- * One place to study, with its number of cards (only places with cards are listed). One with
- * nothing due opens to "All done" with extra practice.
+ * One place to study, with its number of cards (only places with cards are listed). Studying a
+ * folder includes its subfolders.
  */
-function StudyPlaceRow({ icon, name, count, onPress }: FolderRowProps) {
+function StudyPlaceRow({ icon, name, count, onPress, depth = 0 }: FolderRowProps) {
   const { t } = useTranslation();
   return (
     <Pressable
@@ -34,7 +40,7 @@ function StudyPlaceRow({ icon, name, count, onPress }: FolderRowProps) {
       accessibilityRole="button"
       accessibilityLabel={t('today.studyPlace', { name })}
       accessibilityHint={t('library.cardCount', { count })}
-      className="flex-row items-center gap-3 px-4 py-3.5 active:bg-field"
+      className={`flex-row items-center gap-3 py-3.5 pr-4 active:bg-field ${INDENT[Math.min(depth, INDENT.length - 1)]}`}
     >
       <Ionicons name={icon} size={22} color={colors.inkMuted} />
       <Text className="flex-1 text-lg text-ink" numberOfLines={1}>
@@ -53,10 +59,16 @@ export function TodayScreen() {
   const stats = useTodayStats();
   const dueCount = stats.reviewsDue + stats.newDue;
   const { inboxCount, folders } = useLibraryOverview();
-  // Only places with cards: an empty folder has nothing to study.
+  // Only places with cards: an empty folder has nothing to study. Subfolders follow their
+  // parent (indented), so one part of a topic can be studied on its own.
   const places = [
-    { id: null, name: t('library.inboxTitle'), count: inboxCount },
-    ...folders.map((f) => ({ id: f.id, name: f.name, count: f.cardCount })),
+    { id: null, name: t('library.inboxTitle'), count: inboxCount, depth: 0 },
+    ...flattenTree(folders).map((f) => ({
+      id: f.id,
+      name: f.name,
+      count: f.cardCount,
+      depth: f.depth,
+    })),
   ].filter((place) => place.count > 0);
 
   if (count === 0) {
@@ -122,6 +134,7 @@ export function TodayScreen() {
                 icon={place.id === null ? 'file-tray-outline' : 'folder-outline'}
                 name={place.name}
                 count={place.count}
+                depth={place.depth}
                 onPress={() => openStudy(place.id)}
               />
             </View>
