@@ -78,6 +78,14 @@ describe('the 50-card / 14-day example', () => {
   });
 });
 
+test('twice the cards, spread the same way, bring twice the reviews', () => {
+  const reviews = (notStarted: number) =>
+    forecastWorkload(input({ notStarted })).days.map((d) => d.reviews);
+  // 12 or 24 cards over 12 days for new cards: 1 or 2 a day, each reviewed alike.
+  expect(reviews(24)).toEqual(reviews(12).map((n) => n * 2));
+  expect(reviews(12).some((n) => n > 0)).toBe(true);
+});
+
 test('cards already started today count toward today\'s new cards', () => {
   const forecast = forecastWorkload(input({ notStarted: 45, startedToday: 5 }));
   expect(forecast.days[0].newCards).toBe(0);

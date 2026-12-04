@@ -284,8 +284,10 @@ Idea from 2026-12-03, extended into a study planner: a goal ("the station folder
   - ✅ Stable numbers for the 50-card / 14-day example; busiest day reported.
   - Built: `goals/workload.ts` (pure: `estimatePace`, `forecastWorkload`) and `workloadService.ts` (`forecastGoal`, `getGoalWorkload`). Pace = median gap between answers within 2 minutes (≥ 20 gaps) and mean same-day answers of new cards (≥ 5 cards), last 30 days. Reviews include every started card of the language. No UI yet (P4/P6).
   - Fixed a 7B.1 bug found here: the review-only last fifth was recomputed from the days left, so it shrank to nothing and new cards kept coming until the deadline. `newCardDaysLeft` now fixes it from the plan's start; cards still left after it (behind) spread over the remaining days.
-- [ ] **P4** Daily minutes, feasibility and alternatives: earliest realistic deadline, cards that fit, minutes needed.
+- [x] **P4** Daily minutes, feasibility and alternatives: earliest realistic deadline, cards that fit, minutes needed.
   - ✅ Each offered alternative is itself feasible (tests).
+  - Built: `goals/feasibility.ts` (pure `checkFeasibility`): fits when the busiest forecast day ≤ the minutes; else minutes needed, earliest later deadline that fits (within a year) and cards that fit, found by binary search, then confirmed (alternatives restart the plan today, as saving them would). `workloadService.checkGoal`. The forecast now simulates started cards once and one new card per day (cards started the same day are alike), jumping between due days: on 1,500 started + 300 new cards a full check takes ~0.3 s on a Mac (was 1.5–3.5 s). UI in P6.
+  - Known limit: a large overdue backlog makes today the busiest day, so every goal reads as not fitting until it is cleared.
 - [ ] **P5** Deadline top-up: in the last ~3 days, cards whose predicted recall at the deadline (`get_retrievability`) is below the target are pulled forward, within the daily time.
   - ✅ Only those cards, never over the daily time (tests); early-review behavior of ts-fsrs 5 checked by a test first.
 - [ ] **P6** Goal form v2 and goal details: several places, minutes per day, live preview (new per day, minutes on the busiest day, realistic or not), pause / resume / end.

@@ -11,7 +11,7 @@ import { gradeCard } from '@/features/study/reviewService';
 import { addDays, toDayKey } from './goalPlan';
 import { pauseGoal, saveGoal } from './goalService';
 import { DEFAULT_PACE } from './workload';
-import { forecastGoal, getGoalWorkload } from './workloadService';
+import { checkGoal, forecastGoal, getGoalWorkload } from './workloadService';
 
 let db: Db;
 const T0 = new Date(2026, 11, 4, 9, 0);
@@ -79,4 +79,36 @@ test('the memory target changes the forecast', () => {
   const standard = sum(forecastGoal(db, 'ja', goal, T0).days);
   setMemoryTarget(db, 'high');
   expect(sum(forecastGoal(db, 'ja', goal, T0).days)).toBeGreaterThan(standard);
+});
+
+describe('checking a goal against minutes a day (P4)', () => {
+  const library = [{ kind: 'library' as const }];
+
+  test('a roomy goal fits; no minutes given always fits', () => {
+    addCards(20);
+    const goal = { scopes: library, deadline: addDays(today, 13) };
+    expect(checkGoal(db, 'ja', { ...goal, minutesPerDay: 30 }, T0).fits).toBe(true);
+    expect(checkGoal(db, 'ja', { ...goal, deadline: today, minutesPerDay: null }, T0).fits).toBe(true);
+  });
+
+  test('a tight goal does not fit and offers alternatives that do', () => {
+    addCards(120);
+    const goal = { scopes: library, deadline: addDays(today, 6), minutesPerDay: 5 };
+    const result = checkGoal(db, 'ja', goal, T0);
+    if (result.fits) throw new Error('should not fit');
+    expect(result.minutesNeeded).toBeGreaterThan(5);
+    expect(checkGoal(db, 'ja', { ...goal, minutesPerDay: result.minutesNeeded }, T0).fits).toBe(true);
+    expect(checkGoal(db, 'ja', { ...goal, deadline: result.earliestDeadline! }, T0).fits).toBe(true);
+    expect(result.cardsThatFit).toBeGreaterThan(0);
+    expect(result.cardsThatFit).toBeLessThan(120);
+  });
+
+  test('it only reads: cards, progress and the goal stay as they were', () => {
+    const [card] = addCards(10);
+    gradeCard(db, card.id, 'good', atDay(-1));
+    saveGoal(db, 'ja', { scopes: library, deadline: addDays(today, 6) }, T0);
+    const before = JSON.stringify([getGoalWorkload(db, 'ja', T0)]);
+    checkGoal(db, 'ja', { scopes: library, deadline: today, minutesPerDay: 1 }, T0);
+    expect(JSON.stringify([getGoalWorkload(db, 'ja', T0)])).toBe(before);
+  });
 });

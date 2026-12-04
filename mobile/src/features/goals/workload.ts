@@ -127,51 +127,130 @@ function studyTime(day: DayKey, today: DayKey, now: Date): Date {
   return midday;
 }
 
-/** Day by day, from today to the deadline: new cards, reviews and minutes. */
-export function forecastWorkload(input: WorkloadInput): WorkloadForecast {
-  const { now, deadline, retention, pace } = input;
-  const today = toDayKey(now);
-  const dayCount = daysBetween(today, deadline) + 1;
+/** Reviews and expected answers per day index (0 = today). */
+type Load = { reviews: number[]; answers: number[] };
+const emptyLoad = (days: number): Load => ({
+  reviews: new Array<number>(days).fill(0),
+  answers: new Array<number>(days).fill(0),
+});
+
+/**
+ * What can be worked out once and reused for many goals with the same learner, day and
+ * memory target (the feasibility search tries many deadlines and card counts).
+ */
+export type WorkloadContext = {
+  input: WorkloadInput;
+  today: DayKey;
+  /** Days covered from today. */
+  horizon: number;
+  /** Each day's key and assumed study time, by day index. */
+  dayKeys: DayKey[];
+  studyTimes: Date[];
+  /** Reviews of the cards already started: the same whatever the goal. */
+  startedLoad: Load;
+  /** One new card's later reviews when first studied on day index i (all such cards are alike). */
+  newCardLoads: Map<number, Load>;
+};
+
+/**
+ * Steps one card through its "Good" answers from day index `first` to the horizon, jumping
+ * from one due day to the next (a card is answered when due, or today if overdue). A new
+ * card's first-day answers are recorded too, but only later days are read for it (its first
+ * day is costed by the pace).
+ */
+function simulate(ctx: WorkloadContext, start: Progress, first: number, into: Load) {
+  const { today, horizon, input, studyTimes } = ctx;
+  let progress = start;
+  let i = first;
+  let answeredOnDay = 0;
+  while (true) {
+    const dueIndex = Math.max(i, daysBetween(today, toDayKey(progress.due)));
+    if (dueIndex !== i) answeredOnDay = 0;
+    i = dueIndex;
+    if (i >= horizon) return;
+    if (answeredOnDay >= MAX_ANSWERS_PER_DAY) {
+      i++; // safety: move on to the next day
+      answeredOnDay = 0;
+      continue;
+    }
+    const at = studyTimes[i];
+    const when = progress.due > at ? progress.due : at;
+    const wasReview = progress.state === REVIEW;
+    progress = review(progress, 'good', when, input.retention).progress;
+    answeredOnDay++;
+    into.reviews[i]++;
+    into.answers[i] += 1 + (wasReview ? (1 - input.retention) * LAPSE_EXTRA_ANSWERS : 0);
+  }
+}
+
+/** Prepares forecasts for deadlines up to `horizon` days from today (today = 1). */
+export function createWorkloadContext(input: WorkloadInput, horizon: number): WorkloadContext {
+  const today = toDayKey(input.now);
+  const days = Math.max(0, horizon);
+  const dayKeys = Array.from({ length: days }, (_, i) => addDays(today, i));
+  const ctx: WorkloadContext = {
+    input,
+    today,
+    horizon: days,
+    dayKeys,
+    studyTimes: dayKeys.map((day) => studyTime(day, today, input.now)),
+    startedLoad: emptyLoad(Math.max(0, horizon)),
+    newCardLoads: new Map(),
+  };
+  for (const progress of input.started) simulate(ctx, progress, 0, ctx.startedLoad);
+  return ctx;
+}
+
+function newCardLoad(ctx: WorkloadContext, first: number): Load {
+  let load = ctx.newCardLoads.get(first);
+  if (!load) {
+    load = emptyLoad(ctx.horizon);
+    simulate(ctx, freshCard(ctx.studyTimes[first]), first, load);
+    ctx.newCardLoads.set(first, load);
+  }
+  return load;
+}
+
+/** The forecast for a goal within the context's horizon (the deadline may not be beyond it). */
+export function forecastInContext(
+  ctx: WorkloadContext,
+  goal: Pick<WorkloadInput, 'startedOn' | 'deadline' | 'notStarted' | 'startedToday'>,
+): WorkloadForecast {
+  const { today, input } = ctx;
+  const dayCount = daysBetween(today, goal.deadline) + 1;
   if (dayCount <= 0) return { days: [], totalMinutes: 0, busiest: null };
+  if (dayCount > ctx.horizon) throw new Error(`Deadline beyond the forecast horizon: ${goal.deadline}`);
 
-  // Cards being simulated; `firstDay` marks a new card on its first day (its cost is the pace).
-  const cards: { progress: Progress; firstDay: DayKey | null }[] = input.started.map(
-    (progress) => ({ progress, firstDay: null }),
-  );
-  let notStarted = input.notStarted;
-  const days: DayForecast[] = [];
-
+  // New cards: the same spreading as the daily plan (today's target includes the cards
+  // already started today).
+  let notStarted = goal.notStarted;
+  const newCards: number[] = [];
   for (let i = 0; i < dayCount; i++) {
-    const day = addDays(today, i);
-    const at = studyTime(day, today, now);
-    // New cards: the same spreading as the daily plan (today's target includes the cards
-    // already started today).
+    const doneToday = i === 0 ? goal.startedToday : 0;
     const target = Math.ceil(
-      (notStarted + (i === 0 ? input.startedToday : 0)) /
-        newCardDaysLeft(input.startedOn, deadline, day),
+      (notStarted + doneToday) / newCardDaysLeft(goal.startedOn, goal.deadline, ctx.dayKeys[i]),
     );
-    const newCards = Math.min(notStarted, Math.max(0, target - (i === 0 ? input.startedToday : 0)));
-    notStarted -= newCards;
-    for (let n = 0; n < newCards; n++) cards.push({ progress: freshCard(at), firstDay: day });
+    const count = Math.min(notStarted, Math.max(0, target - doneToday));
+    newCards.push(count);
+    notStarted -= count;
+  }
 
-    let reviews = 0;
-    let answers = newCards * pace.answersPerNewCard;
-    for (const card of cards) {
-      for (let k = 0; k < MAX_ANSWERS_PER_DAY && toDayKey(card.progress.due) <= day; k++) {
-        const when = card.progress.due > at ? card.progress.due : at;
-        const wasReview = card.progress.state === REVIEW;
-        card.progress = review(card.progress, 'good', when, retention).progress;
-        if (card.firstDay === day) continue; // counted in answersPerNewCard
-        reviews++;
-        answers += 1 + (wasReview ? (1 - retention) * LAPSE_EXTRA_ANSWERS : 0);
-      }
+  const days: DayForecast[] = [];
+  for (let i = 0; i < dayCount; i++) {
+    let reviews = ctx.startedLoad.reviews[i];
+    let answers = ctx.startedLoad.answers[i] + newCards[i] * input.pace.answersPerNewCard;
+    for (let first = 0; first < i; first++) {
+      if (newCards[first] === 0) continue;
+      const load = newCardLoad(ctx, first);
+      reviews += newCards[first] * load.reviews[i];
+      answers += newCards[first] * load.answers[i];
     }
     days.push({
-      day,
-      newCards,
+      day: ctx.dayKeys[i],
+      newCards: newCards[i],
       reviews,
       answers,
-      minutes: Math.ceil((answers * pace.secondsPerAnswer) / 60),
+      minutes: Math.ceil((answers * input.pace.secondsPerAnswer) / 60),
     });
   }
 
@@ -180,4 +259,10 @@ export function forecastWorkload(input: WorkloadInput): WorkloadForecast {
     null,
   );
   return { days, totalMinutes: days.reduce((sum, d) => sum + d.minutes, 0), busiest };
+}
+
+/** Day by day, from today to the deadline: new cards, reviews and minutes. */
+export function forecastWorkload(input: WorkloadInput): WorkloadForecast {
+  const dayCount = daysBetween(toDayKey(input.now), input.deadline) + 1;
+  return forecastInContext(createWorkloadContext(input, dayCount), input);
 }
