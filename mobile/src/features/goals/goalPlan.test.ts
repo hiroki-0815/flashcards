@@ -1,6 +1,14 @@
 // Task 7B.1 plan rules: a goal's new cards are spread over the days left, the last fifth of
 // the days kept for reviews; worked out again every day, so falling behind spreads the rest.
-import { addDays, daysBetween, fromDayKey, introDays, planGoal, toDayKey } from './goalPlan';
+import {
+  addDays,
+  daysBetween,
+  fromDayKey,
+  introDays,
+  newCardDaysLeft,
+  planGoal,
+  toDayKey,
+} from './goalPlan';
 
 const counts = (total: number, notStarted: number, startedToday = 0, learned = 0) => ({
   total,
@@ -93,10 +101,19 @@ describe('planGoal', () => {
 
   test('the last new cards started today still show as today\'s target, done', () => {
     expect(planGoal(counts(50, 0, 4), day0, deadline, addDays(day0, 11))).toMatchObject({
-      dailyNew: 2, // 4 left this morning, over the 3 days left (all for new cards)
+      dailyNew: 4, // 4 left this morning; today is the last day for new cards
       doneToday: 4,
       status: 'all-started',
     });
+  });
+
+  test('the review-only days stay fixed: on the last 2 of 14 days no new cards are planned', () => {
+    // On track: 5 a day on days 1–12, the plan's last day for new cards.
+    expect(newCardDaysLeft(day0, deadline, addDays(day0, 11))).toBe(1);
+    expect(newCardDaysLeft(day0, deadline, day0)).toBe(12);
+    // Behind after day 12: what's left is spread over the days that remain.
+    expect(newCardDaysLeft(day0, deadline, addDays(day0, 12))).toBe(2);
+    expect(planGoal(counts(50, 6), day0, deadline, addDays(day0, 12)).dailyNew).toBe(3);
   });
 
   test('cards added to the folder later raise the daily number', () => {

@@ -1,7 +1,14 @@
 // Data access for study plans (Phase 7B): Drizzle queries only, no rules.
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
 
-import { studyPlans, studyPlanTargets, type LearningLanguage } from '@/db/schema';
+import {
+  cards,
+  reviewLogs,
+  reviewStates,
+  studyPlans,
+  studyPlanTargets,
+  type LearningLanguage,
+} from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
 
 export type PlanRow = typeof studyPlans.$inferSelect;
@@ -40,4 +47,25 @@ export function replacePlanTargets(
 ) {
   db.delete(studyPlanTargets).where(eq(studyPlanTargets.planId, planId)).run();
   if (targets.length > 0) db.insert(studyPlanTargets).values(targets).run();
+}
+
+/** Progress rows of the language's active cards that were studied at least once. */
+export function listStartedProgress(db: DbOrTx, language: LearningLanguage) {
+  return db
+    .select({ state: reviewStates })
+    .from(reviewStates)
+    .innerJoin(cards, eq(cards.id, reviewStates.cardId))
+    .where(and(eq(cards.language, language), isNull(cards.deletedAt), ne(reviewStates.state, 0)))
+    .all()
+    .map((row) => row.state);
+}
+
+/** The language's answers since `since` (any card, also deleted ones: the pace was real). */
+export function listAnswersSince(db: DbOrTx, language: LearningLanguage, since: Date) {
+  return db
+    .select({ cardId: reviewLogs.cardId, at: reviewLogs.reviewedAt, stateBefore: reviewLogs.stateBefore })
+    .from(reviewLogs)
+    .innerJoin(cards, eq(cards.id, reviewLogs.cardId))
+    .where(and(eq(cards.language, language), gte(reviewLogs.reviewedAt, since)))
+    .all();
 }

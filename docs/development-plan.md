@@ -280,8 +280,10 @@ Idea from 2026-12-03, extended into a study planner: a goal ("the station folder
 - [x] **P2** Desired retention setting (`app_settings`, default 0.9) wired into the FSRS scheduler.
   - Built: Settings → Memory target, Standard (90 %) / High (95 %), key `memory_target`. `review()` / `nextDueDates()` take the retention; `gradeCard` reads it per answer. Changing it never rewrites existing due dates: each card's next answer uses the new target.
   - ✅ 95 % gives shorter intervals than 90 %; the default changes no existing schedule.
-- [ ] **P3** Workload forecast (pure): answers per new card on its first day and seconds per answer from history (defaults 3 and ~8 s); reviews by stepping each card through FSRS with "Good", plus a lapse allowance (1 − retention).
+- [x] **P3** Workload forecast (pure): answers per new card on its first day and seconds per answer from history (defaults 3 and ~8 s); reviews by stepping each card through FSRS with "Good", plus a lapse allowance (1 − retention).
   - ✅ Stable numbers for the 50-card / 14-day example; busiest day reported.
+  - Built: `goals/workload.ts` (pure: `estimatePace`, `forecastWorkload`) and `workloadService.ts` (`forecastGoal`, `getGoalWorkload`). Pace = median gap between answers within 2 minutes (≥ 20 gaps) and mean same-day answers of new cards (≥ 5 cards), last 30 days. Reviews include every started card of the language. No UI yet (P4/P6).
+  - Fixed a 7B.1 bug found here: the review-only last fifth was recomputed from the days left, so it shrank to nothing and new cards kept coming until the deadline. `newCardDaysLeft` now fixes it from the plan's start; cards still left after it (behind) spread over the remaining days.
 - [ ] **P4** Daily minutes, feasibility and alternatives: earliest realistic deadline, cards that fit, minutes needed.
   - ✅ Each offered alternative is itself feasible (tests).
 - [ ] **P5** Deadline top-up: in the last ~3 days, cards whose predicted recall at the deadline (`get_retrievability`) is below the target are pulled forward, within the daily time.

@@ -128,7 +128,7 @@ function cardsOf(db: Db, language: LearningLanguage, scopes: StudyScope[]): Card
   return [...byId.values()];
 }
 
-function countsFor(db: Db, language: LearningLanguage, scopes: StudyScope[], now: Date): GoalCounts {
+export function countsFor(db: Db, language: LearningLanguage, scopes: StudyScope[], now: Date): GoalCounts {
   const rows = cardsOf(db, language, scopes);
   const firstToday = listCardsFirstStudiedSince(db, language, startOfLocalDay(now));
   return {

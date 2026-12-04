@@ -43,6 +43,18 @@ export function addDays(key: DayKey, days: number): DayKey {
  */
 export const introDays = (daysLeft: number) => Math.max(1, daysLeft - Math.floor(daysLeft / 5));
 
+/**
+ * Days for new cards still left from `today` (at least 1). The review-only days are fixed
+ * when the plan starts (the last fifth of its days), so they don't shrink as days pass. Cards
+ * still left after the last day for new cards (when behind) are spread over the days remaining.
+ */
+export function newCardDaysLeft(startedOn: DayKey, deadline: DayKey, today: DayKey): number {
+  const lastNewDay = addDays(startedOn, introDays(daysBetween(startedOn, deadline) + 1) - 1);
+  return today <= lastNewDay
+    ? daysBetween(today, lastNewDay) + 1
+    : Math.max(1, daysBetween(today, deadline) + 1);
+}
+
 export type GoalCounts = {
   /** Cards in the goal's place now. */
   total: number;
@@ -89,7 +101,7 @@ export function planGoal(
 
   // Today's target is fixed for the day: count today's first answers as still to do.
   const leftAtStartOfToday = counts.notStarted + counts.startedToday;
-  const dailyNew = Math.ceil(leftAtStartOfToday / introDays(daysLeft));
+  const dailyNew = Math.ceil(leftAtStartOfToday / newCardDaysLeft(startedOn, deadline, today));
   if (counts.notStarted === 0) return { daysLeft, dailyNew, doneToday, status: 'all-started' };
 
   // The plan as set: an even share per day for new cards, from the goal's first day.
