@@ -1,0 +1,61 @@
+// Data access for building study queues: cards joined with their progress. Queries only.
+import { and, countDistinct, eq, gte, isNull } from 'drizzle-orm';
+
+import { cards, reviewLogs, reviewStates, type LearningLanguage } from '@/db/schema';
+import type { DbOrTx } from '@/db/types';
+import type { Card } from '@/features/cards/cardRepository';
+
+/** null = the language's Inbox; undefined = every card of the language. */
+export type FolderFilter = string | null | undefined;
+
+export type CardWithProgress = { card: Card; due: Date; state: number };
+
+/** Active cards of one language (optionally one folder) with their due date and state. */
+export function listCardsWithProgress(
+  db: DbOrTx,
+  language: LearningLanguage,
+  folder: FolderFilter,
+): CardWithProgress[] {
+  const inFolder =
+    folder === undefined
+      ? undefined
+      : folder === null
+        ? isNull(cards.folderId)
+        : eq(cards.folderId, folder);
+  return (
+    db
+      .select({ card: cards, due: reviewStates.due, state: reviewStates.state })
+      .from(cards)
+      .leftJoin(reviewStates, eq(reviewStates.cardId, cards.id))
+      .where(and(eq(cards.language, language), isNull(cards.deletedAt), inFolder))
+      .all()
+      // A card without a progress row (should not happen) is treated as new, due when added.
+      .map((row) => ({
+        card: row.card,
+        due: row.due ?? row.card.createdAt,
+        state: row.state ?? 0,
+      }))
+  );
+}
+
+/** How many never-studied cards of a language got their first answer since `since`. */
+export function countCardsFirstStudiedSince(
+  db: DbOrTx,
+  language: LearningLanguage,
+  since: Date,
+): number {
+  return (
+    db
+      .select({ value: countDistinct(reviewLogs.cardId) })
+      .from(reviewLogs)
+      .innerJoin(cards, eq(cards.id, reviewLogs.cardId))
+      .where(
+        and(
+          eq(cards.language, language),
+          eq(reviewLogs.stateBefore, 0),
+          gte(reviewLogs.reviewedAt, since),
+        ),
+      )
+      .get()?.value ?? 0
+  );
+}

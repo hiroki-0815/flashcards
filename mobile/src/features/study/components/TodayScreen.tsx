@@ -8,44 +8,52 @@ import { useLibraryOverview } from '@/features/library/useFolders';
 import colors from '@/theme/colors';
 
 import { openStudy } from '../studyLinks';
-import { useLibraryCardCount } from '../useStudyCards';
+import { useDueCount, useLibraryCardCount } from '../useStudyCards';
 
 type FolderRowProps = {
   icon: ComponentProps<typeof Ionicons>['name'];
   name: string;
+  /** All cards in the place: stays the same while studying. */
   count: number;
   onPress: () => void;
 };
 
-/** One place to study. A place without cards is shown but can't be started. */
+/**
+ * One place to study, with its number of cards (only places with cards are listed). One with
+ * nothing due opens to "All done" with extra practice.
+ */
 function StudyPlaceRow({ icon, name, count, onPress }: FolderRowProps) {
   const { t } = useTranslation();
-  const empty = count === 0;
   return (
     <Pressable
       testID="study-place"
       onPress={onPress}
-      disabled={empty}
       accessibilityRole="button"
       accessibilityLabel={t('today.studyPlace', { name })}
       accessibilityHint={t('library.cardCount', { count })}
-      className={`flex-row items-center gap-3 px-4 py-3.5 active:bg-field ${empty ? 'opacity-40' : ''}`}
+      className="flex-row items-center gap-3 px-4 py-3.5 active:bg-field"
     >
       <Ionicons name={icon} size={22} color={colors.inkMuted} />
       <Text className="flex-1 text-lg text-ink" numberOfLines={1}>
         {name}
       </Text>
       <Text className="text-base text-inkMuted">{count}</Text>
-      <Ionicons name="play-circle" size={26} color={empty ? colors.subtle : colors.ink} />
+      <Ionicons name="play-circle" size={26} color={colors.ink} />
     </Pressable>
   );
 }
 
-/** The Today tab: study everything, or one folder. (4.7 adds due counts and a streak.) */
+/** The Today tab: what is due today, everywhere or per folder. (4.7 adds a streak.) */
 export function TodayScreen() {
   const { t } = useTranslation();
   const count = useLibraryCardCount();
+  const dueCount = useDueCount({ kind: 'library' });
   const { inboxCount, folders } = useLibraryOverview();
+  // Only places with cards: an empty folder has nothing to study.
+  const places = [
+    { id: null, name: t('library.inboxTitle'), count: inboxCount },
+    ...folders.map((f) => ({ id: f.id, name: f.name, count: f.cardCount })),
+  ].filter((place) => place.count > 0);
 
   if (count === 0) {
     return (
@@ -68,13 +76,29 @@ export function TodayScreen() {
       <Text className="pt-2 text-center text-base text-subtle">{t('today.tagline')}</Text>
 
       <View className="gap-3">
-        <Text className="text-center text-lg text-inkMuted">{t('today.cardCount', { count })}</Text>
+        {dueCount > 0 ? (
+          <>
+            <Text className="text-center text-lg text-inkMuted">
+              {t('today.dueCount', { count: dueCount })}
+            </Text>
+            <Pressable
+              onPress={() => openStudy()}
+              accessibilityRole="button"
+              className="items-center rounded-2xl bg-ink py-5 active:opacity-80"
+            >
+              <Text className="text-lg font-semibold text-surface">{t('today.startStudying')}</Text>
+            </Pressable>
+          </>
+        ) : (
+          <Text className="text-center text-lg text-inkMuted">{t('today.allDone')}</Text>
+        )}
+        {/* Always available: going through cards again, any number of times a day. */}
         <Pressable
-          onPress={() => openStudy()}
+          onPress={() => openStudy(undefined, 'all')}
           accessibilityRole="button"
-          className="items-center rounded-2xl bg-ink py-5 active:opacity-80"
+          className="items-center rounded-2xl border border-line bg-surface py-5 active:opacity-80"
         >
-          <Text className="text-lg font-semibold text-surface">{t('today.startStudying')}</Text>
+          <Text className="text-lg font-semibold text-ink">{t('study.practiceAll')}</Text>
         </Pressable>
       </View>
 
@@ -86,20 +110,14 @@ export function TodayScreen() {
           {t('today.byFolder')}
         </Text>
         <View className="overflow-hidden rounded-xl bg-surface">
-          <StudyPlaceRow
-            icon="file-tray-outline"
-            name={t('library.inboxTitle')}
-            count={inboxCount}
-            onPress={() => openStudy(null)}
-          />
-          {folders.map((folder) => (
-            <View key={folder.id}>
-              <View className="ml-12 h-px bg-line" />
+          {places.map((place, i) => (
+            <View key={place.id ?? 'inbox'}>
+              {i > 0 ? <View className="ml-12 h-px bg-line" /> : null}
               <StudyPlaceRow
-                icon="folder-outline"
-                name={folder.name}
-                count={folder.cardCount}
-                onPress={() => openStudy(folder.id)}
+                icon={place.id === null ? 'file-tray-outline' : 'folder-outline'}
+                name={place.name}
+                count={place.count}
+                onPress={() => openStudy(place.id)}
               />
             </View>
           ))}

@@ -4,29 +4,77 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { goBackOr } from '@/lib/navigation';
 
-import { useSessionCards, type StudyScope } from '../useStudyCards';
+import { switchToPractice } from '../studyLinks';
+import {
+  useScopeCardCount,
+  useSessionCards,
+  type StudyMode,
+  type StudyScope,
+} from '../useStudyCards';
 import { useGradeCard } from '../useGrading';
 import { useStudySession } from '../useStudySession';
 import { AnswerButtons } from './AnswerButtons';
 import { FlipCard } from './FlipCard';
 
 /** A big full-width button for the thumb zone at the bottom of the screen. */
-function BottomButton({ label, onPress }: { label: string; onPress: () => void }) {
+function BottomButton({
+  label,
+  onPress,
+  secondary = false,
+}: {
+  label: string;
+  onPress: () => void;
+  secondary?: boolean;
+}) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      className="items-center rounded-2xl bg-ink py-5 active:opacity-80"
+      className={`items-center rounded-2xl py-5 active:opacity-80 ${
+        secondary ? 'border border-line bg-surface' : 'bg-ink'
+      }`}
     >
-      <Text className="text-lg font-semibold text-surface">{label}</Text>
+      <Text className={`text-lg font-semibold ${secondary ? 'text-ink' : 'text-surface'}`}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
 
-/** Full-screen study: one card at a time, built for one hand on a moving train. */
-export function StudySession({ scope }: { scope: StudyScope }) {
+/** The end of a session, or a session with nothing to study. */
+function EndScreen({
+  title,
+  message,
+  onPractice,
+  onClose,
+}: {
+  title: string;
+  message?: string;
+  onPractice?: () => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
-  const cards = useSessionCards(scope);
+  return (
+    <View className="flex-1 justify-center gap-6 p-6">
+      <View className="items-center gap-2">
+        <Text accessibilityRole="header" className="text-center text-3xl font-bold text-ink">
+          {title}
+        </Text>
+        {message ? <Text className="text-center text-lg text-inkMuted">{message}</Text> : null}
+      </View>
+      <View className="gap-3">
+        {onPractice ? <BottomButton label={t('study.practiceAll')} onPress={onPractice} /> : null}
+        <BottomButton label={t('common.close')} onPress={onClose} secondary={!!onPractice} />
+      </View>
+    </View>
+  );
+}
+
+/** Full-screen study: one card at a time, built for one hand on a moving train. */
+export function StudySession({ scope, mode }: { scope: StudyScope; mode: StudyMode }) {
+  const { t } = useTranslation();
+  const cards = useSessionCards(scope, mode);
+  const scopeCardCount = useScopeCardCount(scope);
   const gradeCard = useGradeCard();
   const session = useStudySession(cards, (card, grade) => gradeCard(card.id, grade));
   const close = () => goBackOr('/');
@@ -66,19 +114,24 @@ export function StudySession({ scope }: { scope: StudyScope }) {
           )}
         </View>
       ) : (
-        <View className="flex-1 justify-center gap-6 p-6">
-          <View className="items-center gap-2">
-            <Text accessibilityRole="header" className="text-3xl font-bold text-ink">
-              {session.total > 0 ? t('study.doneTitle') : t('study.emptyTitle')}
-            </Text>
-            {session.total > 0 ? (
-              <Text className="text-center text-lg text-inkMuted">
-                {t('study.doneMessage', { count: session.total })}
-              </Text>
-            ) : null}
-          </View>
-          <BottomButton label={t('common.close')} onPress={close} />
-        </View>
+        <EndScreen
+          {...(session.cardCount > 0
+            ? {
+                title: t('study.doneTitle'),
+                message: t('study.doneMessage', { count: session.cardCount }),
+                // Another round right away (from today's cards; a practice round is the last).
+                onPractice: mode === 'due' ? () => switchToPractice(scope) : undefined,
+              }
+            : scopeCardCount > 0
+              ? // Cards exist, none due today: offer extra practice.
+                {
+                  title: t('study.allDoneTitle'),
+                  message: t('study.allDoneMessage'),
+                  onPractice: () => switchToPractice(scope),
+                }
+              : { title: t('study.emptyTitle') })}
+          onClose={close}
+        />
       )}
     </View>
   );

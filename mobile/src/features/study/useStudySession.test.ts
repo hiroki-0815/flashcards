@@ -18,11 +18,11 @@ test('a quick double tap answers the card only once (two taps before a re-render
 test('each card is answered once, in order, then the session is finished', async () => {
   const onAnswer = jest.fn();
   const { result } = await renderHook(() => useStudySession(cards, onAnswer));
-  for (const grade of ['again', 'good', 'easy'] as const) {
+  for (const grade of ['hard', 'good', 'easy'] as const) {
     await act(() => result.current.answer(grade));
   }
   expect(onAnswer.mock.calls).toEqual([
-    ['改札', 'again'],
+    ['改札', 'hard'],
     ['駅', 'good'],
     ['ホーム', 'easy'],
   ]);
@@ -37,4 +37,20 @@ test('the next card always starts on its front', async () => {
   expect(result.current.flipped).toBe(true);
   await act(() => result.current.answer('good'));
   expect(result.current.flipped).toBe(false);
+});
+
+test('a card answered "Again" comes back at the end, until it is remembered', async () => {
+  const onAnswer = jest.fn();
+  const { result } = await renderHook(() => useStudySession(['改札', '駅'], onAnswer));
+  for (const grade of ['again', 'good', 'again', 'good'] as const) {
+    await act(() => result.current.answer(grade));
+  }
+  expect(onAnswer.mock.calls).toEqual([
+    ['改札', 'again'],
+    ['駅', 'good'],
+    ['改札', 'again'],
+    ['改札', 'good'],
+  ]);
+  expect(result.current.finished).toBe(true);
+  expect(result.current.cardCount).toBe(2);
 });
