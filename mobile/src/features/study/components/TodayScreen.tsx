@@ -9,6 +9,8 @@ import colors from '@/theme/colors';
 
 import { openStudy } from '../studyLinks';
 import { useDueCount, useLibraryCardCount } from '../useStudyCards';
+import { ResumeBanner } from './ResumeBanner';
+import { SessionLengthPicker } from './SessionLengthPicker';
 
 type FolderRowProps = {
   icon: ComponentProps<typeof Ionicons>['name'];
@@ -75,7 +77,10 @@ export function TodayScreen() {
     >
       <Text className="pt-2 text-center text-base text-subtle">{t('today.tagline')}</Text>
 
+      <ResumeBanner />
+
       <View className="gap-3">
+        <SessionLengthPicker />
         {dueCount > 0 ? (
           <>
             <Text className="text-center text-lg text-inkMuted">

@@ -1,18 +1,18 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { goBackOr } from '@/lib/navigation';
 
+import { formatClock, secondsLeft } from '../sessionTimer';
 import { switchToPractice } from '../studyLinks';
-import {
-  useScopeCardCount,
-  useSessionCards,
-  type StudyMode,
-  type StudyScope,
-} from '../useStudyCards';
+import type { StudyScope } from '../studyQueueService';
+import type { StudyMode } from '../studySessionService';
 import { useGradeCard } from '../useGrading';
-import { useStudySession } from '../useStudySession';
+import { useSessionClock, useSessionRun, useSessionStore } from '../useSessionRun';
+import { useScopeCardCount } from '../useStudyCards';
+import { useStudySession, type QueueStep } from '../useStudySession';
 import { AnswerButtons } from './AnswerButtons';
 import { FlipCard } from './FlipCard';
 
@@ -45,12 +45,13 @@ function BottomButton({
 function EndScreen({
   title,
   message,
-  onPractice,
+  action,
   onClose,
 }: {
   title: string;
   message?: string;
-  onPractice?: () => void;
+  /** A main button above Close, e.g. "Keep going". */
+  action?: { label: string; onPress: () => void };
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -63,22 +64,121 @@ function EndScreen({
         {message ? <Text className="text-center text-lg text-inkMuted">{message}</Text> : null}
       </View>
       <View className="gap-3">
-        {onPractice ? <BottomButton label={t('study.practiceAll')} onPress={onPractice} /> : null}
-        <BottomButton label={t('common.close')} onPress={onClose} secondary={!!onPractice} />
+        {action ? <BottomButton label={action.label} onPress={action.onPress} /> : null}
+        <BottomButton label={t('common.close')} onPress={onClose} secondary={!!action} />
       </View>
     </View>
   );
 }
 
-/** Full-screen study: one card at a time, built for one hand on a moving train. */
-export function StudySession({ scope, mode }: { scope: StudyScope; mode: StudyMode }) {
+/**
+ * Full-screen study: one card at a time, built for one hand on a moving train. Where it is
+ * gets saved after every answer, so an interruption can be resumed from Today.
+ */
+export function StudySession({
+  scope,
+  mode,
+  resumeId,
+}: {
+  scope: StudyScope;
+  mode: StudyMode;
+  resumeId?: string;
+}) {
   const { t } = useTranslation();
-  const cards = useSessionCards(scope, mode);
-  const scopeCardCount = useScopeCardCount(scope);
+  const run = useSessionRun(scope, mode, resumeId);
+  const scopeCardCount = useScopeCardCount(run.session.scope);
   const gradeCard = useGradeCard();
-  const session = useStudySession(cards, (card, grade) => gradeCard(card.id, grade));
-  const close = () => goBackOr('/');
+  const store = useSessionStore();
+  const [limitSec, setLimitSec] = useState(run.session.timeLimitSec);
+  const [timeUp, setTimeUp] = useState(false);
+  // No more cards, or time is up: the clock stops.
+  const [stopped, setStopped] = useState(run.session.position >= run.cards.length);
+  const elapsed = useSessionClock(run.session.elapsedMs, !stopped, (ms) =>
+    store.saveTime(run.session.id, ms),
+  );
+
+  const saveStep = (step: QueueStep<{ id: string }>, elapsedMs: number, ended: boolean) =>
+    store.save(
+      {
+        ...run.session,
+        timeLimitSec: limitSec,
+        cardIds: step.queue.map((card) => card.id),
+        position: step.index,
+        elapsedMs,
+      },
+      ended,
+    );
+
+  const session = useStudySession(
+    run.cards,
+    (card, grade, next) => {
+      gradeCard(card.id, grade);
+      const elapsedMs = elapsed();
+      const finished = next.index >= next.queue.length;
+      // The card on screen is always finished; time's up shows after its answer.
+      const over = !finished && limitSec !== null && elapsedMs >= limitSec * 1000;
+      saveStep(next, elapsedMs, finished || over);
+      if (over) setTimeUp(true);
+      if (finished || over) setStopped(true);
+    },
+    run.session.position,
+  );
+  const ended = session.finished || timeUp;
+  const left = secondsLeft(limitSec, elapsed());
+
+  const close = () => {
+    store.end(run.session.id);
+    goBackOr('/');
+  };
+  const keepGoing = () => {
+    setLimitSec(null);
+    setTimeUp(false);
+    setStopped(false);
+    store.save(
+      {
+        ...run.session,
+        timeLimitSec: null,
+        cardIds: session.queue.map((card) => card.id),
+        position: session.index,
+        elapsedMs: elapsed(),
+      },
+      false,
+    );
+  };
   const insets = useSafeAreaInsets();
+
+  const end = () => {
+    if (timeUp) {
+      return {
+        title: t('study.timeUpTitle'),
+        message: t('study.doneMessage', { count: session.answeredCount }),
+        action: { label: t('study.keepGoing'), onPress: keepGoing },
+      };
+    }
+    if (session.total > 0) {
+      return {
+        title: t('study.doneTitle'),
+        message: t('study.doneMessage', { count: session.answeredCount }),
+        // Another round right away (from today's cards; a practice round is the last).
+        action:
+          run.session.mode === 'due'
+            ? { label: t('study.practiceAll'), onPress: () => switchToPractice(run.session.scope) }
+            : undefined,
+      };
+    }
+    if (scopeCardCount > 0) {
+      // Cards exist, none due today: offer extra practice.
+      return {
+        title: t('study.allDoneTitle'),
+        message: t('study.allDoneMessage'),
+        action: {
+          label: t('study.practiceAll'),
+          onPress: () => switchToPractice(run.session.scope),
+        },
+      };
+    }
+    return { title: t('study.emptyTitle') };
+  };
 
   return (
     // Its own top bar instead of the iOS header (see-through, it blurred content under it).
@@ -91,20 +191,30 @@ export function StudySession({ scope, mode }: { scope: StudyScope; mode: StudyMo
       <View className="h-12 flex-row items-center px-4">
         <View className="flex-1 items-start">
           {/* On the finish screen the big Close button at the bottom is enough. */}
-          {session.finished ? null : (
+          {ended ? null : (
             <Pressable onPress={close} hitSlop={12} accessibilityRole="button">
               <Text className="text-lg text-ink">{t('common.close')}</Text>
             </Pressable>
           )}
         </View>
-        {session.finished ? null : (
+        {ended ? null : (
           <Text accessibilityRole="header" className="text-base font-semibold text-inkMuted">
             {t('study.progress', session)}
           </Text>
         )}
-        <View className="flex-1" />
+        <View className="flex-1 items-end">
+          {ended || left === null ? null : (
+            <Text
+              testID="time-left"
+              accessibilityLabel={t('study.timeLeftA11y', { time: formatClock(left) })}
+              className={`text-base font-semibold ${left === 0 ? 'text-danger' : 'text-inkMuted'}`}
+            >
+              {formatClock(left)}
+            </Text>
+          )}
+        </View>
       </View>
-      {session.card ? (
+      {session.card && !timeUp ? (
         <View className="flex-1 gap-4 p-4">
           <FlipCard card={session.card} flipped={session.flipped} onFlip={session.flip} />
           {session.flipped ? (
@@ -114,24 +224,7 @@ export function StudySession({ scope, mode }: { scope: StudyScope; mode: StudyMo
           )}
         </View>
       ) : (
-        <EndScreen
-          {...(session.cardCount > 0
-            ? {
-                title: t('study.doneTitle'),
-                message: t('study.doneMessage', { count: session.cardCount }),
-                // Another round right away (from today's cards; a practice round is the last).
-                onPractice: mode === 'due' ? () => switchToPractice(scope) : undefined,
-              }
-            : scopeCardCount > 0
-              ? // Cards exist, none due today: offer extra practice.
-                {
-                  title: t('study.allDoneTitle'),
-                  message: t('study.allDoneMessage'),
-                  onPractice: () => switchToPractice(scope),
-                }
-              : { title: t('study.emptyTitle') })}
-          onClose={close}
-        />
+        <EndScreen {...end()} onClose={close} />
       )}
     </View>
   );

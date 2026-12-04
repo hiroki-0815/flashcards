@@ -5,28 +5,14 @@ import { useLiveRead } from '@/db/useLiveRead';
 import { countAllCards } from '@/features/cards/cardService';
 import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 
-import { countDueCards, getAllCards, getDueCards, type StudyScope } from './studyQueueService';
+import { countDueCards, getAllCards, type StudyScope } from './studyQueueService';
 
 export type { StudyScope };
-
-/** 'due': today's cards (reviews, then new). 'all': every card, for extra practice. */
-export type StudyMode = 'due' | 'all';
+export type { StudyMode } from './studySessionService';
 
 const PROGRESS_TABLES = ['cards', 'review_states', 'review_logs'];
 const scopeKey = (scope: StudyScope) =>
   scope.kind === 'library' ? 'library' : `folder:${scope.folderId ?? 'inbox'}`;
-
-/**
- * The cards for one session, read once when it starts: answers and edits elsewhere never
- * reshuffle a session in progress.
- */
-export function useSessionCards(scope: StudyScope, mode: StudyMode) {
-  const language = useLearningLanguage();
-  const [cards] = useState(() =>
-    mode === 'all' ? getAllCards(db, scope, language) : getDueCards(db, scope, language),
-  );
-  return cards;
-}
 
 /** How many cards are due today in a scope (live). */
 export function useDueCount(scope: StudyScope) {

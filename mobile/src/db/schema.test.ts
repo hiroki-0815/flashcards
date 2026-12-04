@@ -348,3 +348,18 @@ describe('learning language upgrade (Task 2B.1): existing data survives, unchang
     expect(db.prepare('SELECT language FROM folders').get()).toEqual({ language: 'ja' });
   });
 });
+
+describe('study sessions (Task 4.5)', () => {
+  // A development phone ran an earlier copy of migration 0006 (identical SQL, another
+  // timestamp), so the table and index already exist when 0006 runs: it must not fail.
+  test('migration 0006 succeeds when study_sessions already exists, and keeps its rows', async () => {
+    const index = readJournal().findIndex((e) => e.tag === '0006_study_sessions');
+    const db = await createTestDb(index + 1);
+    db.prepare(
+      `INSERT INTO study_sessions (id, language, scope, mode, card_ids, position, elapsed_ms, started_at, updated_at)
+       VALUES ('s1', 'ja', 'library', 'due', '[]', 0, 0, ?, ?)`,
+    ).run(NOW, NOW);
+    await expect(upgradeTestDb(db, index, index + 1)).resolves.toBeUndefined();
+    expect(countRows(db, 'study_sessions')).toBe(1);
+  });
+});

@@ -43,6 +43,13 @@
       "when": 1796307808848,
       "tag": "0005_review_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796356636126,
+      "tag": "0006_study_sessions",
+      "breakpoints": true
     }
   ]
 }

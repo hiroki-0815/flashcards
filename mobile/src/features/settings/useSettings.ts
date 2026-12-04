@@ -10,7 +10,9 @@ import {
   getSettings,
   setAppLanguage,
   setLearningLanguage,
+  setSessionMinutes,
   type AppLanguageChoice,
+  type SessionMinutes,
 } from './settingsService';
 
 /** The saved settings (live) and the actions that change them. */
@@ -25,5 +27,15 @@ export function useSettings() {
     void applyAppLanguage(choice);
   }, []);
   const resetLearningLanguage = useCallback(() => clearLearningLanguage(db), []);
-  return { ...settings, chooseLearningLanguage, chooseAppLanguage, resetLearningLanguage };
+  const chooseSessionMinutes = useCallback(
+    (minutes: SessionMinutes) => setSessionMinutes(db, minutes),
+    [],
+  );
+  return {
+    ...settings,
+    chooseLearningLanguage,
+    chooseAppLanguage,
+    resetLearningLanguage,
+    chooseSessionMinutes,
+  };
 }

@@ -78,7 +78,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Inbox for unsorted words | MVP-1 | done |
 | Nested folders, move and multi-select | MVP-1 | in progress (top-level folders done; nesting, moving and multi-select next) |
 | Custom order of folders and cards (drag and drop) | MVP-1 | planned |
-| Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | in progress (flip cards, Again/Hard/Good/Easy with spaced repetition, tries shown per card, today's due and new cards per library or folder; timed sessions next) |
+| Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | in progress (flip cards, Again/Hard/Good/Easy with spaced repetition, tries shown per card, today's due and new cards per library or folder, timed sessions that resume after an interruption; speech and haptics next) |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | planned |
 | App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | done |
@@ -96,6 +96,7 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-04 | Sessions last 3, 5 or 10 minutes or have no limit (5 by default); only time with the app open counts, and time up never cuts off the card on screen. An interrupted session can be continued the same day; closing it on purpose ends it | Commute study comes in short, broken stretches: the clock must match the ride, not the time the phone spent in a pocket, and a call or a station stop must not lose the learner's place. |
 | 2026-12-04 | Study shows only today's cards: due reviews first, then up to 20 new cards a day; "Again" brings a card back in the same session; "Practice all cards" is always available, so learners can go through cards as often as they like. Answer buttons show no intervals; each card shows how many times it was tried | Short commute sessions should spend time where memory is weakest, and a daily limit on new words keeps future reviews manageable. The learner wants to see effort (tries), not scheduling details. |
 | 2026-12-03 | More learning languages must be addable later without reworking screens: each language's rules (name, Reading field, texts) live in one profile, and a missing entry fails the build | The user wants room to grow beyond Japanese and English; keeping language rules as data keeps each addition small and safe. |
 | 2026-12-03 | Support Japanese speakers learning English as well as learners of Japanese, from the first release. One learning language per user at a time (option A), chosen on first launch (two equal choices, nothing preselected) and changeable in Settings; each language has its own library (cards and folders); switching never deletes or mixes anything. Card fields stay the same; their language and rules follow the learning language (e.g. Reading only for Japanese words with kanji) | A much larger audience for little extra work before the AI phase. One language at a time keeps every screen and study session simple; per-card languages (option B) would complicate everything for very few users. |

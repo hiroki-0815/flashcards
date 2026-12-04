@@ -12,13 +12,31 @@ export const APP_LANGUAGE_CHOICES = ['system', 'en', 'ja'] as const;
 /** 'system' follows the phone's languages; 'en' / 'ja' pin the app's text. */
 export type AppLanguageChoice = (typeof APP_LANGUAGE_CHOICES)[number];
 
+/** Study session lengths offered on Today, in minutes; null = no limit. */
+export const SESSION_MINUTES_CHOICES = [3, 5, 10, null] as const;
+export type SessionMinutes = (typeof SESSION_MINUTES_CHOICES)[number];
+const DEFAULT_SESSION_MINUTES: SessionMinutes = 5;
+
 export type Settings = {
   /** null until the learner chooses (first launch asks: Task 2B.3). */
   learningLanguage: LearningLanguage | null;
   appLanguage: AppLanguageChoice;
+  /** Length of a study session (5 minutes until the learner picks one). */
+  sessionMinutes: SessionMinutes;
 };
 
-const KEYS = { learningLanguage: 'learning_language', appLanguage: 'app_language' } as const;
+const KEYS = {
+  learningLanguage: 'learning_language',
+  appLanguage: 'app_language',
+  sessionMinutes: 'session_minutes',
+} as const;
+
+const NO_LIMIT = 'none';
+function parseSessionMinutes(value: string | null): SessionMinutes {
+  if (value === NO_LIMIT) return null;
+  const minutes = SESSION_MINUTES_CHOICES.find((m) => m !== null && String(m) === value);
+  return minutes ?? DEFAULT_SESSION_MINUTES;
+}
 
 const oneOf = <T extends string>(choices: readonly T[], value: string | null): T | null =>
   value !== null && (choices as readonly string[]).includes(value) ? (value as T) : null;
@@ -27,6 +45,7 @@ export function getSettings(db: Db): Settings {
   return {
     learningLanguage: oneOf(LEARNING_LANGUAGES, readSetting(db, KEYS.learningLanguage)),
     appLanguage: oneOf(APP_LANGUAGE_CHOICES, readSetting(db, KEYS.appLanguage)) ?? 'system',
+    sessionMinutes: parseSessionMinutes(readSetting(db, KEYS.sessionMinutes)),
   };
 }
 
@@ -47,6 +66,10 @@ export function adoptLanguageOfExistingLibrary(db: Db) {
 /** Development only: forget the learning language so the welcome screen shows again. */
 export function clearLearningLanguage(db: Db) {
   deleteSetting(db, KEYS.learningLanguage);
+}
+
+export function setSessionMinutes(db: Db, minutes: SessionMinutes) {
+  writeSetting(db, KEYS.sessionMinutes, minutes === null ? NO_LIMIT : String(minutes));
 }
 
 export function setAppLanguage(db: Db, choice: AppLanguageChoice) {

@@ -11,6 +11,7 @@ import {
   resolveAppLanguage,
   setAppLanguage,
   setLearningLanguage,
+  setSessionMinutes,
 } from './settingsService';
 
 let db: Db;
@@ -65,7 +66,11 @@ describe('app language', () => {
   test('a pinned language is kept, and setting it does not change the learning language', () => {
     setLearningLanguage(db, 'ja');
     setAppLanguage(db, 'en');
-    expect(getSettings(db)).toEqual({ learningLanguage: 'ja', appLanguage: 'en' });
+    expect(getSettings(db)).toEqual({
+      learningLanguage: 'ja',
+      appLanguage: 'en',
+      sessionMinutes: 5,
+    });
   });
 
   test('an unknown stored value falls back to following the phone', () => {
@@ -136,6 +141,29 @@ test('clearing the learning language (dev tool) shows the question again and kee
   setLearningLanguage(db, 'ja');
   setAppLanguage(db, 'en');
   clearLearningLanguage(db);
-  expect(getSettings(db)).toEqual({ learningLanguage: null, appLanguage: 'en' });
+  expect(getSettings(db)).toEqual({ learningLanguage: null, appLanguage: 'en', sessionMinutes: 5 });
   expect(sqlite.prepare('SELECT * FROM cards').all()).toEqual(before);
+});
+
+describe('study session length (Task 4.5)', () => {
+  test('5 minutes until the learner picks one', () => {
+    expect(getSettings(db).sessionMinutes).toBe(5);
+  });
+
+  test.each([3, 5, 10, null] as const)('the choice %p is kept', (minutes) => {
+    setSessionMinutes(db, minutes);
+    expect(getSettings(db).sessionMinutes).toBe(minutes);
+  });
+
+  test('"no limit" is kept, not mistaken for the default', () => {
+    setSessionMinutes(db, null);
+    setSessionMinutes(db, 3);
+    setSessionMinutes(db, null);
+    expect(getSettings(db).sessionMinutes).toBeNull();
+  });
+
+  test.each(['7', '0', '-5', 'abc', ''])('an unknown stored value %p reads as 5 minutes', (raw) => {
+    storeRaw('session_minutes', raw);
+    expect(getSettings(db).sessionMinutes).toBe(5);
+  });
 });

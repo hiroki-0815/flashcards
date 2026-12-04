@@ -24,12 +24,19 @@ export function switchToPractice(scope: StudyScope) {
   router.replace(sessionLink(scope.kind === 'library' ? undefined : scope.folderId, 'all'));
 }
 
+/** Continues an interrupted session where it stopped. */
+export function resumeStudy(sessionId: string) {
+  router.push({ pathname: '/study/session', params: { resume: sessionId } });
+}
+
 /** Reads a session link's params back into what to study. */
-export function parseStudyParams(params: { folder?: string; mode?: string }): {
+export function parseStudyParams(params: { folder?: string; mode?: string; resume?: string }): {
   scope: StudyScope;
   mode: StudyMode;
+  resumeId?: string;
 } {
   return {
+    resumeId: params.resume || undefined,
     scope:
       params.folder === undefined
         ? { kind: 'library' }

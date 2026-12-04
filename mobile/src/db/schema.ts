@@ -163,3 +163,38 @@ export const reviewLogs = sqliteTable(
     check('review_logs_state_before_check', sql`${t.stateBefore} BETWEEN 0 AND 3`),
   ],
 );
+
+// Where a study session stopped, so it can resume after an interruption (answers themselves
+// are saved in review_states / review_logs on tap). A row is written from the first answer.
+export const studySessions = sqliteTable(
+  'study_sessions',
+  {
+    id: id(),
+    language: text('language', { enum: LEARNING_LANGUAGES }).notNull(),
+    // What it studies: the whole library, or one folder (folder_id null = the Inbox).
+    // No foreign key: deleting the folder must not change or delete the session.
+    scope: text('scope', { enum: ['library', 'folder'] }).notNull(),
+    folderId: text('folder_id'),
+    // 'due' = today's cards; 'all' = practice every card.
+    mode: text('mode', { enum: ['due', 'all'] }).notNull(),
+    // The session's queue of card ids (a card answered "Again" appears again) and the
+    // index of the next card to show.
+    cardIds: text('card_ids', { mode: 'json' }).$type<string[]>().notNull(),
+    position: integer('position').notNull(),
+    // null = no time limit.
+    timeLimitSec: integer('time_limit_sec'),
+    // Time spent in the session while the app was open.
+    elapsedMs: integer('elapsed_ms').notNull(),
+    startedAt: integer('started_at', { mode: 'timestamp_ms' }).notNull(),
+    // null while it can still be resumed.
+    endedAt: integer('ended_at', { mode: 'timestamp_ms' }),
+    updatedAt: timestamps.updatedAt,
+  },
+  (t) => [
+    index('study_sessions_ended_at_idx').on(t.endedAt),
+    check('study_sessions_language_check', sql`${t.language} IN (${learningLanguageList})`),
+    check('study_sessions_scope_check', sql`${t.scope} IN ('library', 'folder')`),
+    check('study_sessions_mode_check', sql`${t.mode} IN ('due', 'all')`),
+    check('study_sessions_position_check', sql`${t.position} >= 0`),
+  ],
+);
