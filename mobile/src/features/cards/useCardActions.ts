@@ -10,9 +10,11 @@ import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 import {
   createCard,
   deleteCard,
+  deleteCards,
   findDuplicateCards,
   getCard,
   moveCard,
+  moveCards,
   updateCard,
   type CardContentInput,
   type NewCardInput,
@@ -63,4 +65,17 @@ export function useDuplicateCards(
     ['cards', 'folders'],
     [language, term, reading, excludeId ?? ''].join('\n'),
   );
+}
+
+/** Moves several cards together (null = Inbox); progress untouched. Returns how many moved. */
+export function useMoveCards() {
+  return useCallback(
+    (ids: readonly string[], folderId: string | null) => moveCards(db, ids, folderId, new Date()),
+    [],
+  );
+}
+
+/** Soft-deletes several cards together. Returns how many were deleted. */
+export function useDeleteCards() {
+  return useCallback((ids: readonly string[]) => deleteCards(db, ids, new Date()), []);
 }

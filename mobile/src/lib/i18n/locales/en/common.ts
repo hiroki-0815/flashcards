@@ -4,5 +4,6 @@ export const common = {
   cancel: 'Cancel',
   delete: 'Delete',
   save: 'Save',
+  done: 'Done',
   unexpectedError: 'Something went wrong. Please try again.',
 };

@@ -213,3 +213,40 @@ export function findDuplicateCards(
     folderName: card.folderId ? (folderNames.get(card.folderId) ?? null) : null,
   }));
 }
+
+/**
+ * Moves several cards to a folder (null = the Inbox), all or nothing. Learning progress is
+ * untouched. Cards already gone (deleted meanwhile) or already there are skipped. Returns how
+ * many cards moved. A target folder that is gone or in another language's library moves none.
+ */
+export function moveCards(
+  db: Db,
+  ids: readonly string[],
+  folderId: string | null,
+  now: Date = new Date(),
+): number {
+  return db.transaction((tx) => {
+    const target = folderId === null ? null : findActiveFolder(tx, folderId);
+    if (folderId !== null && !target) throw new AppError('folder/not-found');
+    let moved = 0;
+    for (const id of ids) {
+      const card = findActiveCard(tx, id);
+      if (!card || card.folderId === folderId) continue;
+      if (target && target.language !== card.language) throw new AppError('folder/not-found');
+      moved += setActiveCardFolder(tx, id, folderId, now);
+    }
+    return moved;
+  });
+}
+
+/**
+ * Soft-deletes several cards at once (all or nothing; rows and progress kept for sync and
+ * undo). Cards already deleted are skipped. Returns how many were deleted.
+ */
+export function deleteCards(db: Db, ids: readonly string[], now: Date = new Date()): number {
+  return db.transaction((tx) => {
+    let deleted = 0;
+    for (const id of ids) deleted += softDeleteCard(tx, id, now);
+    return deleted;
+  });
+}

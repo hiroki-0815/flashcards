@@ -76,7 +76,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 |---|---|---|
 | Manual card creation and editing | MVP-1 | done |
 | Inbox for unsorted words | MVP-1 | done |
-| Nested folders, move and multi-select | MVP-1 | in progress (nested folders with a path, moving a card; multi-select next) |
+| Nested folders, move and multi-select | MVP-1 | done (nested folders up to 5 levels with a path, moving a card, choosing several cards to move or delete) |
 | Custom order of folders and cards (drag and drop) | MVP-1 | planned |
 | Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | done (flip cards, Again/Hard/Good/Easy with spaced repetition, tries per card, each card's last answer (Again/Hard/Good/Easy) shown in the Library and search, every card each session in spaced-repetition order (due first), timed sessions that resume, words read aloud offline, haptics, streak and progress on Today) |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |

@@ -3,18 +3,21 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import type { Db } from '@/db/types';
 import { createTestDrizzle } from '@/db/testDb';
-import { createFolder, renameFolder } from '@/features/library/folderService';
+import { createFolder, deleteFolder, renameFolder } from '@/features/library/folderService';
+import { getProgress, gradeCard } from '@/features/study/reviewService';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 
 import {
   countAllCards,
   createCard,
   deleteCard,
+  deleteCards,
   findDuplicateCards,
   getCard,
   listAllCards,
   listCards,
   moveCard,
+  moveCards,
   updateCard,
 } from './cardService';
 
@@ -439,5 +442,94 @@ describe('duplicate warnings (5.3)', () => {
     createCard(db, { term: '改札', language: 'ja' }, T0);
     createCard(db, { term: '改札', language: 'ja' }, T1);
     expect(dupes('改札')).toHaveLength(2);
+  });
+});
+
+describe('moving and deleting several cards (3.4)', () => {
+  const add = (term: string, folderId: string | null = null) =>
+    createCard(db, { term, folderId, language: 'ja' }, T0);
+  const folderOf = (id: string) => getCard(db, id)!.folderId;
+
+  test('the chosen cards move together; the others stay', () => {
+    const station = createFolder(db, '駅', T0);
+    const [a, b, c] = [add('改札'), add('切符'), add('傘')];
+    expect(moveCards(db, [a.id, b.id], station.id, T1)).toBe(2);
+    expect([folderOf(a.id), folderOf(b.id), folderOf(c.id)]).toEqual([
+      station.id,
+      station.id,
+      null,
+    ]);
+  });
+
+  test('moving keeps every card’s learning progress', () => {
+    const station = createFolder(db, '駅', T0);
+    const a = add('改札');
+    gradeCard(db, a.id, 'good', T1);
+    const before = getProgress(db, a.id);
+    moveCards(db, [a.id], station.id, T2);
+    expect(getProgress(db, a.id)).toEqual(before);
+  });
+
+  test('cards can move back to the Inbox', () => {
+    const station = createFolder(db, '駅', T0);
+    const a = add('改札', station.id);
+    expect(moveCards(db, [a.id], null, T1)).toBe(1);
+    expect(folderOf(a.id)).toBeNull();
+  });
+
+  test('cards already there, deleted meanwhile, unknown or listed twice are skipped', () => {
+    const station = createFolder(db, '駅', T0);
+    const there = add('駅', station.id);
+    const gone = add('傘');
+    deleteCard(db, gone.id, T1);
+    const a = add('改札');
+    expect(moveCards(db, [there.id, gone.id, 'no-such-card', a.id, a.id], station.id, T2)).toBe(1);
+    expect(getCard(db, gone.id)).toBeNull(); // still deleted, not revived
+  });
+
+  test('a deleted target folder moves nothing', () => {
+    const station = createFolder(db, '駅', T0);
+    deleteFolder(db, station.id, T1);
+    const a = add('改札');
+    expectAppError(() => moveCards(db, [a.id], station.id, T2), 'folder/not-found');
+    expect(folderOf(a.id)).toBeNull();
+  });
+
+  test('a folder of the other language’s library moves nothing, all or nothing', () => {
+    const travel = createFolder(db, 'Travel', T0, 'en');
+    const en = createCard(db, { term: 'gate', language: 'en' }, T0);
+    const ja = add('改札');
+    expectAppError(() => moveCards(db, [en.id, ja.id], travel.id, T1), 'folder/not-found');
+    expect(folderOf(en.id)).toBeNull(); // rolled back, though it came first
+  });
+
+  test('nothing chosen, nothing changes', () => {
+    expect(moveCards(db, [], null, T1)).toBe(0);
+    expect(deleteCards(db, [], T1)).toBe(0);
+  });
+
+  test('the chosen cards are deleted together; the others stay', () => {
+    const [a, b, c] = [add('改札'), add('切符'), add('傘')];
+    expect(deleteCards(db, [a.id, b.id, b.id], T1)).toBe(2);
+    expect(listCards(db, null, 'ja').map((card) => card.term)).toEqual(['傘']);
+    expect(getCard(db, c.id)).not.toBeNull();
+  });
+
+  test('deleting again or deleting unknown cards is harmless', () => {
+    const a = add('改札');
+    deleteCards(db, [a.id], T1);
+    expect(deleteCards(db, [a.id, 'no-such-card'], T2)).toBe(0);
+  });
+
+  test('deleted cards keep their rows and progress (for sync and undo later)', () => {
+    const a = add('改札');
+    gradeCard(db, a.id, 'good', T1);
+    const before = getProgress(db, a.id);
+    deleteCards(db, [a.id], T2);
+    const row = sqlite.prepare('SELECT deleted_at FROM cards WHERE id = ?').get(a.id) as {
+      deleted_at: number | null;
+    };
+    expect(row.deleted_at).not.toBeNull();
+    expect(getProgress(db, a.id)).toEqual(before);
   });
 });
