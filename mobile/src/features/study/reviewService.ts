@@ -3,6 +3,7 @@ import { newId } from '@/db/ids';
 import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { findActiveCard } from '@/features/cards/cardRepository';
+import { getDesiredRetention } from '@/features/settings/settingsService';
 import { AppError } from '@/lib/errors';
 
 import {
@@ -48,7 +49,7 @@ export function gradeCard(db: Db, cardId: string, grade: ReviewGrade, now: Date 
     if (!findActiveCard(tx, cardId)) throw new AppError('card/not-found');
     const row = findReviewState(tx, cardId);
     const before = row ? toProgress(row) : newProgress(now);
-    const { progress, record } = review(before, grade, now);
+    const { progress, record } = review(before, grade, now, getDesiredRetention(tx));
 
     saveReviewState(tx, { cardId, ...progress, updatedAt: now });
     insertReviewLog(tx, {

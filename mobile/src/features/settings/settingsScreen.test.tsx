@@ -14,7 +14,7 @@ import { i18n } from '@/lib/i18n';
 
 import { applyStoredAppLanguage } from './startup';
 import { SettingsScreen } from './components/SettingsScreen';
-import { getSettings, setAppLanguage } from './settingsService';
+import { getDesiredRetention, getSettings, setAppLanguage } from './settingsService';
 
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
@@ -158,5 +158,18 @@ describe('at startup', () => {
     await act(async () => {});
     expect(screen.getByText('学習する言語')).toBeOnTheScreen();
     expect(screen.queryByText('Learning')).not.toBeOnTheScreen();
+  });
+});
+
+describe('Memory target', () => {
+  const memory = () => section('settings-memory-target');
+
+  test('Standard is checked by default; choosing High saves it', async () => {
+    await render(<SettingsScreen />);
+    expect(memory().getByRole('button', { name: 'Standard (90 %)' })).toBeSelected();
+    await choose(memory(), 'High (95 %)');
+    expect(memory().getByRole('button', { name: 'High (95 %)' })).toBeSelected();
+    expect(memory().getByRole('button', { name: 'Standard (90 %)' })).not.toBeSelected();
+    expect(getDesiredRetention(db)).toBe(0.95);
   });
 });

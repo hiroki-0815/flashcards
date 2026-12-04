@@ -277,7 +277,8 @@ Idea from 2026-12-03, extended into a study planner: a goal ("the station folder
 - [x] **P1** Plan storage: tables `study_plans` (status active/paused/ended/cancelled, deadline day, started on, minutes per day, reminder times JSON, final check) and `study_plan_targets` (library / inbox / folder, several per plan); migrate the 7B.1 goal from `app_settings`.
   - ✅ Migration test: an existing goal, all cards and progress survive. Pause, resume, end work. One active plan per language.
   - Built: migrations 0008 (tables; partial unique index = one active/paused plan per language; targets have no foreign key to folders) and 0009 (hand-written: copies valid 7B.1 goals, drops damaged ones, removes the old keys). `goalRepository` + `goalService` on the tables: several places (cards counted once), pause (no daily target, no raised limit), resume (plan restarts today), end (kept as history: `cancelled` before the deadline, `ended` after). A goal whose folders were all deleted stays, marked, with "End goal". Goal card: Paused + Resume; "Remove goal" became "End goal".
-- [ ] **P2** Desired retention setting (`app_settings`, default 0.9) wired into the FSRS scheduler.
+- [x] **P2** Desired retention setting (`app_settings`, default 0.9) wired into the FSRS scheduler.
+  - Built: Settings → Memory target, Standard (90 %) / High (95 %), key `memory_target`. `review()` / `nextDueDates()` take the retention; `gradeCard` reads it per answer. Changing it never rewrites existing due dates: each card's next answer uses the new target.
   - ✅ 95 % gives shorter intervals than 90 %; the default changes no existing schedule.
 - [ ] **P3** Workload forecast (pure): answers per new card on its first day and seconds per answer from history (defaults 3 and ~8 s); reviews by stepping each card through FSRS with "Good", plus a lapse allowance (1 − retention).
   - ✅ Stable numbers for the 50-card / 14-day example; busiest day reported.

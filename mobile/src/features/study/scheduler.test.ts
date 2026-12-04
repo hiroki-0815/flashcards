@@ -172,3 +172,35 @@ describe('when the phone clock goes backwards (time zone travel, manual change)'
     expect(progress.lapses).toBe(learned.lapses + 1);
   });
 });
+
+describe('memory target (desired retention, Phase 7B P2)', () => {
+  /** A card answered Good a few times on time, then the gap the next Good would give. */
+  const gapAfterGood = (retention: number) => {
+    let progress = newCard();
+    let now = NOW;
+    for (let i = 0; i < 4; i++) {
+      now = progress.due > now ? progress.due : now;
+      progress = review(progress, 'good', now, retention).progress;
+    }
+    return progress.due.getTime() - now.getTime();
+  };
+
+  test('a higher target brings a learned card back sooner', () => {
+    expect(gapAfterGood(0.95)).toBeLessThan(gapAfterGood(0.9));
+  });
+
+  test('without a target the standard 90 % is used', () => {
+    const { progress } = answerOnTime(['good', 'good']);
+    expect(review(progress, 'good', progress.due).progress.due).toEqual(
+      review(progress, 'good', progress.due, 0.9).progress.due,
+    );
+  });
+
+  test('due-date previews follow the target', () => {
+    const { progress } = answerOnTime(['good', 'good', 'good']);
+    const standard = nextDueDates(progress, progress.due, 0.9);
+    const high = nextDueDates(progress, progress.due, 0.95);
+    expect(high.good.getTime()).toBeLessThan(standard.good.getTime());
+    expect(high.easy.getTime()).toBeLessThan(standard.easy.getTime());
+  });
+});

@@ -1,7 +1,7 @@
 // The learner's settings, saved on the device (app_settings). Unknown stored values are
 // ignored and read as the default, so a bad value can never break the app.
 import { LEARNING_LANGUAGES, type LearningLanguage } from '@/db/schema';
-import type { Db } from '@/db/types';
+import type { Db, DbOrTx } from '@/db/types';
 import { hasAnyCardRows } from '@/features/cards/cardRepository';
 import { hasAnyFolderRows } from '@/features/library/folderRepository';
 import { resolveLanguage, type AppLanguage } from '@/lib/i18n/resolveLanguage';
@@ -17,18 +17,26 @@ export const SESSION_MINUTES_CHOICES = [3, 5, 10, null] as const;
 export type SessionMinutes = (typeof SESSION_MINUTES_CHOICES)[number];
 const DEFAULT_SESSION_MINUTES: SessionMinutes = 5;
 
+/** How well cards should be remembered when they come back (FSRS desired retention). */
+export const MEMORY_TARGETS = { standard: 0.9, high: 0.95 } as const;
+export type MemoryTarget = keyof typeof MEMORY_TARGETS;
+const MEMORY_TARGET_CHOICES = Object.keys(MEMORY_TARGETS) as MemoryTarget[];
+
 export type Settings = {
   /** null until the learner chooses (first launch asks: Task 2B.3). */
   learningLanguage: LearningLanguage | null;
   appLanguage: AppLanguageChoice;
   /** Length of a study session (5 minutes until the learner picks one). */
   sessionMinutes: SessionMinutes;
+  /** 'standard' (90 %) until the learner picks 'high' (95 %). */
+  memoryTarget: MemoryTarget;
 };
 
 const KEYS = {
   learningLanguage: 'learning_language',
   appLanguage: 'app_language',
   sessionMinutes: 'session_minutes',
+  memoryTarget: 'memory_target',
 } as const;
 
 const NO_LIMIT = 'none';
@@ -46,7 +54,19 @@ export function getSettings(db: Db): Settings {
     learningLanguage: oneOf(LEARNING_LANGUAGES, readSetting(db, KEYS.learningLanguage)),
     appLanguage: oneOf(APP_LANGUAGE_CHOICES, readSetting(db, KEYS.appLanguage)) ?? 'system',
     sessionMinutes: parseSessionMinutes(readSetting(db, KEYS.sessionMinutes)),
+    memoryTarget: oneOf(MEMORY_TARGET_CHOICES, readSetting(db, KEYS.memoryTarget)) ?? 'standard',
   };
+}
+
+/** The FSRS desired retention for the learner's memory target. */
+export function getDesiredRetention(db: DbOrTx): number {
+  const target = oneOf(MEMORY_TARGET_CHOICES, readSetting(db, KEYS.memoryTarget)) ?? 'standard';
+  return MEMORY_TARGETS[target];
+}
+
+/** Changes the memory target. Cards keep their current due dates; new answers use the new target. */
+export function setMemoryTarget(db: Db, target: MemoryTarget) {
+  writeSetting(db, KEYS.memoryTarget, target);
 }
 
 export function setLearningLanguage(db: Db, language: LearningLanguage) {

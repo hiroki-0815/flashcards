@@ -6,6 +6,7 @@ import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
 import { createCard, deleteCard, moveCard, updateCard } from '@/features/cards/cardService';
 import { createFolder } from '@/features/library/folderService';
+import { setMemoryTarget } from '@/features/settings/settingsService';
 import { isAppError } from '@/lib/errors';
 
 import { getLastGrades, gradeCard, getProgress } from './reviewService';
@@ -143,5 +144,36 @@ describe('the last answer given to each card', () => {
     gradeCard(db, ja.id, 'good', T1);
     gradeCard(db, en.id, 'hard', T1);
     expect([...getLastGrades(db, 'ja').keys()]).toEqual([ja.id]);
+  });
+});
+
+describe('memory target (Phase 7B P2)', () => {
+  /** Answers Good on time three times, then returns the gap the next Good gives. */
+  const nextGap = (cardId: string) => {
+    let now = T1;
+    for (let i = 0; i < 3; i++) {
+      const p = gradeCard(db, cardId, 'good', now);
+      now = p.due > now ? p.due : now;
+    }
+    return gradeCard(db, cardId, 'good', now).due.getTime() - now.getTime();
+  };
+
+  test('answers use the chosen target: high brings cards back sooner', () => {
+    const a = createCard(db, { term: '改札' }, T0);
+    const standardGap = nextGap(a.id);
+    setMemoryTarget(db, 'high');
+    const b = createCard(db, { term: '乗り換え' }, T0);
+    expect(nextGap(b.id)).toBeLessThan(standardGap);
+  });
+
+  test('changing the target keeps every card\'s progress and due date as they are', () => {
+    const card = createCard(db, { term: '改札' }, T0);
+    gradeCard(db, card.id, 'good', T1);
+    gradeCard(db, card.id, 'good', T2);
+    const before = getProgress(db, card.id);
+    const logs = logsOf(card.id);
+    setMemoryTarget(db, 'high');
+    expect(getProgress(db, card.id)).toEqual(before);
+    expect(logsOf(card.id)).toEqual(logs);
   });
 });

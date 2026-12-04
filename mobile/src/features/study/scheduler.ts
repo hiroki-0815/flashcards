@@ -49,8 +49,26 @@ const RATING: Record<ReviewGrade, Grade> = {
   easy: Rating.Easy,
 };
 
-// No fuzz: the same answer always gives the same date, which keeps behavior predictable.
-const scheduler = fsrs(generatorParameters({ enable_fuzz: false, enable_short_term: true }));
+/** FSRS's desired retention (chance of recalling a card when it is due) unless set otherwise. */
+export const DEFAULT_RETENTION = 0.9;
+
+// One scheduler per desired retention (there are only a few). No fuzz: the same answer
+// always gives the same date, which keeps behavior predictable.
+const schedulers = new Map<number, ReturnType<typeof fsrs>>();
+function schedulerFor(retention: number) {
+  let scheduler = schedulers.get(retention);
+  if (!scheduler) {
+    scheduler = fsrs(
+      generatorParameters({
+        enable_fuzz: false,
+        enable_short_term: true,
+        request_retention: retention,
+      }),
+    );
+    schedulers.set(retention, scheduler);
+  }
+  return scheduler;
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -87,13 +105,17 @@ function fromFsrs(card: FsrsCard): Progress {
   };
 }
 
-/** Progress after answering `grade` at `now`, and the record of that answer. Inputs are not changed. */
+/**
+ * Progress after answering `grade` at `now`, and the record of that answer. Inputs are not
+ * changed. `retention`: the memory target; higher means shorter intervals (more reviews).
+ */
 export function review(
   progress: Progress,
   grade: ReviewGrade,
   now: Date,
+  retention: number = DEFAULT_RETENTION,
 ): { progress: Progress; record: ReviewRecord } {
-  const { card } = scheduler.next(toFsrs(progress, now), now, RATING[grade]);
+  const { card } = schedulerFor(retention).next(toFsrs(progress, now), now, RATING[grade]);
   return {
     progress: fromFsrs(card),
     record: {
@@ -109,8 +131,12 @@ export function review(
 }
 
 /** When the card would come back for each answer, e.g. to label the answer buttons. */
-export function nextDueDates(progress: Progress, now: Date): Record<ReviewGrade, Date> {
+export function nextDueDates(
+  progress: Progress,
+  now: Date,
+  retention: number = DEFAULT_RETENTION,
+): Record<ReviewGrade, Date> {
   const dates = {} as Record<ReviewGrade, Date>;
-  for (const grade of GRADES) dates[grade] = review(progress, grade, now).progress.due;
+  for (const grade of GRADES) dates[grade] = review(progress, grade, now, retention).progress.due;
   return dates;
 }

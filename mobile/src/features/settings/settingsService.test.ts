@@ -7,10 +7,12 @@ import type { Db } from '@/db/types';
 import {
   adoptLanguageOfExistingLibrary,
   clearLearningLanguage,
+  getDesiredRetention,
   getSettings,
   resolveAppLanguage,
   setAppLanguage,
   setLearningLanguage,
+  setMemoryTarget,
   setSessionMinutes,
 } from './settingsService';
 
@@ -70,6 +72,7 @@ describe('app language', () => {
       learningLanguage: 'ja',
       appLanguage: 'en',
       sessionMinutes: 5,
+      memoryTarget: 'standard',
     });
   });
 
@@ -141,7 +144,7 @@ test('clearing the learning language (dev tool) shows the question again and kee
   setLearningLanguage(db, 'ja');
   setAppLanguage(db, 'en');
   clearLearningLanguage(db);
-  expect(getSettings(db)).toEqual({ learningLanguage: null, appLanguage: 'en', sessionMinutes: 5 });
+  expect(getSettings(db)).toEqual({ learningLanguage: null, appLanguage: 'en', sessionMinutes: 5, memoryTarget: 'standard' });
   expect(sqlite.prepare('SELECT * FROM cards').all()).toEqual(before);
 });
 
@@ -165,5 +168,23 @@ describe('study session length (Task 4.5)', () => {
   test.each(['7', '0', '-5', 'abc', ''])('an unknown stored value %p reads as 5 minutes', (raw) => {
     storeRaw('session_minutes', raw);
     expect(getSettings(db).sessionMinutes).toBe(5);
+  });
+});
+
+describe('memory target (Phase 7B P2)', () => {
+  test('is standard (90 %) until the learner picks high (95 %)', () => {
+    expect(getSettings(db).memoryTarget).toBe('standard');
+    expect(getDesiredRetention(db)).toBe(0.9);
+    setMemoryTarget(db, 'high');
+    expect(getSettings(db).memoryTarget).toBe('high');
+    expect(getDesiredRetention(db)).toBe(0.95);
+    setMemoryTarget(db, 'standard');
+    expect(getDesiredRetention(db)).toBe(0.9);
+  });
+
+  test('an unknown stored value counts as standard', () => {
+    storeRaw('memory_target', '0.99');
+    expect(getSettings(db).memoryTarget).toBe('standard');
+    expect(getDesiredRetention(db)).toBe(0.9);
   });
 });

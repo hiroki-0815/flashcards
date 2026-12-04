@@ -13,7 +13,7 @@ import {
 import { showToast } from '@/lib/toast';
 import colors from '@/theme/colors';
 
-import type { AppLanguageChoice } from '../settingsService';
+import type { AppLanguageChoice, MemoryTarget } from '../settingsService';
 import { useSettings } from '../useSettings';
 
 type Choice<T> = { value: T; label: string };
@@ -71,6 +71,8 @@ export function SettingsScreen() {
     appLanguage,
     chooseLearningLanguage,
     chooseAppLanguage,
+    memoryTarget,
+    chooseMemoryTarget,
     resetLearningLanguage,
     loadSamples,
   } = useSettings();
@@ -115,6 +117,17 @@ export function SettingsScreen() {
         ]}
         selected={appLanguage}
         onSelect={chooseAppLanguage}
+      />
+      <ChoiceSection<MemoryTarget>
+        testID="settings-memory-target"
+        title={t('settings.memoryTitle')}
+        hint={t('settings.memoryHint')}
+        choices={[
+          { value: 'standard', label: t('settings.memoryStandard') },
+          { value: 'high', label: t('settings.memoryHigh') },
+        ]}
+        selected={memoryTarget}
+        onSelect={chooseMemoryTarget}
       />
       {__DEV__ ? (
         // Development only (never in a release build), so not translated: shows the

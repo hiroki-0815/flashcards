@@ -13,8 +13,10 @@ import {
   getSettings,
   setAppLanguage,
   setLearningLanguage,
+  setMemoryTarget,
   setSessionMinutes,
   type AppLanguageChoice,
+  type MemoryTarget,
   type SessionMinutes,
 } from './settingsService';
 
@@ -34,6 +36,7 @@ export function useSettings() {
     (minutes: SessionMinutes) => setSessionMinutes(db, minutes),
     [],
   );
+  const chooseMemoryTarget = useCallback((target: MemoryTarget) => setMemoryTarget(db, target), []);
   // Development only (see SettingsScreen), so its message is not translated.
   const loadSamples = useCallback(() => {
     const added = loadSampleData(db, settings.learningLanguage ?? 'ja');
@@ -46,5 +49,6 @@ export function useSettings() {
     chooseAppLanguage,
     resetLearningLanguage,
     chooseSessionMinutes,
+    chooseMemoryTarget,
   };
 }
