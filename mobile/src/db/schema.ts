@@ -14,6 +14,7 @@ import {
   real,
   sqliteTable,
   text,
+  uniqueIndex,
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 
@@ -201,5 +202,67 @@ export const studySessions = sqliteTable(
     check('study_sessions_scope_check', sql`${t.scope} IN ('library', 'folder')`),
     check('study_sessions_mode_check', sql`${t.mode} IN ('due', 'all')`),
     check('study_sessions_position_check', sql`${t.position} >= 0`),
+  ],
+);
+
+/** A study plan's life (Phase 7B): one active or paused plan per learning language. */
+export const PLAN_STATUSES = ['active', 'paused', 'ended', 'cancelled'] as const;
+export type PlanStatus = (typeof PLAN_STATUSES)[number];
+const planStatusList = sql.raw(PLAN_STATUSES.map((s) => `'${s}'`).join(', '));
+
+// A study goal ("the station folder by Dec 18"). Days are local calendar days as
+// 'YYYY-MM-DD' text, so a time zone or clock change never moves them. The plan never changes
+// cards or their progress; it only decides how many new cards a day and when to remind.
+export const studyPlans = sqliteTable(
+  'study_plans',
+  {
+    id: id(),
+    language: text('language', { enum: LEARNING_LANGUAGES }).notNull(),
+    status: text('status', { enum: PLAN_STATUSES }).notNull(),
+    // The last day of the goal (included).
+    deadline: text('deadline').notNull(),
+    // The plan's first day: when it was set, changed or resumed.
+    startedOn: text('started_on').notNull(),
+    // Minutes a day the learner has; null = no limit given.
+    minutesPerDay: integer('minutes_per_day'),
+    // Reminder times as 'HH:MM', local time.
+    reminderTimes: text('reminder_times', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    // A final check on the last day (one pass through every card of the goal).
+    finalCheck: integer('final_check', { mode: 'boolean' }).notNull().default(false),
+    endedAt: integer('ended_at', { mode: 'timestamp_ms' }),
+    ...timestamps,
+  },
+  (t) => [
+    // At most one current (active or paused) plan per language.
+    uniqueIndex('study_plans_current_idx')
+      .on(t.language)
+      .where(sql`${t.status} IN ('active', 'paused')`),
+    check('study_plans_language_check', sql`${t.language} IN (${learningLanguageList})`),
+    check('study_plans_status_check', sql`${t.status} IN (${planStatusList})`),
+    check('study_plans_minutes_check', sql`${t.minutesPerDay} IS NULL OR ${t.minutesPerDay} > 0`),
+  ],
+);
+
+// What a plan covers: the whole library, the Inbox, or a folder (with its subfolders).
+// No foreign key to folders: deleting a folder must not change or delete the plan's history.
+export const studyPlanTargets = sqliteTable(
+  'study_plan_targets',
+  {
+    id: id(),
+    planId: text('plan_id')
+      .notNull()
+      .references(() => studyPlans.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['library', 'inbox', 'folder'] }).notNull(),
+    folderId: text('folder_id'),
+    ...timestamps,
+  },
+  (t) => [
+    index('study_plan_targets_plan_id_idx').on(t.planId),
+    check('study_plan_targets_kind_check', sql`${t.kind} IN ('library', 'inbox', 'folder')`),
+    // A folder target names its folder; the others name none.
+    check(
+      'study_plan_targets_folder_check',
+      sql`(${t.kind} = 'folder') = (${t.folderId} IS NOT NULL)`,
+    ),
   ],
 );

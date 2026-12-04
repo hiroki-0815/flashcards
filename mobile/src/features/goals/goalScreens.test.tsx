@@ -11,14 +11,14 @@ import { databaseChanged } from '@/db/testChangeListeners';
 import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
 import { createCard, getCard } from '@/features/cards/cardService';
-import { createFolder } from '@/features/library/folderService';
+import { createFolder, deleteFolder } from '@/features/library/folderService';
 import { setLearningLanguage } from '@/features/settings/settingsService';
 import { gradeCard } from '@/features/study/reviewService';
 import '@/lib/i18n';
 import { getToastMessage } from '@/lib/toast';
 
 import { addDays, toDayKey } from './goalPlan';
-import { getGoal, saveGoal } from './goalService';
+import { getGoal, pauseGoal, saveGoal } from './goalService';
 
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
@@ -88,11 +88,12 @@ test('setting a goal: pick a folder, 2 weeks, see the daily number, save', async
   expect(screen.getByTestId('goal-preview')).toHaveTextContent('About 5 new cards a day (50 cards).');
 
   await press('Save');
-  await databaseChanged('app_settings');
+  await databaseChanged('study_plans');
   expect(screen).toHavePathname('/');
   expect(getToastMessage()).toBe('Goal set');
-  expect(getGoal(db, 'ja')).toEqual({
-    scope: { kind: 'folder', folderId: station.id },
+  expect(getGoal(db, 'ja')).toMatchObject({
+    status: 'active',
+    scopes: [{ kind: 'folder', folderId: station.id }],
     deadline: addDays(today, 13),
     startedOn: today,
   });
@@ -141,7 +142,7 @@ test('a place without cards shows a message and saves nothing', async () => {
 test('studying moves today\'s count, and the goal\'s button studies its folder', async () => {
   const station = createFolder(db, '駅', T0);
   const cards = addCards(10, station.id);
-  saveGoal(db, 'ja', { scope: { kind: 'folder', folderId: station.id }, deadline: addDays(today, 4) }, T0);
+  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 4) }, T0);
   gradeCard(db, cards[0].id, 'good', T0);
   await openToday();
   // 10 cards, 5 days: 4 days for new cards (the last for reviews), so 3 a day.
@@ -154,7 +155,7 @@ test('studying moves today\'s count, and the goal\'s button studies its folder',
 
 test('when today\'s new cards are done, it says so', async () => {
   const cards = addCards(4, null);
-  saveGoal(db, 'ja', { scope: { kind: 'folder', folderId: null }, deadline: addDays(today, 1) }, T0);
+  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: null }], deadline: addDays(today, 1) }, T0);
   gradeCard(db, cards[0].id, 'good', T0);
   gradeCard(db, cards[1].id, 'good', T0);
   await openToday();
@@ -163,7 +164,7 @@ test('when today\'s new cards are done, it says so', async () => {
 
 test('falling behind shows the new daily number', async () => {
   addCards(50, null);
-  saveGoal(db, 'ja', { scope: { kind: 'library' }, deadline: addDays(today, 13) }, T0);
+  saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: addDays(today, 13) }, T0);
   mockClock.ms = new Date(2026, 11, 7, 9).getTime(); // 3 days later, nothing studied
   await openToday();
   expect(screen.getByTestId('goal-status')).toHaveTextContent(
@@ -173,7 +174,7 @@ test('falling behind shows the new daily number', async () => {
 
 test('after the deadline the card shows the result and offers a new goal', async () => {
   const cards = addCards(3, null);
-  saveGoal(db, 'ja', { scope: { kind: 'library' }, deadline: today }, T0);
+  saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: today }, T0);
   gradeCard(db, cards[0].id, 'easy', T0);
   mockClock.ms = new Date(2026, 11, 5, 9).getTime();
   await openToday();
@@ -183,20 +184,46 @@ test('after the deadline the card shows the result and offers a new goal', async
   expect(screen).toHavePathname('/goal');
 });
 
-test('editing opens the saved goal; removing it keeps the cards', async () => {
+test('editing opens the saved goal; ending it keeps the cards', async () => {
   const station = createFolder(db, '駅', T0);
   const cards = addCards(5, station.id);
-  saveGoal(db, 'ja', { scope: { kind: 'folder', folderId: station.id }, deadline: addDays(today, 6) }, T0);
+  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 6) }, T0);
   await openToday();
   await fireEvent.press(screen.getByText('Goal: 駅'));
   await act(async () => {});
   expect(screen.getByRole('radio', { name: '駅' })).toBeChecked();
   expect(screen.getByTestId('goal-deadline')).toHaveTextContent('by Thu, Dec 10');
 
-  await press('Remove goal');
-  await databaseChanged('app_settings');
+  await press('End goal');
+  await databaseChanged('study_plans');
   expect(getGoal(db, 'ja')).toBeNull();
-  expect(getToastMessage()).toBe('Goal removed');
+  expect(getToastMessage()).toBe('Goal ended');
   expect(screen.getByTestId('set-goal')).toBeOnTheScreen();
   expect(cards.every((c) => getCard(db, c.id))).toBe(true);
+});
+
+test('a paused goal says so and offers to resume', async () => {
+  addCards(5, null);
+  saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: addDays(today, 6) }, T0);
+  pauseGoal(db, 'ja', T0);
+  await openToday();
+  expect(screen.getByTestId('goal-status')).toHaveTextContent('Paused. Reviews continue as usual.');
+  expect(screen.queryByTestId('goal-today')).toBeNull();
+  await press('Resume goal');
+  await databaseChanged('study_plans');
+  expect(getGoal(db, 'ja')!.status).toBe('active');
+  expect(screen.getByTestId('goal-today')).toBeOnTheScreen();
+});
+
+test('a goal whose folder was deleted says so and can be ended', async () => {
+  const station = createFolder(db, '駅', T0);
+  addCards(3, station.id);
+  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 6) }, T0);
+  deleteFolder(db, station.id, T0);
+  await openToday();
+  expect(screen.getByTestId('goal-status')).toHaveTextContent('This goal’s folder was deleted.');
+  await press('End goal');
+  await databaseChanged('study_plans');
+  expect(getGoal(db, 'ja')).toBeNull();
+  expect(screen.getByTestId('set-goal')).toBeOnTheScreen();
 });

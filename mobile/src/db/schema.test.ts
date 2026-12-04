@@ -387,3 +387,135 @@ describe('card order upgrade (Task 3.7): existing cards keep everything', () => 
     });
   });
 });
+
+describe('study plans (Phase 7B P1): goals saved by 7B.1 move into plans', () => {
+  /** A database as phones had it with 7B.1 (goals as JSON in app_settings). */
+  async function createPrePlansDb() {
+    const before = readJournal().findIndex((e) => e.tag.includes('study_plans'));
+    expect(before).toBeGreaterThan(0);
+    return { db: await createTestDb(before), before };
+  }
+  const setSetting = (db: DatabaseSync, key: string, value: string) =>
+    db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run(key, value);
+  const plans = (db: DatabaseSync) =>
+    db
+      .prepare(
+        `SELECT p.language, p.status, p.deadline, p.started_on, p.minutes_per_day, p.reminder_times,
+                p.final_check, t.kind, t.folder_id
+         FROM study_plans p JOIN study_plan_targets t ON t.plan_id = p.id ORDER BY p.language`,
+      )
+      .all();
+
+  test('each language\'s goal becomes an active plan with the same place and days', async () => {
+    const { db, before } = await createPrePlansDb();
+    insertFolder(db, 'f1');
+    setSetting(db, 'study_goal_ja', JSON.stringify({ scope: { kind: 'folder', folderId: 'f1' }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
+    setSetting(db, 'study_goal_en', JSON.stringify({ scope: { kind: 'library' }, deadline: '2026-12-31', startedOn: '2026-12-01' }));
+    await upgradeTestDb(db, before);
+
+    expect(plans(db)).toEqual([
+      { language: 'en', status: 'active', deadline: '2026-12-31', started_on: '2026-12-01', minutes_per_day: null, reminder_times: '[]', final_check: 0, kind: 'library', folder_id: null },
+      { language: 'ja', status: 'active', deadline: '2026-12-17', started_on: '2026-12-04', minutes_per_day: null, reminder_times: '[]', final_check: 0, kind: 'folder', folder_id: 'f1' },
+    ]);
+    expect(db.prepare("SELECT count(*) AS n FROM app_settings WHERE key LIKE 'study_goal_%'").get()).toEqual({ n: 0 });
+  });
+
+  test('an Inbox goal becomes an inbox target', async () => {
+    const { db, before } = await createPrePlansDb();
+    setSetting(db, 'study_goal_ja', JSON.stringify({ scope: { kind: 'folder', folderId: null }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
+    await upgradeTestDb(db, before);
+    expect(plans(db)).toEqual([expect.objectContaining({ kind: 'inbox', folder_id: null })]);
+  });
+
+  test('the new plans have unique UUID-shaped ids', async () => {
+    const { db, before } = await createPrePlansDb();
+    setSetting(db, 'study_goal_ja', JSON.stringify({ scope: { kind: 'library' }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
+    setSetting(db, 'study_goal_en', JSON.stringify({ scope: { kind: 'library' }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
+    await upgradeTestDb(db, before);
+    const ids = db.prepare('SELECT id FROM study_plans UNION ALL SELECT id FROM study_plan_targets').all().map((r) => r.id as string);
+    expect(new Set(ids).size).toBe(4);
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  test('damaged goals are dropped without failing the update; other settings and all cards stay', async () => {
+    const { db, before } = await createPrePlansDb();
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1', '乗り換え');
+    insertReviewState(db, 'c1', { reps: 4 });
+    setSetting(db, 'study_goal_ja', '{not json');
+    setSetting(db, 'study_goal_en', JSON.stringify({ scope: { kind: 'x' }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
+    setSetting(db, 'learning_language', 'ja');
+    await upgradeTestDb(db, before);
+
+    expect(countRows(db, 'study_plans')).toBe(0);
+    expect(db.prepare("SELECT value FROM app_settings WHERE key = 'learning_language'").get()).toEqual({ value: 'ja' });
+    expect(db.prepare('SELECT term, folder_id FROM cards WHERE id = ?').get('c1')).toEqual({ term: '乗り換え', folder_id: 'f1' });
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 4 });
+  });
+
+  test.each([
+    ['a date that is not a day', { scope: { kind: 'library' }, deadline: 'soon', startedOn: '2026-12-04' }],
+    ['a missing start day', { scope: { kind: 'library' }, deadline: '2026-12-17' }],
+    ['a folder id that is a number', { scope: { kind: 'folder', folderId: 5 }, deadline: '2026-12-17', startedOn: '2026-12-04' }],
+  ])('a goal with %s is dropped', async (_name, goal) => {
+    const { db, before } = await createPrePlansDb();
+    setSetting(db, 'study_goal_ja', JSON.stringify(goal));
+    await upgradeTestDb(db, before);
+    expect(countRows(db, 'study_plans')).toBe(0);
+  });
+
+  test('without a saved goal nothing is created', async () => {
+    const { db, before } = await createPrePlansDb();
+    await upgradeTestDb(db, before);
+    expect(countRows(db, 'study_plans')).toBe(0);
+  });
+});
+
+describe('study plan rules', () => {
+  const insertPlan = (db: DatabaseSync, id: string, language: string, status: string) =>
+    db
+      .prepare(
+        `INSERT INTO study_plans (id, language, status, deadline, started_on, created_at, updated_at)
+         VALUES (?, ?, ?, '2026-12-17', '2026-12-04', ?, ?)`,
+      )
+      .run(id, language, status, NOW, NOW);
+
+  test('a language has at most one current (active or paused) plan', async () => {
+    const db = await createTestDb();
+    insertPlan(db, 'p1', 'ja', 'active');
+    expect(() => insertPlan(db, 'p2', 'ja', 'active')).toThrow(/UNIQUE/);
+    expect(() => insertPlan(db, 'p3', 'ja', 'paused')).toThrow(/UNIQUE/);
+    insertPlan(db, 'p4', 'en', 'active');
+    insertPlan(db, 'p5', 'ja', 'ended');
+    insertPlan(db, 'p6', 'ja', 'cancelled');
+    expect(countRows(db, 'study_plans')).toBe(4);
+  });
+
+  test('only known statuses, positive minutes', async () => {
+    const db = await createTestDb();
+    expect(() => insertPlan(db, 'p1', 'ja', 'done')).toThrow(/CHECK/);
+    insertPlan(db, 'p2', 'ja', 'active');
+    expect(() => db.prepare('UPDATE study_plans SET minutes_per_day = 0 WHERE id = ?').run('p2')).toThrow(/CHECK/);
+  });
+
+  test('a folder target needs a folder id; library and inbox targets have none', async () => {
+    const db = await createTestDb();
+    insertPlan(db, 'p1', 'ja', 'active');
+    const target = (id: string, kind: string, folderId: string | null) =>
+      db.prepare('INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, 'p1', kind, folderId, NOW, NOW);
+    expect(() => target('t1', 'folder', null)).toThrow(/CHECK/);
+    expect(() => target('t2', 'inbox', 'f1')).toThrow(/CHECK/);
+    target('t3', 'folder', 'gone-folder'); // no foreign key: a deleted folder never breaks a plan
+    target('t4', 'library', null);
+    expect(countRows(db, 'study_plan_targets')).toBe(2);
+  });
+
+  test('deleting a folder row keeps the plan and its target', async () => {
+    const db = await createTestDb();
+    insertFolder(db, 'f1');
+    insertPlan(db, 'p1', 'ja', 'active');
+    db.prepare("INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at) VALUES ('t1', 'p1', 'folder', 'f1', ?, ?)").run(NOW, NOW);
+    db.prepare("DELETE FROM folders WHERE id = 'f1'").run();
+    expect(countRows(db, 'study_plan_targets')).toBe(1);
+  });
+});

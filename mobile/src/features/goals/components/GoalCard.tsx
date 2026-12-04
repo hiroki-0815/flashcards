@@ -6,7 +6,7 @@ import { Pressable, Text, View } from 'react-native';
 import { openStudy } from '@/features/study/studyLinks';
 import colors from '@/theme/colors';
 
-import { useGoalProgress } from '../useGoals';
+import { useGoalActions, useGoalProgress } from '../useGoals';
 import { useFormatDay } from './useFormatDay';
 
 const openGoalForm = () => router.push('/goal');
@@ -19,6 +19,7 @@ export function GoalCard() {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
   const progress = useGoalProgress();
+  const { end, resume } = useGoalActions();
 
   if (!progress) {
     return (
@@ -39,18 +40,28 @@ export function GoalCard() {
     );
   }
 
-  const { goal, folderName, counts, plan } = progress;
-  const place =
-    goal.scope.kind === 'library'
-      ? t('goals.allCards')
-      : goal.scope.folderId === null
-        ? t('library.inboxTitle')
-        : folderName!;
+  const { goal, places, placesGone, counts, plan } = progress;
+  const place = places
+    .filter((p) => !p.missing)
+    .map((p) =>
+      p.scope.kind === 'library'
+        ? t('goals.allCards')
+        : p.scope.folderId === null
+          ? t('library.inboxTitle')
+          : p.folderName!,
+    )
+    .join(' · ');
+  // Studies the goal's first place (a goal set in the form has one place).
+  const firstScope = places.find((p) => !p.missing)?.scope;
+  const paused = goal.status === 'paused';
   const started = counts.total - counts.notStarted;
   const ended = plan.status === 'ended';
-  const statusText =
-    plan.status === 'ended'
-      ? t('goals.ended', { learned: counts.learned, total: counts.total })
+  const statusText = placesGone
+    ? t('goals.placesGone')
+    : paused
+      ? t('goals.paused')
+      : plan.status === 'ended'
+      ? t('goals.result', { learned: counts.learned, total: counts.total })
       : plan.status === 'all-started'
         ? t('goals.allStarted', { date: formatDay(goal.deadline) })
         : plan.status === 'behind'
@@ -68,7 +79,7 @@ export function GoalCard() {
         <Ionicons name="flag" size={20} color={colors.ink} />
         <View className="flex-1">
           <Text className="text-base font-semibold text-ink" numberOfLines={1}>
-            {t('goals.cardTitle', { place })}
+            {placesGone ? t('goals.newTitle') : t('goals.cardTitle', { place })}
           </Text>
           <Text className="text-sm text-inkMuted">
             {t('goals.deadline', { date: formatDay(goal.deadline) })}
@@ -77,7 +88,7 @@ export function GoalCard() {
         <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
       </Pressable>
 
-      {!ended && plan.dailyNew > 0 ? (
+      {!ended && !paused && !placesGone && plan.dailyNew > 0 ? (
         <Text testID="goal-today" className="text-lg text-ink">
           {plan.doneToday >= plan.dailyNew
             ? t('goals.todayDone')
@@ -111,16 +122,23 @@ export function GoalCard() {
       </Text>
 
       <Pressable
-        onPress={() =>
-          ended
-            ? openGoalForm()
-            : openStudy(goal.scope.kind === 'library' ? undefined : goal.scope.folderId)
-        }
+        onPress={() => {
+          if (placesGone) end();
+          else if (paused) resume();
+          else if (ended || !firstScope) openGoalForm();
+          else openStudy(firstScope.kind === 'library' ? undefined : firstScope.folderId);
+        }}
         accessibilityRole="button"
         className="items-center rounded-xl bg-field py-3 active:opacity-70"
       >
         <Text className="text-base font-semibold text-ink">
-          {ended ? t('goals.newGoal') : t('goals.studyGoal')}
+          {placesGone
+            ? t('goals.end')
+            : paused
+              ? t('goals.resume')
+              : ended
+                ? t('goals.newGoal')
+                : t('goals.studyGoal')}
         </Text>
       </Pressable>
     </View>

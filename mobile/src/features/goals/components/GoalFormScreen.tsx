@@ -37,16 +37,16 @@ export function GoalFormScreen() {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
   const saved = useSavedGoal();
-  const { save, remove } = useGoalActions();
+  const { save, end } = useGoalActions();
   const { inboxCount, folders } = useLibraryOverview();
   const today = toDayKey(now());
 
-  const [scope, setScope] = useState<StudyScope>(() => saved?.scope ?? { kind: 'library' });
+  const [scope, setScope] = useState<StudyScope>(() => saved?.scopes[0] ?? { kind: 'library' });
   const [deadline, setDeadline] = useState<DayKey>(() =>
     saved && saved.deadline >= today ? saved.deadline : addDays(today, 13),
   );
   const [error, setError] = useState<AppErrorCode | null>(null);
-  const preview = useGoalPreview(scope, deadline);
+  const preview = useGoalPreview([scope], deadline);
   const days = daysBetween(today, deadline) + 1;
 
   const places: { scope: StudyScope; name: string; count: number; depth: number; icon: 'albums-outline' | 'file-tray-outline' | 'folder-outline' }[] = [
@@ -75,7 +75,7 @@ export function GoalFormScreen() {
 
   const submit = () => {
     try {
-      save(scope, deadline);
+      save([scope], deadline);
       showToast(t('goals.saved'));
       goBackOr('/');
     } catch (e) {
@@ -223,14 +223,14 @@ export function GoalFormScreen() {
         {saved ? (
           <Pressable
             onPress={() => {
-              remove();
-              showToast(t('goals.removed'));
+              end();
+              showToast(t('goals.ended'));
               goBackOr('/');
             }}
             accessibilityRole="button"
             className="items-center rounded-xl bg-surface py-3.5 active:opacity-70"
           >
-            <Text className="text-base text-danger">{t('goals.remove')}</Text>
+            <Text className="text-base text-danger">{t('goals.end')}</Text>
           </Pressable>
         ) : null}
       </ScrollView>
