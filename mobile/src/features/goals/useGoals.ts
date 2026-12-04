@@ -17,6 +17,7 @@ import {
   saveGoal,
   type GoalInput,
 } from './goalService';
+import { getFinalCheckResult } from './finalCheckService';
 import { previewGoal } from './workloadService';
 
 const GOAL_TABLES = ['cards', 'review_states', 'review_logs', 'folders', 'study_plans', 'study_plan_targets'];
@@ -55,4 +56,13 @@ export function useGoalActions() {
   const pause = useCallback(() => pauseGoal(db, language, now()), [language]);
   const resume = useCallback(() => resumeGoal(db, language, now()), [language]);
   return { save, end, pause, resume };
+}
+
+/** A goal's latest final check result (live), or null. */
+export function useFinalCheckResult(planId: string | null) {
+  return useLiveRead(
+    () => (planId ? getFinalCheckResult(db, planId) : null),
+    ['review_logs', 'study_sessions'],
+    planId ?? '',
+  );
 }

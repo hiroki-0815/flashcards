@@ -22,18 +22,26 @@ export function studyAgain(scope: StudyScope) {
   router.replace(sessionLink(scope.kind === 'library' ? undefined : scope.folderId));
 }
 
+/** Starts a goal's final check: one pass through its cards (Phase 7B P7). */
+export function openFinalCheck(planId: string) {
+  router.push({ pathname: '/study/session', params: { check: planId } });
+}
+
 /** Continues an interrupted session where it stopped. */
 export function resumeStudy(sessionId: string) {
   router.push({ pathname: '/study/session', params: { resume: sessionId } });
 }
 
 /** Reads a session link's params back into what to study. */
-export function parseStudyParams(params: { folder?: string; resume?: string }): {
+export function parseStudyParams(params: { folder?: string; resume?: string; check?: string }): {
   scope: StudyScope;
   resumeId?: string;
+  /** A goal's id: this session is its final check. */
+  checkPlanId?: string;
 } {
   return {
     resumeId: params.resume || undefined,
+    checkPlanId: params.check || undefined,
     scope:
       params.folder === undefined
         ? { kind: 'library' }

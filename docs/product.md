@@ -88,6 +88,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Study goals (e.g. 50 cards in 2 weeks) with a daily plan on Today | MVP-2 | done |
 | Goal form: several places, minutes a day, whether it fits (busiest day), achievable alternatives, pause / resume | MVP-2 | done |
 | Deadline top-up: in a goal's last 3 days, words likely forgotten by the deadline come back early, within the daily minutes | MVP-2 | done |
+| Final check on a goal's last day: every goal card once, then "recalled 42 of 50" | MVP-2 | done |
 | Memory target setting (Standard 90 % / High 95 %) for how soon words come back | MVP-2 | done |
 | Goal reminders, even when the app is closed; AI understands goals typed in your own words | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |

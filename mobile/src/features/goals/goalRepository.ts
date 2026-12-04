@@ -1,5 +1,5 @@
 // Data access for study plans (Phase 7B): Drizzle queries only, no rules.
-import { and, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
 
 import {
   cards,
@@ -7,6 +7,7 @@ import {
   reviewStates,
   studyPlans,
   studyPlanTargets,
+  studySessions,
   type LearningLanguage,
 } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
@@ -72,5 +73,25 @@ export function listAnswersSince(db: DbOrTx, language: LearningLanguage, since: 
     .from(reviewLogs)
     .innerJoin(cards, eq(cards.id, reviewLogs.cardId))
     .where(and(eq(cards.language, language), gte(reviewLogs.reviewedAt, since)))
+    .all();
+}
+
+/** A goal's latest final-check session, if any. */
+export function findLatestFinalCheck(db: DbOrTx, planId: string) {
+  return db
+    .select()
+    .from(studySessions)
+    .where(and(eq(studySessions.planId, planId), eq(studySessions.purpose, 'final-check')))
+    .orderBy(desc(studySessions.startedAt))
+    .get();
+}
+
+/** Answers given in a session, oldest first. */
+export function listSessionAnswers(db: DbOrTx, sessionId: string) {
+  return db
+    .select({ cardId: reviewLogs.cardId, rating: reviewLogs.rating })
+    .from(reviewLogs)
+    .where(eq(reviewLogs.sessionId, sessionId))
+    .orderBy(reviewLogs.reviewedAt)
     .all();
 }

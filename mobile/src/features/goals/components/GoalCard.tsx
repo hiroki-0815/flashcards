@@ -3,10 +3,12 @@ import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
-import { openStudy } from '@/features/study/studyLinks';
+import { openFinalCheck, openStudy } from '@/features/study/studyLinks';
+import { now } from '@/lib/clock';
 import colors from '@/theme/colors';
 
-import { useGoalActions, useGoalProgress } from '../useGoals';
+import { finalCheckOpen } from '../finalCheckService';
+import { useFinalCheckResult, useGoalActions, useGoalProgress } from '../useGoals';
 import { useFormatDay } from './useFormatDay';
 
 const openGoalForm = () => router.push('/goal');
@@ -20,6 +22,7 @@ export function GoalCard() {
   const formatDay = useFormatDay();
   const progress = useGoalProgress();
   const { end, resume } = useGoalActions();
+  const checkResult = useFinalCheckResult(progress?.goal.finalCheck ? progress.goal.id : null);
 
   if (!progress) {
     return (
@@ -121,6 +124,23 @@ export function GoalCard() {
       >
         {statusText}
       </Text>
+
+      {checkResult?.finished ? (
+        <Text testID="goal-final-result" className="text-base font-semibold text-ink">
+          {t('goals.finalResult', { recalled: checkResult.recalled, count: checkResult.total })}
+        </Text>
+      ) : null}
+      {finalCheckOpen(goal, now()) && !placesGone && counts.total > 0 && !checkResult?.finished ? (
+        <Pressable
+          onPress={() => openFinalCheck(goal.id)}
+          accessibilityRole="button"
+          className="items-center rounded-xl bg-ink py-3 active:opacity-80"
+        >
+          <Text className="text-base font-semibold text-surface">
+            {t('goals.startFinalCheck', { count: counts.total })}
+          </Text>
+        </Pressable>
+      ) : null}
 
       <Pressable
         onPress={() => {

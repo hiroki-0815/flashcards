@@ -9,12 +9,14 @@ export type QueueStep<T> = { queue: readonly T[]; index: number };
  * Where a session is: which card, and whether its answer is showing. `onAnswer` saves the
  * learner's grade (on tap, so an interruption loses nothing) with where the queue now stands;
  * then the next card comes. A card answered "Again" goes back to the end of the session.
- * `startIndex` continues a resumed session.
+ * `startIndex` continues a resumed session. `onePass`: every card once, "Again" does not
+ * bring it back (a final check).
  */
 export function useStudySession<T>(
   cards: readonly T[],
   onAnswer: (card: T, grade: ReviewGrade, next: QueueStep<T>) => void,
   startIndex = 0,
+  onePass = false,
 ) {
   const [queue, setQueue] = useState<readonly T[]>(cards);
   const [index, setIndex] = useState(startIndex);
@@ -28,13 +30,13 @@ export function useStudySession<T>(
       if (index >= queue.length || answeredIndex.current === index) return;
       answeredIndex.current = index;
       const card = queue[index];
-      const nextQueue = grade === 'again' ? [...queue, card] : queue;
+      const nextQueue = grade === 'again' && !onePass ? [...queue, card] : queue;
       onAnswer(card, grade, { queue: nextQueue, index: index + 1 });
       setQueue(nextQueue);
       setIndex(index + 1);
       setFlipped(false);
     },
-    [queue, index, onAnswer],
+    [queue, index, onAnswer, onePass],
   );
 
   return {

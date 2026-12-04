@@ -17,6 +17,8 @@ import {
 import type { StudyScope } from './studyQueueService';
 
 export type StudyMode = 'due' | 'all';
+/** 'final-check': a goal's one pass through its cards on the last day (Phase 7B P7). */
+export type SessionPurpose = 'study' | 'final-check';
 
 /** A session in progress: what it studies and where it is. */
 export type SessionProgress = {
@@ -24,6 +26,9 @@ export type SessionProgress = {
   language: LearningLanguage;
   scope: StudyScope;
   mode: StudyMode;
+  purpose: SessionPurpose;
+  /** The goal a final check belongs to; null for normal sessions. */
+  planId: string | null;
   timeLimitSec: number | null;
   startedAt: Date;
   cardIds: readonly string[];
@@ -50,6 +55,8 @@ export function saveSessionProgress(
       scope: session.scope.kind,
       folderId: session.scope.kind === 'folder' ? session.scope.folderId : null,
       mode: session.mode,
+      purpose: session.purpose,
+      planId: session.planId,
       cardIds: [...session.cardIds],
       position: Math.min(session.position, session.cardIds.length),
       timeLimitSec: session.timeLimitSec,
@@ -99,6 +106,8 @@ export function loadSession(
       language: row.language,
       scope: toScope(row),
       mode: row.mode,
+      purpose: row.purpose,
+      planId: row.planId,
       timeLimitSec: row.timeLimitSec,
       startedAt: row.startedAt,
       cardIds: cards.map((c) => c.id),

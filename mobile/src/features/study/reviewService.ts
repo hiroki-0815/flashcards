@@ -42,9 +42,15 @@ export function getProgress(db: Db, cardId: string, now: Date = new Date()): Pro
 /**
  * Records the learner's answer for a card: its progress moves on (FSRS) and the answer is
  * added to the history, together (all or nothing). Saved on tap, so nothing is lost if the
- * app closes mid-session.
+ * app closes mid-session. `sessionId`: the study session it was given in.
  */
-export function gradeCard(db: Db, cardId: string, grade: ReviewGrade, now: Date = new Date()) {
+export function gradeCard(
+  db: Db,
+  cardId: string,
+  grade: ReviewGrade,
+  now: Date = new Date(),
+  sessionId: string | null = null,
+) {
   return db.transaction((tx) => {
     if (!findActiveCard(tx, cardId)) throw new AppError('card/not-found');
     const row = findReviewState(tx, cardId);
@@ -62,6 +68,7 @@ export function gradeCard(db: Db, cardId: string, grade: ReviewGrade, now: Date 
       difficulty: record.difficulty,
       scheduledDays: record.scheduledDays,
       reviewedAt: now,
+      sessionId,
       createdAt: now,
       updatedAt: now,
     });

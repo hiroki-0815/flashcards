@@ -32,6 +32,8 @@ const session = (cardIds: string[], overrides: Partial<SessionProgress> = {}): S
   language: 'ja',
   scope: { kind: 'library' },
   mode: 'due',
+  purpose: 'study',
+  planId: null,
   timeLimitSec: 300,
   startedAt: at(4, 8),
   cardIds,

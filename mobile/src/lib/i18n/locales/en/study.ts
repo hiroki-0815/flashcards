@@ -1,4 +1,7 @@
 export const study = {
+  finalCheckDone: 'Final check done',
+  finalCheckResult_one: 'You recalled {{recalled}} of {{count}} card.',
+  finalCheckResult_other: 'You recalled {{recalled}} of {{count}} cards.',
   progress: '{{position}} / {{total}}',
   tapToShow: 'Tap to show the answer',
   tapToHide: 'Tap to show the word only',

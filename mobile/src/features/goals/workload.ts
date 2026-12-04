@@ -156,8 +156,11 @@ export type WorkloadContext = {
   studyTimes: Date[];
   /** Reviews of the cards already started: the same whatever the goal. */
   startedLoad: Load;
-  /** One new card's later reviews when first studied on day index i (all such cards are alike). */
-  newCardLoads: Map<number, Load>;
+  /**
+   * One new card's later reviews when first studied on day index i (all such cards are
+   * alike), as the few days it comes back on.
+   */
+  newCardLoads: Map<number, { day: number; reviews: number; answers: number }[]>;
 };
 
 /**
@@ -217,14 +220,21 @@ export function createWorkloadContext(input: WorkloadInput, horizon: number): Wo
   return ctx;
 }
 
-function newCardLoad(ctx: WorkloadContext, first: number): Load {
-  let load = ctx.newCardLoads.get(first);
-  if (!load) {
-    load = emptyLoad(ctx.horizon);
+function newCardLoad(ctx: WorkloadContext, first: number) {
+  let entries = ctx.newCardLoads.get(first);
+  if (!entries) {
+    const load = emptyLoad(ctx.horizon);
     simulate(ctx, freshCard(ctx.studyTimes[first]), first, load);
-    ctx.newCardLoads.set(first, load);
+    // Its first day is costed by the pace; only later days count.
+    entries = [];
+    for (let day = first + 1; day < ctx.horizon; day++) {
+      if (load.reviews[day] > 0) {
+        entries.push({ day, reviews: load.reviews[day], answers: load.answers[day] });
+      }
+    }
+    ctx.newCardLoads.set(first, entries);
   }
-  return load;
+  return entries;
 }
 
 /** The forecast for a goal within the context's horizon (the deadline may not be beyond it). */
@@ -252,16 +262,22 @@ export function forecastInContext(
     notStarted -= count;
   }
 
+  const reviewsOn = ctx.startedLoad.reviews.slice(0, dayCount);
+  const answersOn = ctx.startedLoad.answers.slice(0, dayCount);
+  for (let first = 0; first < dayCount; first++) {
+    if (newCards[first] === 0) continue;
+    answersOn[first] += newCards[first] * input.pace.answersPerNewCard;
+    for (const entry of newCardLoad(ctx, first)) {
+      if (entry.day >= dayCount) break;
+      reviewsOn[entry.day] += newCards[first] * entry.reviews;
+      answersOn[entry.day] += newCards[first] * entry.answers;
+    }
+  }
+
   const days: DayForecast[] = [];
   for (let i = 0; i < dayCount; i++) {
-    let reviews = ctx.startedLoad.reviews[i];
-    let answers = ctx.startedLoad.answers[i] + newCards[i] * input.pace.answersPerNewCard;
-    for (let first = 0; first < i; first++) {
-      if (newCards[first] === 0) continue;
-      const load = newCardLoad(ctx, first);
-      reviews += newCards[first] * load.reviews[i];
-      answers += newCards[first] * load.answers[i];
-    }
+    const reviews = reviewsOn[i];
+    const answers = answersOn[i];
     days.push({
       day: ctx.dayKeys[i],
       newCards: newCards[i],

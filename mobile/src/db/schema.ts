@@ -160,10 +160,14 @@ export const reviewLogs = sqliteTable(
     difficulty: real('difficulty').notNull(),
     scheduledDays: integer('scheduled_days').notNull(),
     reviewedAt: integer('reviewed_at', { mode: 'timestamp_ms' }).notNull(),
+    // The study session it was given in (null for answers saved before sessions were
+    // recorded here). No foreign key: history stays.
+    sessionId: text('session_id'),
     ...timestamps,
   },
   (t) => [
     index('review_logs_card_id_idx').on(t.cardId),
+    index('review_logs_session_id_idx').on(t.sessionId),
     index('review_logs_reviewed_at_idx').on(t.reviewedAt),
     check('review_logs_rating_check', sql`${t.rating} BETWEEN 1 AND 4`),
     check('review_logs_state_before_check', sql`${t.stateBefore} BETWEEN 0 AND 3`),
@@ -183,6 +187,12 @@ export const studySessions = sqliteTable(
     folderId: text('folder_id'),
     // 'due' = today's cards; 'all' = practice every card.
     mode: text('mode', { enum: ['due', 'all'] }).notNull(),
+    // 'study' = a normal session; 'final-check' = a goal's one-pass check on its last day.
+    purpose: text('purpose', { enum: ['study', 'final-check'] })
+      .notNull()
+      .default('study'),
+    // The goal (study_plans.id) a final check belongs to. No foreign key: history stays.
+    planId: text('plan_id'),
     // The session's queue of card ids (a card answered "Again" appears again) and the
     // index of the next card to show.
     cardIds: text('card_ids', { mode: 'json' }).$type<string[]>().notNull(),

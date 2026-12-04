@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useFinalCheckResult } from '@/features/goals/useGoals';
 import { answerFeedback, flipFeedback, sessionEndFeedback } from '@/lib/haptics';
 import { goBackOr } from '@/lib/navigation';
 
@@ -74,9 +75,20 @@ function EndScreen({
  * Full-screen study: one card at a time, built for one hand on a moving train. Where it is
  * gets saved after every answer, so an interruption can be resumed from Today.
  */
-export function StudySession({ scope, resumeId }: { scope: StudyScope; resumeId?: string }) {
+export function StudySession({
+  scope,
+  resumeId,
+  checkPlanId,
+}: {
+  scope: StudyScope;
+  resumeId?: string;
+  /** A goal's id: run its final check (every goal card once). */
+  checkPlanId?: string;
+}) {
   const { t } = useTranslation();
-  const run = useSessionRun(scope, resumeId);
+  const run = useSessionRun(scope, resumeId, checkPlanId);
+  const isCheck = run.session.purpose === 'final-check';
+  const checkResult = useFinalCheckResult(isCheck ? run.session.planId : null);
   const gradeCard = useGradeCard();
   const store = useSessionStore();
   const [limitSec, setLimitSec] = useState(run.session.timeLimitSec);
@@ -102,7 +114,7 @@ export function StudySession({ scope, resumeId }: { scope: StudyScope; resumeId?
   const session = useStudySession(
     run.cards,
     (card, grade, next) => {
-      gradeCard(card.id, grade);
+      gradeCard(card.id, grade, run.session.id);
       answerFeedback();
       const elapsedMs = elapsed();
       const finished = next.index >= next.queue.length;
@@ -116,6 +128,7 @@ export function StudySession({ scope, resumeId }: { scope: StudyScope; resumeId?
       }
     },
     run.session.position,
+    isCheck,
   );
   const ended = session.finished || timeUp;
   const flip = () => {
@@ -151,6 +164,14 @@ export function StudySession({ scope, resumeId }: { scope: StudyScope; resumeId?
         title: t('study.timeUpTitle'),
         message: t('study.doneMessage', { count: session.answeredCount }),
         action: { label: t('study.keepGoing'), onPress: keepGoing },
+      };
+    }
+    if (isCheck && session.total > 0) {
+      return {
+        title: t('study.finalCheckDone'),
+        message: checkResult
+          ? t('study.finalCheckResult', { recalled: checkResult.recalled, count: checkResult.total })
+          : undefined,
       };
     }
     if (session.total > 0) {

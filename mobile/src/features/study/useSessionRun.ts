@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 import { db } from '@/db/client';
 import { newId } from '@/db/ids';
 import type { Card } from '@/features/cards/cardRepository';
+import { getFinalCheckCards } from '@/features/goals/finalCheckService';
 import { getSettings } from '@/features/settings/settingsService';
 import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 import { useLiveRead } from '@/db/useLiveRead';
@@ -22,9 +23,10 @@ import {
 
 /**
  * The cards and settings of one session, fixed when it starts (answers and edits elsewhere
- * never reshuffle it): a new session, or a resumed one (`resumeId`).
+ * never reshuffle it): a new session, a resumed one (`resumeId`), or a goal's final check
+ * (`checkPlanId`: every goal card once, no time limit).
  */
-export function useSessionRun(scope: StudyScope, resumeId?: string) {
+export function useSessionRun(scope: StudyScope, resumeId?: string, checkPlanId?: string) {
   const language = useLearningLanguage();
   const [run] = useState((): { cards: Card[]; session: SessionProgress } => {
     if (resumeId) {
@@ -32,16 +34,20 @@ export function useSessionRun(scope: StudyScope, resumeId?: string) {
       if (loaded) return loaded;
     }
     const minutes = getSettings(db).sessionMinutes;
-    const cards = getStudyCards(db, scope, language, now());
+    const cards = checkPlanId
+      ? getFinalCheckCards(db, language, checkPlanId)
+      : getStudyCards(db, scope, language, now());
     return {
       cards,
       session: {
         id: newId(),
         language,
-        scope,
+        scope: checkPlanId ? { kind: 'library' } : scope,
         // Every session now goes through all cards in study order ('all' was the old practice mode).
         mode: 'due',
-        timeLimitSec: minutes === null ? null : minutes * 60,
+        purpose: checkPlanId ? 'final-check' : 'study',
+        planId: checkPlanId ?? null,
+        timeLimitSec: checkPlanId || minutes === null ? null : minutes * 60,
         startedAt: now(),
         cardIds: cards.map((c) => c.id),
         position: 0,

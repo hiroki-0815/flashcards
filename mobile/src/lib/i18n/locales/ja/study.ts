@@ -1,6 +1,8 @@
 import type { JapaneseTranslation } from '../types';
 
 export const study: JapaneseTranslation['study'] = {
+  finalCheckDone: '最終チェック完了',
+  finalCheckResult_other: '{{count}}枚中{{recalled}}枚を思い出せました。',
   progress: '{{position}} / {{total}}',
   tapToShow: 'タップして答えを見る',
   tapToHide: 'タップして単語だけに戻す',

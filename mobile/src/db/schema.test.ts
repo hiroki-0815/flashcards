@@ -519,3 +519,38 @@ describe('study plan rules', () => {
     expect(countRows(db, 'study_plan_targets')).toBe(1);
   });
 });
+
+describe('session purpose and answer sessions (Phase 7B P7)', () => {
+  test('existing sessions become normal study sessions and existing answers keep their data', async () => {
+    const before = readJournal().findIndex((e) => e.tag.includes('session_purpose'));
+    expect(before).toBeGreaterThan(0);
+    const db = await createTestDb(before);
+    insertCard(db, 'c1', null, '改札');
+    insertReviewState(db, 'c1', { reps: 2 });
+    db.prepare(
+      `INSERT INTO review_logs (id, card_id, rating, state_before, due_before, stability, difficulty,
+         scheduled_days, reviewed_at, created_at, updated_at)
+       VALUES ('l1', 'c1', 3, 2, ?, 5, 5, 3, ?, ?, ?)`,
+    ).run(NOW, NOW, NOW, NOW);
+    db.prepare(
+      `INSERT INTO study_sessions (id, language, scope, folder_id, mode, card_ids, position,
+         time_limit_sec, elapsed_ms, started_at, ended_at, updated_at)
+       VALUES ('s1', 'ja', 'library', NULL, 'due', '["c1"]', 1, NULL, 9000, ?, NULL, ?)`,
+    ).run(NOW, NOW);
+    await upgradeTestDb(db, before);
+
+    expect(db.prepare('SELECT purpose, plan_id, card_ids, position, elapsed_ms FROM study_sessions').get()).toEqual({
+      purpose: 'study',
+      plan_id: null,
+      card_ids: '["c1"]',
+      position: 1,
+      elapsed_ms: 9000,
+    });
+    expect(db.prepare('SELECT rating, stability, session_id FROM review_logs').get()).toEqual({
+      rating: 3,
+      stability: 5,
+      session_id: null,
+    });
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 2 });
+  });
+});

@@ -12,7 +12,7 @@ import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
 import { createCard, getCard } from '@/features/cards/cardService';
 import { createFolder, deleteFolder } from '@/features/library/folderService';
-import { setLearningLanguage } from '@/features/settings/settingsService';
+import { setLearningLanguage, setSessionMinutes } from '@/features/settings/settingsService';
 import { gradeCard } from '@/features/study/reviewService';
 import '@/lib/i18n';
 import { getToastMessage } from '@/lib/toast';
@@ -292,7 +292,7 @@ describe('goal form v2 (P6)', () => {
   });
 
   test('a goal that does not fit offers alternatives, and each one makes it fit', async () => {
-    addCards(200, null);
+    addCards(80, null);
     await openForm();
     await fireEvent.press(radio('1 week'));
     await fireEvent.press(radio('5 min'));
@@ -359,5 +359,72 @@ describe('goal form v2 (P6)', () => {
     await press('Save');
     await databaseChanged('study_plans');
     expect(getGoal(db, 'ja')).toMatchObject({ minutesPerDay: 25, reminderTimes: ['07:40'], finalCheck: true });
+  });
+});
+
+describe('final check (P7)', () => {
+  const lastDay = new Date(2026, 11, 6, 9).getTime(); // deadline: today + 2 = Dec 6
+
+  async function answer(grade: string) {
+    await press('Show answer');
+    await press(grade);
+  }
+
+  test('turned on in the form, it is offered on the last day; one pass; the result shows', async () => {
+    addCards(3, null);
+    await openToday();
+    await fireEvent.press(screen.getByTestId('set-goal'));
+    await act(async () => {});
+    for (let i = 0; i < 11; i++) await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
+    expect(screen.getByText('3 days, including today')).toBeOnTheScreen();
+    await fireEvent(screen.getByLabelText('Final check on the last day'), 'valueChange', true);
+    await press('Save');
+    await databaseChanged('study_plans');
+    expect(getGoal(db, 'ja')!.finalCheck).toBe(true);
+    expect(screen.queryByRole('button', { name: /Start the final check/ })).toBeNull();
+  });
+
+  test('on the last day: every card once ("Again" does not come back), then "recalled 2 of 3"', async () => {
+    addCards(3, null);
+    saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: addDays(today, 2), finalCheck: true }, T0);
+    mockClock.ms = lastDay;
+    await openToday();
+    await press('Start the final check (3 cards)');
+    expect(screen).toHavePathname('/study/session');
+    expect(screen.getByText('1 / 3')).toBeOnTheScreen();
+    await answer('Good');
+    await answer('Again');
+    await answer('Hard');
+    await databaseChanged('review_logs');
+    expect(screen.getByText('Final check done')).toBeOnTheScreen();
+    expect(screen.getByText('You recalled 2 of 3 cards.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Study again' })).toBeNull();
+
+    await press('Close');
+    await databaseChanged('study_sessions');
+    expect(screen.getByTestId('goal-final-result')).toHaveTextContent('Final check: recalled 2 of 3 cards.');
+    expect(screen.queryByRole('button', { name: /Start the final check/ })).toBeNull();
+  });
+
+  test('the check covers only the goal\'s cards and has no time limit', async () => {
+    const station = createFolder(db, '駅', T0);
+    addCards(2, station.id);
+    addCards(2, null);
+    setSessionMinutes(db, 5);
+    saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 2), finalCheck: true }, T0);
+    mockClock.ms = lastDay;
+    await openToday();
+    await press('Start the final check (2 cards)');
+    expect(screen.getByText('1 / 2')).toBeOnTheScreen();
+    expect(screen.queryByTestId('time-left')).toBeNull();
+  });
+
+  test('turned off, nothing about a final check appears on the last day', async () => {
+    addCards(3, null);
+    saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: addDays(today, 2) }, T0);
+    mockClock.ms = lastDay;
+    await openToday();
+    expect(screen.queryByRole('button', { name: /Start the final check/ })).toBeNull();
+    expect(screen.queryByTestId('goal-final-result')).toBeNull();
   });
 });

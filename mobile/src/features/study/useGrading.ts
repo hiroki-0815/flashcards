@@ -14,9 +14,9 @@ import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 export function useGradeCard() {
   const { t } = useTranslation();
   return useCallback(
-    (cardId: string, grade: ReviewGrade) => {
+    (cardId: string, grade: ReviewGrade, sessionId: string | null = null) => {
       try {
-        gradeCard(db, cardId, grade, new Date());
+        gradeCard(db, cardId, grade, new Date(), sessionId);
       } catch (e) {
         showToast(isAppError(e) ? t(`errors.${e.code}`) : t('common.unexpectedError'));
       }

@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 
 import { flattenTree } from '@/features/library/folderTree';
 import { useLibraryOverview } from '@/features/library/useFolders';
@@ -93,6 +93,7 @@ export function GoalFormScreen() {
     saved && saved.deadline >= today ? saved.deadline : addDays(today, 13),
   );
   const [minutes, setMinutes] = useState<number | null>(() => saved?.minutesPerDay ?? null);
+  const [finalCheck, setFinalCheck] = useState(() => saved?.finalCheck ?? false);
   const [error, setError] = useState<AppErrorCode | null>(null);
   const preview = useGoalPreview(scopes, deadline, minutes);
   const days = daysBetween(today, deadline) + 1;
@@ -136,9 +137,9 @@ export function GoalFormScreen() {
         scopes,
         deadline,
         minutesPerDay: minutes,
-        // Kept as they are: set elsewhere (reminders, final check).
+        finalCheck,
+        // Kept as they are: set elsewhere (reminders).
         reminderTimes: saved?.reminderTimes,
-        finalCheck: saved?.finalCheck,
       });
       showToast(t('goals.saved'));
       goBackOr('/');
@@ -271,6 +272,18 @@ export function GoalFormScreen() {
               />
             ))}
           </View>
+        </View>
+
+        <View className="gap-1">
+          <View className="flex-row items-center gap-3 rounded-xl bg-surface px-4 py-3">
+            <Text className="flex-1 text-lg text-ink">{t('goals.finalCheckLabel')}</Text>
+            <Switch
+              value={finalCheck}
+              onValueChange={setFinalCheck}
+              accessibilityLabel={t('goals.finalCheckLabel')}
+            />
+          </View>
+          <Text className="px-1 text-sm text-inkMuted">{t('goals.finalCheckHint')}</Text>
         </View>
 
         {preview.total > 0 ? (
