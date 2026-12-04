@@ -45,3 +45,28 @@ export function buildQueue(items: readonly QueueItem[], now: Date, newCardsLeft:
 
   return [...reviews, ...fresh].map((item) => item.id);
 }
+
+/**
+ * Every card, in study order: today's queue first (buildQueue), then cards not due yet (the
+ * one due soonest first), then new cards beyond today's allowance (oldest added first).
+ * Nothing is ever left out: a card answered "Easy" still comes, just later.
+ */
+export function orderAllCards(
+  items: readonly QueueItem[],
+  now: Date,
+  newCardsLeft: number,
+): string[] {
+  const today = buildQueue(items, now, newCardsLeft);
+  const inToday = new Set(today);
+  const rest = items.filter((item) => !inToday.has(item.id));
+  const time = (d: Date) => d.getTime();
+  const byThen = (a: number, b: number, idA: string, idB: string) =>
+    a - b || (idA < idB ? -1 : idA > idB ? 1 : 0);
+  const later = rest
+    .filter((item) => item.state !== 0)
+    .sort((a, b) => byThen(time(a.due), time(b.due), a.id, b.id));
+  const moreNew = rest
+    .filter((item) => item.state === 0)
+    .sort((a, b) => byThen(time(a.createdAt), time(b.createdAt), a.id, b.id));
+  return [...today, ...[...later, ...moreNew].map((item) => item.id)];
+}

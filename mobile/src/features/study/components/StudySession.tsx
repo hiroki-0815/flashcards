@@ -7,12 +7,10 @@ import { answerFeedback, flipFeedback, sessionEndFeedback } from '@/lib/haptics'
 import { goBackOr } from '@/lib/navigation';
 
 import { formatClock, secondsLeft } from '../sessionTimer';
-import { switchToPractice } from '../studyLinks';
+import { studyAgain } from '../studyLinks';
 import type { StudyScope } from '../studyQueueService';
-import type { StudyMode } from '../studySessionService';
 import { useGradeCard } from '../useGrading';
 import { useSessionClock, useSessionRun, useSessionStore } from '../useSessionRun';
-import { useScopeCardCount } from '../useStudyCards';
 import { useStudySession, type QueueStep } from '../useStudySession';
 import { AnswerButtons } from './AnswerButtons';
 import { FlipCard } from './FlipCard';
@@ -76,18 +74,9 @@ function EndScreen({
  * Full-screen study: one card at a time, built for one hand on a moving train. Where it is
  * gets saved after every answer, so an interruption can be resumed from Today.
  */
-export function StudySession({
-  scope,
-  mode,
-  resumeId,
-}: {
-  scope: StudyScope;
-  mode: StudyMode;
-  resumeId?: string;
-}) {
+export function StudySession({ scope, resumeId }: { scope: StudyScope; resumeId?: string }) {
   const { t } = useTranslation();
-  const run = useSessionRun(scope, mode, resumeId);
-  const scopeCardCount = useScopeCardCount(run.session.scope);
+  const run = useSessionRun(scope, resumeId);
   const gradeCard = useGradeCard();
   const store = useSessionStore();
   const [limitSec, setLimitSec] = useState(run.session.timeLimitSec);
@@ -168,22 +157,8 @@ export function StudySession({
       return {
         title: t('study.doneTitle'),
         message: t('study.doneMessage', { count: session.answeredCount }),
-        // Another round right away (from today's cards; a practice round is the last).
-        action:
-          run.session.mode === 'due'
-            ? { label: t('study.practiceAll'), onPress: () => switchToPractice(run.session.scope) }
-            : undefined,
-      };
-    }
-    if (scopeCardCount > 0) {
-      // Cards exist, none due today: offer extra practice.
-      return {
-        title: t('study.allDoneTitle'),
-        message: t('study.allDoneMessage'),
-        action: {
-          label: t('study.practiceAll'),
-          onPress: () => switchToPractice(run.session.scope),
-        },
+        // Another round right away, in a fresh order.
+        action: { label: t('study.studyAgain'), onPress: () => studyAgain(run.session.scope) },
       };
     }
     return { title: t('study.emptyTitle') };

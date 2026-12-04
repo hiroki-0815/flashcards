@@ -1,27 +1,25 @@
 import { router } from 'expo-router';
 
-import type { StudyMode, StudyScope } from './useStudyCards';
+import type { StudyScope } from './studyQueueService';
 
 /** The `folder` link value for the Inbox (it has no folder id). */
 export const INBOX_PARAM = 'inbox';
-/** The `mode` link value for practicing every card instead of today's. */
-export const PRACTICE_PARAM = 'all';
 
-function sessionLink(folderId: string | null | undefined, mode: StudyMode) {
-  const params: Record<string, string> = {};
-  if (folderId !== undefined) params.folder = folderId ?? INBOX_PARAM;
-  if (mode === 'all') params.mode = PRACTICE_PARAM;
-  return { pathname: '/study/session' as const, params };
+function sessionLink(folderId: string | null | undefined) {
+  return {
+    pathname: '/study/session' as const,
+    params: folderId === undefined ? {} : { folder: folderId ?? INBOX_PARAM },
+  };
 }
 
 /** Opens a study session: the whole library, or one folder (null = the Inbox). */
-export function openStudy(folderId?: string | null, mode: StudyMode = 'due') {
-  router.push(sessionLink(folderId, mode));
+export function openStudy(folderId?: string | null) {
+  router.push(sessionLink(folderId));
 }
 
-/** From a session with nothing due: practice every card of the same scope instead. */
-export function switchToPractice(scope: StudyScope) {
-  router.replace(sessionLink(scope.kind === 'library' ? undefined : scope.folderId, 'all'));
+/** After finishing: another round of the same cards, in a fresh order. */
+export function studyAgain(scope: StudyScope) {
+  router.replace(sessionLink(scope.kind === 'library' ? undefined : scope.folderId));
 }
 
 /** Continues an interrupted session where it stopped. */
@@ -30,9 +28,8 @@ export function resumeStudy(sessionId: string) {
 }
 
 /** Reads a session link's params back into what to study. */
-export function parseStudyParams(params: { folder?: string; mode?: string; resume?: string }): {
+export function parseStudyParams(params: { folder?: string; resume?: string }): {
   scope: StudyScope;
-  mode: StudyMode;
   resumeId?: string;
 } {
   return {
@@ -41,6 +38,5 @@ export function parseStudyParams(params: { folder?: string; mode?: string; resum
       params.folder === undefined
         ? { kind: 'library' }
         : { kind: 'folder', folderId: params.folder === INBOX_PARAM ? null : params.folder },
-    mode: params.mode === PRACTICE_PARAM ? 'all' : 'due',
   };
 }

@@ -78,7 +78,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Inbox for unsorted words | MVP-1 | done |
 | Nested folders, move and multi-select | MVP-1 | in progress (top-level folders done; nesting, moving and multi-select next) |
 | Custom order of folders and cards (drag and drop) | MVP-1 | planned |
-| Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | done (flip cards, Again/Hard/Good/Easy with spaced repetition, tries per card, today's due and new cards per library or folder, practice any time, timed sessions that resume, words read aloud offline, haptics, streak and progress on Today) |
+| Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | done (flip cards, Again/Hard/Good/Easy with spaced repetition, tries per card, each card's last answer (Again/Hard/Good/Easy) shown in the Library and search, every card each session in spaced-repetition order (due first), timed sessions that resume, words read aloud offline, haptics, streak and progress on Today) |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | in progress (search by word, reading or meaning, hiragana = katakana; filter by status and folder; sort; duplicate warnings next) |
 | App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | done |
@@ -96,6 +96,7 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-04 | Study never hides a card: every session goes through all cards (of the library or folder). Spaced repetition only sets the order: due today first, then new cards (20 a day), then the rest by due date. Replaces the earlier "today's cards only" rule and the separate Practice button | The learner wants every word to keep coming back, even after "Easy". Ordering still puts weak words first, and timed sessions mean the first minutes go where they matter most. |
 | 2026-12-04 | Sessions last 3, 5 or 10 minutes or have no limit (5 by default); only time with the app open counts, and time up never cuts off the card on screen. An interrupted session can be continued the same day; closing it on purpose ends it | Commute study comes in short, broken stretches: the clock must match the ride, not the time the phone spent in a pocket, and a call or a station stop must not lose the learner's place. |
 | 2026-12-04 | Study shows only today's cards: due reviews first, then up to 20 new cards a day; "Again" brings a card back in the same session; "Practice all cards" is always available, so learners can go through cards as often as they like. Answer buttons show no intervals; each card shows how many times it was tried | Short commute sessions should spend time where memory is weakest, and a daily limit on new words keeps future reviews manageable. The learner wants to see effort (tries), not scheduling details. |
 | 2026-12-03 | More learning languages must be addable later without reworking screens: each language's rules (name, Reading field, texts) live in one profile, and a missing entry fails the build | The user wants room to grow beyond Japanese and English; keeping language rules as data keeps each addition small and safe. |

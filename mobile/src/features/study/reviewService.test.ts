@@ -8,7 +8,7 @@ import { createCard, deleteCard, moveCard, updateCard } from '@/features/cards/c
 import { createFolder } from '@/features/library/folderService';
 import { isAppError } from '@/lib/errors';
 
-import { gradeCard, getProgress } from './reviewService';
+import { getLastGrades, gradeCard, getProgress } from './reviewService';
 import { countReviewLogs } from './reviewStateRepository';
 
 let db: Db;
@@ -105,4 +105,43 @@ test('progress and history survive editing, moving and deleting the card', () =>
   deleteCard(db, card.id, T2); // soft delete: history kept for sync and undo
   expect(countReviewLogs(db, card.id)).toBe(1);
   expect(stateRow(card.id)).toEqual(progress);
+});
+
+describe('the last answer given to each card', () => {
+  test('a card never answered has none', () => {
+    const card = createCard(db, { term: '改札' }, T0);
+    expect(getLastGrades(db, 'ja').has(card.id)).toBe(false);
+  });
+
+  test('the most recent answer wins, not the first or the best', () => {
+    const card = createCard(db, { term: '改札' }, T0);
+    gradeCard(db, card.id, 'easy', T1);
+    gradeCard(db, card.id, 'again', T2);
+    expect(getLastGrades(db, 'ja').get(card.id)).toBe('again');
+  });
+
+  test('answers are told apart per card', () => {
+    const a = createCard(db, { term: '改札' }, T0);
+    const b = createCard(db, { term: '駅' }, T0);
+    gradeCard(db, a.id, 'hard', T1);
+    gradeCard(db, b.id, 'good', T1);
+    gradeCard(db, a.id, 'easy', T2);
+    const grades = getLastGrades(db, 'ja');
+    expect([grades.get(a.id), grades.get(b.id)]).toEqual(['easy', 'good']);
+  });
+
+  test('two answers at the same moment: the one given last wins', () => {
+    const card = createCard(db, { term: '改札' }, T0);
+    gradeCard(db, card.id, 'again', T1);
+    gradeCard(db, card.id, 'good', T1);
+    expect(getLastGrades(db, 'ja').get(card.id)).toBe('good');
+  });
+
+  test('each learning language only has its own cards', () => {
+    const ja = createCard(db, { term: '改札' }, T0);
+    const en = createCard(db, { term: 'gate', language: 'en' }, T0);
+    gradeCard(db, ja.id, 'good', T1);
+    gradeCard(db, en.id, 'hard', T1);
+    expect([...getLastGrades(db, 'ja').keys()]).toEqual([ja.id]);
+  });
 });

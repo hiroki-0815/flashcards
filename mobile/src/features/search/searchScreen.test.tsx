@@ -158,3 +158,11 @@ describe('filters and order (5.2)', () => {
     expect(screen.getByText('No words fit these filters.')).toBeOnTheScreen();
   });
 });
+
+test('search results show each card’s last answer', async () => {
+  const card = createCard(db, { term: '改札' });
+  gradeCard(db, card.id, 'easy');
+  await openSearch();
+  await type('改札');
+  expect(screen.getByTestId('last-grade')).toHaveTextContent('Easy');
+});

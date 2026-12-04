@@ -10,7 +10,7 @@ import { useLiveRead } from '@/db/useLiveRead';
 import { now } from '@/lib/clock';
 
 import { elapsedOf, pauseTimer, resumeTimer, startTimer, type SessionTimer } from './sessionTimer';
-import { getAllCards, getDueCards, type StudyScope } from './studyQueueService';
+import { getStudyCards, type StudyScope } from './studyQueueService';
 import {
   endSession,
   findResumableSession,
@@ -18,14 +18,13 @@ import {
   saveSessionProgress,
   saveSessionTime,
   type SessionProgress,
-  type StudyMode,
 } from './studySessionService';
 
 /**
  * The cards and settings of one session, fixed when it starts (answers and edits elsewhere
  * never reshuffle it): a new session, or a resumed one (`resumeId`).
  */
-export function useSessionRun(scope: StudyScope, mode: StudyMode, resumeId?: string) {
+export function useSessionRun(scope: StudyScope, resumeId?: string) {
   const language = useLearningLanguage();
   const [run] = useState((): { cards: Card[]; session: SessionProgress } => {
     if (resumeId) {
@@ -33,15 +32,15 @@ export function useSessionRun(scope: StudyScope, mode: StudyMode, resumeId?: str
       if (loaded) return loaded;
     }
     const minutes = getSettings(db).sessionMinutes;
-    const cards =
-      mode === 'all' ? getAllCards(db, scope, language) : getDueCards(db, scope, language);
+    const cards = getStudyCards(db, scope, language, now());
     return {
       cards,
       session: {
         id: newId(),
         language,
         scope,
-        mode,
+        // Every session now goes through all cards in study order ('all' was the old practice mode).
+        mode: 'due',
         timeLimitSec: minutes === null ? null : minutes * 60,
         startedAt: now(),
         cardIds: cards.map((c) => c.id),

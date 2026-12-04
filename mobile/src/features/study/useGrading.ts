@@ -6,8 +6,9 @@ import { useLiveRead } from '@/db/useLiveRead';
 import { isAppError } from '@/lib/errors';
 import { showToast } from '@/lib/toast';
 
-import { getProgress, gradeCard } from './reviewService';
+import { getLastGrades, getProgress, gradeCard } from './reviewService';
 import type { ReviewGrade } from './scheduler';
+import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 
 /** Saves an answer. If the card was deleted meanwhile, says so; the session goes on. */
 export function useGradeCard() {
@@ -27,4 +28,10 @@ export function useGradeCard() {
 /** A card's learning progress, live (e.g. tries and next review on the card screen). */
 export function useCardProgress(cardId: string) {
   return useLiveRead(() => getProgress(db, cardId), ['review_states'], cardId);
+}
+
+/** The last answer given to each card of the language being learned (live). */
+export function useLastGrades() {
+  const language = useLearningLanguage();
+  return useLiveRead(() => getLastGrades(db, language), ['review_logs'], language);
 }

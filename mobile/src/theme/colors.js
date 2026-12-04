@@ -8,5 +8,9 @@ module.exports = {
   line: '#e2e8f0', // borders, dividers (slate-200)
   surface: '#ffffff', // backgrounds
   field: '#f1f5f9', // input backgrounds (slate-100)
-  danger: '#dc2626', // error text (red-600)
+  danger: '#dc2626', // error text, the "Again" answer (red-600)
+  // The last answer given to a card (labels in card lists).
+  gradeHard: '#d97706', // amber-600
+  gradeGood: '#16a34a', // green-600
+  gradeEasy: '#2563eb', // blue-600
 };

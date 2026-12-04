@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 import { db } from '@/db/client';
 import { useLiveRead } from '@/db/useLiveRead';
 import { countAllCards } from '@/features/cards/cardService';
@@ -7,7 +5,7 @@ import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 import { now } from '@/lib/clock';
 
 import { getTodayStats } from './statsService';
-import { getAllCards, type StudyScope } from './studyQueueService';
+import type { StudyScope } from './studyQueueService';
 
 export type { StudyScope };
 export type { StudyMode } from './studySessionService';
@@ -23,11 +21,4 @@ export function useTodayStats() {
 export function useLibraryCardCount() {
   const language = useLearningLanguage();
   return useLiveRead(() => countAllCards(db, language), ['cards'], language);
-}
-
-/** How many cards a scope has at all (read once). */
-export function useScopeCardCount(scope: StudyScope) {
-  const language = useLearningLanguage();
-  const [count] = useState(() => getAllCards(db, scope, language).length);
-  return count;
 }

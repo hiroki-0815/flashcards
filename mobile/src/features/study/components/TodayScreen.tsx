@@ -86,33 +86,24 @@ export function TodayScreen() {
       <View className="gap-3">
         <SessionLengthPicker />
         {dueCount > 0 ? (
-          <>
-            <View className="items-center gap-0.5">
-              <Text className="text-center text-lg text-inkMuted">
-                {t('today.dueCount', { count: dueCount })}
-              </Text>
-              <Text testID="due-breakdown" className="text-center text-sm text-subtle">
-                {t('today.dueBreakdown', { reviews: stats.reviewsDue, fresh: stats.newDue })}
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => openStudy()}
-              accessibilityRole="button"
-              className="items-center rounded-2xl bg-ink py-5 active:opacity-80"
-            >
-              <Text className="text-lg font-semibold text-surface">{t('today.startStudying')}</Text>
-            </Pressable>
-          </>
+          <View className="items-center gap-0.5">
+            <Text className="text-center text-lg text-inkMuted">
+              {t('today.dueCount', { count: dueCount })}
+            </Text>
+            <Text testID="due-breakdown" className="text-center text-sm text-subtle">
+              {t('today.dueBreakdown', { reviews: stats.reviewsDue, fresh: stats.newDue })}
+            </Text>
+          </View>
         ) : (
           <Text className="text-center text-lg text-inkMuted">{t('today.allDone')}</Text>
         )}
-        {/* Always available: going through cards again, any number of times a day. */}
+        {/* Always available: a session goes through every card, today's first. */}
         <Pressable
-          onPress={() => openStudy(undefined, 'all')}
+          onPress={() => openStudy()}
           accessibilityRole="button"
-          className="items-center rounded-2xl border border-line bg-surface py-5 active:opacity-80"
+          className="items-center rounded-2xl bg-ink py-5 active:opacity-80"
         >
-          <Text className="text-lg font-semibold text-ink">{t('study.practiceAll')}</Text>
+          <Text className="text-lg font-semibold text-surface">{t('today.startStudying')}</Text>
         </Pressable>
       </View>
 

@@ -9,7 +9,7 @@ export const today: JapaneseTranslation['today'] = {
   keepStreak: '今日も学習して記録をつなげよう',
   studiedToday: '今日学習したカード',
   learned: '覚えたカード',
-  allDone: '今日の学習は完了です！',
+  allDone: '今日の復習は完了です。続けて学習することもできます。',
   startStudying: '学習をはじめる',
   byFolder: 'フォルダごとに学習',
   studyPlace: '「{{name}}」を学習',

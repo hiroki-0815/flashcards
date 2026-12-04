@@ -6,6 +6,7 @@ import { FlatList, Text, TextInput, View } from 'react-native';
 
 import { CardListItem } from '@/features/cards/components/CardListItem';
 import { useLibraryOverview } from '@/features/library/useFolders';
+import { useLastGrades } from '@/features/study/useGrading';
 import colors from '@/theme/colors';
 
 import {
@@ -32,6 +33,7 @@ export function SearchScreen() {
   const [sort, setSort] = useState<Sort | null>(null);
   const options = { query, status, folder, sort };
   const results = useSearch(options);
+  const lastGrades = useLastGrades();
   const searching = query.trim() !== '';
   const browsing = isBrowsing(options);
   const { folders } = useLibraryOverview();
@@ -51,6 +53,7 @@ export function SearchScreen() {
         <CardListItem
           card={item.card}
           place={item.folderName ?? t('library.inboxTitle')}
+          lastGrade={lastGrades.get(item.card.id)}
           onPress={() => router.push({ pathname: '/card/[id]', params: { id: item.card.id } })}
         />
       )}

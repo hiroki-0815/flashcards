@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { FlatList, Pressable, Text, View } from 'react-native';
 
 import { openStudy } from '@/features/study/studyLinks';
+import { useLastGrades } from '@/features/study/useGrading';
 import colors from '@/theme/colors';
 
 import { useFolderCards } from '../useFolderCards';
@@ -20,6 +21,7 @@ type Props = {
 export function CardList({ folderId }: Props) {
   const { t } = useTranslation();
   const cards = useFolderCards(folderId);
+  const lastGrades = useLastGrades();
   const isInbox = folderId === null;
 
   return (
@@ -32,6 +34,7 @@ export function CardList({ folderId }: Props) {
       renderItem={({ item }) => (
         <CardListItem
           card={item}
+          lastGrade={lastGrades.get(item.id)}
           onPress={() => router.push({ pathname: '/card/[id]', params: { id: item.id } })}
         />
       )}

@@ -9,7 +9,7 @@ export const today = {
   keepStreak: 'Study today to keep it going',
   studiedToday: 'studied today',
   learned: 'learned',
-  allDone: 'All done for today!',
+  allDone: 'All caught up for today. You can still go through your cards.',
   startStudying: 'Start studying',
   byFolder: 'Study a folder',
   studyPlace: 'Study {{name}}',

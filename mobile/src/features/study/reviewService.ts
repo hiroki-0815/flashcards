@@ -1,5 +1,6 @@
 // Study rules (core layer): grading a card. Scheduling math lives in scheduler.ts.
 import { newId } from '@/db/ids';
+import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { findActiveCard } from '@/features/cards/cardRepository';
 import { AppError } from '@/lib/errors';
@@ -7,6 +8,7 @@ import { AppError } from '@/lib/errors';
 import {
   findReviewState,
   insertReviewLog,
+  listLastRatings,
   saveReviewState,
   type ReviewStateRow,
 } from './reviewStateRepository';
@@ -64,4 +66,21 @@ export function gradeCard(db: Db, cardId: string, grade: ReviewGrade, now: Date 
     });
     return progress;
   });
+}
+
+const GRADE_OF_RATING: Record<number, ReviewGrade> = {
+  1: 'again',
+  2: 'hard',
+  3: 'good',
+  4: 'easy',
+};
+
+/** The last answer given to each card of a language (cards never answered are absent). */
+export function getLastGrades(db: Db, language: LearningLanguage): Map<string, ReviewGrade> {
+  const grades = new Map<string, ReviewGrade>();
+  for (const [cardId, rating] of listLastRatings(db, language)) {
+    const grade = GRADE_OF_RATING[rating];
+    if (grade) grades.set(cardId, grade);
+  }
+  return grades;
 }

@@ -1,5 +1,11 @@
 // Task 4.4: what a session studies today. Times are in the phone's local time zone.
-import { buildQueue, NEW_CARDS_PER_DAY, startOfLocalDay, type QueueItem } from './queue';
+import {
+  buildQueue,
+  NEW_CARDS_PER_DAY,
+  orderAllCards,
+  startOfLocalDay,
+  type QueueItem,
+} from './queue';
 
 // 9:00 local on 4 Dec 2026.
 const NOW = new Date(2026, 11, 4, 9, 0);
@@ -72,4 +78,38 @@ test('equal times keep a stable order (by id), so the queue never shuffles', () 
 test('the day starts at local midnight', () => {
   expect(startOfLocalDay(at(4, 23, 59))).toEqual(at(4, 0, 0));
   expect(startOfLocalDay(at(5, 0, 0))).toEqual(at(5, 0, 0));
+});
+
+describe('orderAllCards: every card, today’s first', () => {
+  test('nothing is ever left out, whatever its due date or the new-card limit', () => {
+    const items = [
+      studied('later', at(20, 8)),
+      fresh('n1', at(2, 0)),
+      fresh('n2', at(3, 0)),
+      studied('today', at(4, 7)),
+    ];
+    expect(orderAllCards(items, NOW, 1).sort()).toEqual(['later', 'n1', 'n2', 'today']);
+  });
+
+  test('order: due today, new within the limit, not yet due (soonest first), then extra new cards', () => {
+    const items = [
+      fresh('extra-new', at(3, 0)),
+      studied('next-month', at(30, 8)),
+      studied('tomorrow', at(5, 8)),
+      fresh('new', at(2, 0)),
+      studied('due', at(4, 6)),
+    ];
+    expect(orderAllCards(items, NOW, 1)).toEqual([
+      'due',
+      'new',
+      'tomorrow',
+      'next-month',
+      'extra-new',
+    ]);
+  });
+
+  test('with nothing due today, the soonest cards come first', () => {
+    const items = [studied('b', at(9, 8)), studied('a', at(6, 8))];
+    expect(orderAllCards(items, NOW, 0)).toEqual(['a', 'b']);
+  });
 });

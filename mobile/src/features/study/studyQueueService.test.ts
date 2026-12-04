@@ -8,7 +8,7 @@ import { createFolder } from '@/features/library/folderService';
 
 import { NEW_CARDS_PER_DAY } from './queue';
 import { gradeCard, getProgress } from './reviewService';
-import { countDueCards, getAllCards, getDueCards, type StudyScope } from './studyQueueService';
+import { countDueCards, getDueCards, getStudyCards, type StudyScope } from './studyQueueService';
 
 let db: Db;
 let sqlite: DatabaseSync;
@@ -118,10 +118,27 @@ test('a card without a progress row (should not happen) is studied as a new card
   expect(terms(getDueCards(db, LIBRARY, 'ja', NOW))).toEqual(['改札']);
 });
 
-test('practice mode has every card of the scope, even when none is due', () => {
-  const a = createCard(db, { term: '改札' }, at(1, 8));
-  createCard(db, { term: '駅' }, at(1, 9));
+test('a session goes through every card: today’s first, then cards not due yet, then more new cards', () => {
+  const learned = createCard(db, { term: '改札' }, at(1, 8));
+  gradeCard(db, learned.id, 'easy', at(3, 8)); // yesterday: not due for days
+  const fresh = Array.from({ length: NEW_CARDS_PER_DAY + 2 }, (_, i) =>
+    createCard(db, { term: `w${String(i).padStart(2, '0')}` }, at(2, 8, i)),
+  );
+  const order = terms(getStudyCards(db, LIBRARY, 'ja', NOW));
+  expect(order).toHaveLength(fresh.length + 1); // nothing left out
+  expect(order.slice(0, NEW_CARDS_PER_DAY)).toEqual(
+    fresh.slice(0, NEW_CARDS_PER_DAY).map((c) => c.term),
+  );
+  expect(order[NEW_CARDS_PER_DAY]).toBe('改札'); // "Easy" card: still there, after today's
+  expect(order.slice(NEW_CARDS_PER_DAY + 1)).toEqual(['w20', 'w21']);
+});
+
+test('a folder session goes through all of that folder’s cards, due or not', () => {
+  const station = createFolder(db, '駅', at(1, 8));
+  const a = createCard(db, { term: '改札', folderId: station.id }, at(1, 8));
   gradeCard(db, a.id, 'easy', at(4, 8));
-  expect(terms(getDueCards(db, LIBRARY, 'ja', NOW))).toEqual(['駅']);
-  expect(terms(getAllCards(db, LIBRARY, 'ja'))).toEqual(['改札', '駅']);
+  createCard(db, { term: 'お茶' }, at(1, 8));
+  expect(terms(getStudyCards(db, { kind: 'folder', folderId: station.id }, 'ja', NOW))).toEqual([
+    '改札',
+  ]);
 });

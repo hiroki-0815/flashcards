@@ -1,7 +1,7 @@
 // Data access for learning progress (review_states) and the answer history (review_logs).
-import { count, eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 
-import { reviewLogs, reviewStates } from '@/db/schema';
+import { reviewLogs, reviewStates, type LearningLanguage } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
 
 export type ReviewStateRow = typeof reviewStates.$inferSelect;
@@ -35,4 +35,19 @@ export function countReviewLogs(db: DbOrTx, cardId: string): number {
     db.select({ value: count() }).from(reviewLogs).where(eq(reviewLogs.cardId, cardId)).get()
       ?.value ?? 0
   );
+}
+
+/** The rating (1 Again … 4 Easy) of each card's most recent answer, for one language. */
+export function listLastRatings(db: DbOrTx, language: LearningLanguage): Map<string, number> {
+  // Latest answer per card; on equal times the row written last wins.
+  const rows = db.all<{ cardId: string; rating: number }>(sql`
+    SELECT card_id AS cardId, rating FROM (
+      SELECT l.card_id, l.rating,
+             ROW_NUMBER() OVER (PARTITION BY l.card_id ORDER BY l.reviewed_at DESC, l.rowid DESC) AS n
+      FROM review_logs l
+      JOIN cards c ON c.id = l.card_id
+      WHERE c.language = ${language}
+    ) WHERE n = 1
+  `);
+  return new Map(rows.map((row) => [row.cardId, row.rating]));
 }
