@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { answerFeedback, flipFeedback, sessionEndFeedback } from '@/lib/haptics';
 import { goBackOr } from '@/lib/navigation';
 
 import { formatClock, secondsLeft } from '../sessionTimer';
@@ -113,17 +114,25 @@ export function StudySession({
     run.cards,
     (card, grade, next) => {
       gradeCard(card.id, grade);
+      answerFeedback();
       const elapsedMs = elapsed();
       const finished = next.index >= next.queue.length;
       // The card on screen is always finished; time's up shows after its answer.
       const over = !finished && limitSec !== null && elapsedMs >= limitSec * 1000;
       saveStep(next, elapsedMs, finished || over);
       if (over) setTimeUp(true);
-      if (finished || over) setStopped(true);
+      if (finished || over) {
+        setStopped(true);
+        sessionEndFeedback();
+      }
     },
     run.session.position,
   );
   const ended = session.finished || timeUp;
+  const flip = () => {
+    flipFeedback();
+    session.flip();
+  };
   const left = secondsLeft(limitSec, elapsed());
 
   const close = () => {
@@ -216,11 +225,11 @@ export function StudySession({
       </View>
       {session.card && !timeUp ? (
         <View className="flex-1 gap-4 p-4">
-          <FlipCard card={session.card} flipped={session.flipped} onFlip={session.flip} />
+          <FlipCard card={session.card} flipped={session.flipped} onFlip={flip} />
           {session.flipped ? (
             <AnswerButtons onAnswer={session.answer} />
           ) : (
-            <BottomButton label={t('study.showAnswer')} onPress={session.flip} />
+            <BottomButton label={t('study.showAnswer')} onPress={flip} />
           )}
         </View>
       ) : (

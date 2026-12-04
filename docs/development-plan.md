@@ -206,9 +206,9 @@ Decided 2026-12-03 (see docs/product.md decision log). Do before more folder wor
 #### Adding a learning language
 Everything that differs per language is data, and the typecheck fails until a new language has all of it:
 1. Add its code to `LEARNING_LANGUAGES` in `mobile/src/db/schema.ts`, then `pnpm db:generate` (the generated migration widens the language CHECK; existing data is untouched).
-2. Add its profile in `mobile/src/lib/languages.ts`: its own name (`NATIVE_NAMES`) and its Reading rule (`null` if the language has none).
+2. Add its profile in `mobile/src/lib/languages.ts`: its own name (`NATIVE_NAMES`), its Reading rule (`null` if the language has none) and its voice (`speechLanguage`, e.g. `ko-KR`).
 3. Add its texts under its code in both UI languages: `cardForm.byLanguage.<code>` (placeholders, example label) and `welcome.learn.<code>`.
-4. Later phases add their per-language parts to the same profile (text-to-speech voice in Phase 4, AI prompt in Phase 7).
+4. Later phases add their per-language parts to the same profile (AI prompt in Phase 7).
 
 The learner's own language (meanings, translations) currently follows from the learning language (Japanese ↔ English). A third language needs that choice made explicit first: a decision for `docs/product.md`.
 
@@ -233,7 +233,7 @@ Moved ahead of the remaining folder tasks (3.2, 3.4–3.7) on 2026-12-03: testin
 - [x] **4.3** Rating writes `review_states` and `review_logs` (one history row per try, all or nothing). After the flip: Again / Hard / Good / Easy (no interval labels: the learner asked for none) and which try this is; a double tap grades once. The card screen shows tries and times forgotten.
 - [x] **4.4** Queues (`queue.ts`, `studyQueueService.ts`): studied cards due before the end of the local day (most overdue first), then up to 20 new cards a day per language (oldest added first; new cards started today count). "Again" puts the card back at the end of the session. Today's headline shows the due count; folders without cards are not listed; folder rows keep showing their total card count (it never drops while studying, at the learner's request); "Practice all cards" (`?mode=all`, answers still count) is always on Today and after a session, so cards can be studied again the same day. Folder scope is the folder's own cards: include subfolders when 3.2 adds them.
 - [x] **4.5** Timed sessions and resuming after interruption. Today picks 3 / 5 / 10 min / No limit (remembered, 5 by default); only time with the app open counts; when time is up the card on screen is finished first, then "Time's up!" with Keep going. Where a session is gets saved to `study_sessions` after each answer; Today offers "Continue where you left off" the same day (Discard to drop it). Closing on purpose, finishing or time up ends it; deleted cards are skipped on resume.
-- [ ] **4.6** Text-to-speech button with the Japanese voice, and haptics.
+- [x] **4.6** Speaker buttons (`expo-speech`, built-in voices, offline) on the back of the study card (word and each example) and on the card screen; not on the front (it would give away the reading). Japanese is said by its saved reading; each language's voice is `speechLanguage` in `lib/languages.ts`; an exact-region and Enhanced voice is preferred. Plays with the silent switch on (`expo-audio` `playsInSilentMode`). Haptics: flip, answer, session end.
 - [ ] **4.7** Today screen: due and new counts, a streak, simple progress.
 - [x] ~~**4.8** Language setting in Settings~~ → moved to **2B.2**.
   - ✅ A 5-minute session on the train, offline, one-handed. Kill the app mid-session, and it resumes.

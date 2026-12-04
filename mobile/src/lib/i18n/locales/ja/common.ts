@@ -1,6 +1,7 @@
 import type { JapaneseTranslation } from '../types';
 
 export const common: JapaneseTranslation['common'] = {
+  speak: '「{{text}}」を読み上げる',
   close: '閉じる',
   cancel: 'キャンセル',
   delete: '削除',

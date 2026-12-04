@@ -1,4 +1,5 @@
 export const common = {
+  speak: 'Say “{{text}}” aloud',
   close: 'Close',
   cancel: 'Cancel',
   delete: 'Delete',

@@ -7,7 +7,9 @@ import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { PlaceholderScreen } from '@/components/ui/PlaceholderScreen';
 import { usePickFolder } from '@/features/library/usePickFolder';
+import { SpeakButton } from '@/components/ui/SpeakButton';
 import { CardProgressLine } from '@/features/study/components/CardProgressLine';
+import { spokenForm } from '@/lib/speech';
 import { useFolder, useFolderActions } from '@/features/library/useFolders';
 import { isAppError } from '@/lib/errors';
 import { showToast } from '@/lib/toast';
@@ -119,9 +121,15 @@ export function CardDetail({ id }: Props) {
         </Pressable>
 
         <View className="gap-1">
-          <Text selectable className="text-4xl font-bold text-ink">
-            {card.term}
-          </Text>
+          <View className="flex-row items-center gap-3">
+            <Text selectable className="shrink text-4xl font-bold text-ink">
+              {card.term}
+            </Text>
+            <SpeakButton
+              text={spokenForm(card.term, card.reading, card.language)}
+              language={card.language}
+            />
+          </View>
           {card.reading ? (
             <Text selectable className="text-lg text-inkMuted">
               {card.reading}

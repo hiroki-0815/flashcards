@@ -21,10 +21,12 @@ export type LanguageProfile = {
    * field open for this word; otherwise it waits behind "+ Add reading".
    */
   reading: { openFor: (term: string) => boolean } | null;
+  /** Voice language for reading words aloud (IETF tag, as iOS names its voices). */
+  speechLanguage: string;
 };
 
 export const LANGUAGE_PROFILES: Record<LearningLanguage, LanguageProfile> = {
   // Kana-only words (カメラ, ありがとう) are their own reading; kanji words need one.
-  ja: { nativeName: NATIVE_NAMES.ja, reading: { openFor: containsKanji } },
-  en: { nativeName: NATIVE_NAMES.en, reading: null },
+  ja: { nativeName: NATIVE_NAMES.ja, reading: { openFor: containsKanji }, speechLanguage: 'ja-JP' },
+  en: { nativeName: NATIVE_NAMES.en, reading: null, speechLanguage: 'en-US' },
 };

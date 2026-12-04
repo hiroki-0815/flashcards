@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Animated, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { SpeakButton } from '@/components/ui/SpeakButton';
 import type { Card } from '@/features/cards/cardService';
+import { spokenForm } from '@/lib/speech';
 
 import { useCardProgress } from '../useGrading';
 
@@ -85,12 +87,19 @@ function Back({ card }: { card: Card }) {
           <Text className="text-center text-xl text-inkMuted">{card.reading}</Text>
         ) : null}
       </View>
+      <SpeakButton
+        text={spokenForm(card.term, card.reading, card.language)}
+        language={card.language}
+      />
       {card.meaning ? <Text className="text-center text-2xl text-ink">{card.meaning}</Text> : null}
       {card.examples.length > 0 ? (
         <View className="items-center gap-3">
           {card.examples.map((example, i) => (
             <View key={i} className="items-center gap-0.5">
-              <Text className="text-center text-lg text-ink">{example.sentence}</Text>
+              <View className="flex-row items-center gap-2">
+                <Text className="shrink text-center text-lg text-ink">{example.sentence}</Text>
+                <SpeakButton text={example.sentence} language={card.language} size="small" />
+              </View>
               {example.translation ? (
                 <Text className="text-center text-base text-inkMuted">{example.translation}</Text>
               ) : null}

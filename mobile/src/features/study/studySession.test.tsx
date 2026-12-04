@@ -3,7 +3,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import * as Haptics from 'expo-haptics';
 import { Stack } from 'expo-router';
+import * as Speech from 'expo-speech';
 import { renderRouter } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 
@@ -496,5 +498,74 @@ describe('studying the same cards again the same day', () => {
     await press('Show answer');
     await answer('Good');
     expect(getProgress(db, getCardId('改札')).reps).toBe(2); // both rounds count as tries
+  });
+});
+
+describe('reading aloud and haptics (4.6)', () => {
+  const said = () => jest.mocked(Speech.speak).mock.calls.map(([text, o]) => [text, o?.language]);
+  beforeEach(() => jest.clearAllMocks());
+
+  test('the front has no speaker: hearing the word would give away its reading', async () => {
+    addKaisatsu();
+    await startStudying();
+    expect(screen.queryByRole('button', { name: /aloud/ })).toBeNull();
+  });
+
+  test('on the back, the speaker says the word by its reading in a Japanese voice', async () => {
+    addKaisatsu();
+    await startStudying();
+    await press('Show answer');
+    await press('Say “かいさつ” aloud');
+    expect(said()).toEqual([['かいさつ', 'ja-JP']]);
+  });
+
+  test('each example sentence can be heard too', async () => {
+    addKaisatsu();
+    await startStudying();
+    await press('Show answer');
+    await press('Say “改札で待ってて。” aloud');
+    expect(said()).toEqual([['改札で待ってて。', 'ja-JP']]);
+  });
+
+  test('tapping the speaker does not turn the card back over', async () => {
+    addKaisatsu();
+    await startStudying();
+    await press('Show answer');
+    await press('Say “かいさつ” aloud');
+    expect(back()).toBeOnTheScreen();
+  });
+
+  test('an English card is said in an English voice', async () => {
+    setLearningLanguage(db, 'en');
+    createCard(db, { term: 'ticket gate', language: 'en' });
+    await startStudying();
+    await press('Show answer');
+    await press('Say “ticket gate” aloud');
+    expect(said()).toEqual([['ticket gate', 'en-US']]);
+  });
+
+  test('the card screen has a speaker for the word', async () => {
+    const card = addKaisatsu();
+    await openToday(`/card/${card.id}`);
+    await press('Say “かいさつ” aloud');
+    expect(said()).toEqual([['かいさつ', 'ja-JP']]);
+  });
+
+  test('a flip, each answer and the end of the session can be felt', async () => {
+    addKaisatsu();
+    await startStudying();
+    await press('Show answer');
+    expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
+    await answer('Good');
+    expect(jest.mocked(Haptics.impactAsync).mock.calls).toEqual([['light']]);
+    expect(jest.mocked(Haptics.notificationAsync).mock.calls).toEqual([['success']]);
+  });
+
+  test('a tap on the card itself to flip is felt too', async () => {
+    addKaisatsu();
+    await startStudying();
+    await fireEvent.press(front()!);
+    await act(async () => {});
+    expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
   });
 });
