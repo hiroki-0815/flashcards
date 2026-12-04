@@ -1,7 +1,13 @@
 {
   "tasks": {
-    "check": "deno check _shared/*.ts ping/*.ts",
-    "test": "deno test --allow-env _shared ping"
+    "check": "deno check _shared/*.ts ping/*.ts generate-card/*.ts",
+    "test": "deno test --allow-env _shared ping generate-card"
   },
-  "lint": { "rules": { "tags": ["recommended"] } }
+  "lint": {
+    "rules": {
+      "tags": [
+        "recommended"
+      ]
+    }
+  }
 }

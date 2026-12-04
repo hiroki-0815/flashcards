@@ -257,7 +257,10 @@ Moved ahead of the remaining folder tasks (3.2, 3.4–3.7) on 2026-12-03: testin
   - ✅ The app calls the function. A request without sign-in is rejected (401). No private key appears in the app bundle.
 
 ### Phase 7: AI-assisted manual entry
-- [ ] **7.1** Edge Function `generate-card`: word in; reading, meaning, examples and nuance out. Gemini JSON output format plus zod checks.
+- [x] **7.1** Edge Function `generate-card`: word in; reading, meaning, examples and nuance out. Gemini JSON output format plus zod checks.
+  - Spec `docs/api/generate-card.md`. Request `{ term (1–200), language, reading? }`; explanations in the *other* language (learning Japanese → English, learning English → Japanese). Answer checked with zod (meaning ≤ 120, 1–3 examples, nuance ≤ 300 or null); English reading always null; a learner's reading is kept; an AI reading still in kanji is dropped. Limits: 10/min and 100/day per user. Errors add `request/invalid` (400), `ai/failed` (502), `ai/unavailable` (503: Gemini 429/5xx/timeout 20 s).
+  - `_shared/gemini.ts` is the only file that talks to Gemini (REST `generateContent`, `responseJsonSchema`, key in the `x-goog-api-key` header). Model `gemini-3.5-flash-lite` (stable, free tier).
+  - Live check on the cloud (2026-12-04): 改札, カメラ, a full sentence, 生 with reading なま, and "take off" (learning English) all answered correctly in ~1 s (first call 3.5 s, cold start). Quality is good but not perfect (one slightly unnatural example), as expected for a suggestion the learner edits.
 - [ ] **7.2** "Fill with AI" button in the new-card form; fields stay editable; full sentences supported.
   - ✅ Works online, shows a clear message offline, and manual entry still works.
 

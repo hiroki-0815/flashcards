@@ -5,12 +5,18 @@ export type ApiErrorCode =
   | 'auth/required'
   | 'rate/limited'
   | 'request/method'
+  | 'request/invalid'
+  | 'ai/failed'
+  | 'ai/unavailable'
   | 'server/unexpected';
 
 const STATUS: Record<ApiErrorCode, number> = {
   'auth/required': 401,
   'rate/limited': 429,
   'request/method': 405,
+  'request/invalid': 400,
+  'ai/failed': 502,
+  'ai/unavailable': 503,
   'server/unexpected': 500,
 };
 
