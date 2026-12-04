@@ -59,3 +59,24 @@ export function countCardsFirstStudiedSince(
       .get()?.value ?? 0
   );
 }
+
+/** Ids of cards of a language that got their first answer since `since`. */
+export function listCardsFirstStudiedSince(
+  db: DbOrTx,
+  language: LearningLanguage,
+  since: Date,
+): Set<string> {
+  const rows = db
+    .selectDistinct({ id: reviewLogs.cardId })
+    .from(reviewLogs)
+    .innerJoin(cards, eq(cards.id, reviewLogs.cardId))
+    .where(
+      and(
+        eq(cards.language, language),
+        eq(reviewLogs.stateBefore, 0),
+        gte(reviewLogs.reviewedAt, since),
+      ),
+    )
+    .all();
+  return new Set(rows.map((row) => row.id));
+}

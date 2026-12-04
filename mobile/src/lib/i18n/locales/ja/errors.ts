@@ -9,6 +9,8 @@ export const errors: JapaneseTranslation['errors'] = {
   'folder/name-too-long': 'フォルダ名は50文字までです。',
   'folder/name-taken': '同じ名前のフォルダがすでにあります。',
   'folder/too-deep': 'フォルダは5階層までしか作れません。',
+  'goal/no-cards': 'ここにはまだカードがありません。カードを追加するか、別の場所を選んでください。',
+  'goal/deadline-past': '今日以降の日付を選んでください。',
   'server/unreachable': 'サーバーに接続できません。通信環境を確認して、もう一度お試しください。',
   'server/signed-out': 'サーバーでこの端末を確認できませんでした。もう一度お試しください。',
   'server/rate-limited': 'リクエストが多すぎます。しばらく待ってから、もう一度お試しください。',

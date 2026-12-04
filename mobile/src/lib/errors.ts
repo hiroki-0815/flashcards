@@ -11,6 +11,8 @@ export type AppErrorCode =
   | 'folder/name-too-long'
   | 'folder/name-taken'
   | 'folder/too-deep'
+  | 'goal/no-cards'
+  | 'goal/deadline-past'
   // Calling the server (Edge Functions).
   | 'server/unreachable'
   | 'server/signed-out'

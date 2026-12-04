@@ -10,6 +10,8 @@ export const errors = {
   'folder/name-too-long': 'Folder names can be up to 50 characters.',
   'folder/name-taken': 'A folder with this name already exists.',
   'folder/too-deep': 'Folders can only go 5 levels deep.',
+  'goal/no-cards': 'This place has no cards yet. Add some, or pick another place.',
+  'goal/deadline-past': 'Pick today or a later day.',
   'server/unreachable': "Can't reach the server. Check your connection and try again.",
   'server/signed-out': "Couldn't confirm this device with the server. Please try again.",
   'server/rate-limited': 'Too many requests. Please wait a while and try again.',

@@ -2,25 +2,17 @@
 import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import type { Card } from '@/features/cards/cardRepository';
-import { activeSubtreeIds } from '@/features/library/folderRepository';
+import { newCardsPerDay } from '@/features/goals/goalService';
 
-import { buildQueue, NEW_CARDS_PER_DAY, orderAllCards, startOfLocalDay } from './queue';
+import { buildQueue, orderAllCards, startOfLocalDay } from './queue';
+import { scopeFolders as folderOf, type StudyScope } from './studyScope';
 import { countCardsFirstStudiedSince, listCardsWithProgress } from './studyQueueRepository';
 
-/** What a session studies: the whole library, or one folder and its subfolders (null = the Inbox). */
-export type StudyScope = { kind: 'library' } | { kind: 'folder'; folderId: string | null };
-
-/** A folder is studied with everything below it (3.2); null = the Inbox. */
-const folderOf = (db: Db, scope: StudyScope) =>
-  scope.kind === 'library'
-    ? undefined
-    : scope.folderId === null
-      ? null
-      : activeSubtreeIds(db, scope.folderId);
+export type { StudyScope };
 
 /**
  * Today's cards for a scope, in study order: due reviews, then new cards. New cards share one
- * daily allowance per language, whichever folder they are studied from.
+ * daily allowance per language, whichever folder they are studied from (raised by a goal).
  */
 export function getDueCards(
   db: Db,
@@ -30,7 +22,8 @@ export function getDueCards(
 ): Card[] {
   const rows = listCardsWithProgress(db, language, folderOf(db, scope));
   const newCardsLeft =
-    NEW_CARDS_PER_DAY - countCardsFirstStudiedSince(db, language, startOfLocalDay(now));
+    newCardsPerDay(db, language, now) -
+    countCardsFirstStudiedSince(db, language, startOfLocalDay(now));
   const ids = buildQueue(
     rows.map(({ card, due, state }) => ({ id: card.id, due, state, createdAt: card.createdAt })),
     now,
@@ -61,7 +54,8 @@ export function getStudyCards(
 ): Card[] {
   const rows = listCardsWithProgress(db, language, folderOf(db, scope));
   const newCardsLeft =
-    NEW_CARDS_PER_DAY - countCardsFirstStudiedSince(db, language, startOfLocalDay(now));
+    newCardsPerDay(db, language, now) -
+    countCardsFirstStudiedSince(db, language, startOfLocalDay(now));
   const ids = orderAllCards(
     rows.map(({ card, due, state }) => ({ id: card.id, due, state, createdAt: card.createdAt })),
     now,

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { AddCardButton } from '@/features/cards/components/AddCardButton';
+import { GoalCard } from '@/features/goals/components/GoalCard';
 import { flattenTree } from '@/features/library/folderTree';
 import { useLibraryOverview } from '@/features/library/useFolders';
 import colors from '@/theme/colors';
@@ -94,6 +95,8 @@ export function TodayScreen() {
       <ResumeBanner />
 
       <TodayStatsCard stats={stats} />
+
+      <GoalCard />
 
       <View className="gap-3">
         <SessionLengthPicker />

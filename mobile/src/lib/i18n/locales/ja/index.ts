@@ -8,6 +8,7 @@ import { common } from './common';
 import { database } from './database';
 import { errors } from './errors';
 import { folders } from './folders';
+import { goals } from './goals';
 import { library } from './library';
 import { search } from './search';
 import { settings } from './settings';
@@ -30,4 +31,5 @@ export const ja: JapaneseTranslation = {
   errors,
   welcome,
   study,
+  goals,
 };

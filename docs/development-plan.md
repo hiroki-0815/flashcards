@@ -267,12 +267,33 @@ Moved ahead of the remaining folder tasks (3.2, 3.4–3.7) on 2026-12-03: testin
   - ✅ Checked on the phone (2026-12-04): fills kanji words, kana words and sentences; romaji under readings and examples ("Kesa no asayake wa…"). Offline message and manual entry covered by tests.
   - ✅ Works online, shows a clear message offline, and manual entry still works.
 
-### Phase 7B: Study goals and reminders
-Idea from 2026-12-03. A goal such as "memorize these 50 cards within 2 weeks" becomes a daily plan, and reminders arrive even when the app is closed.
-- [ ] **7B.1** Goal form (works without AI): pick a folder or cards, a deadline, and optionally a reminder time. The app computes the daily number of new cards, leaving room for the reviews spaced repetition will bring back, and shows progress against the plan on Today. If the learner falls behind, the plan spreads the rest over the remaining days.
-- [ ] **7B.2** Local notifications (`expo-notifications`, scheduled on the phone, so no server is needed): a daily reminder at the chosen time saying how many cards are due ("12 cards today to stay on track"). Ask for permission only when the learner turns reminders on. Check what Expo Go supports before building; anything beyond local notifications may need a development build.
-- [ ] **7B.3** AI help (Edge Function): understand a goal typed in the learner's own words ("the station folder before my trip on the 20th") and fill in the goal form, which the learner confirms; later, suggest adjusting the plan when they fall behind.
-  - ✅ A 50-card / 14-day goal shows a daily target, Today tracks it, and the reminder arrives with the app closed. Everything except 7B.3 works offline.
+### Phase 7B: Study goals and reminders (approved plan 2026-12-04)
+Idea from 2026-12-03, extended into a study planner: a goal ("the station folder by the 20th, 15 minutes a day") becomes a realistic daily plan on top of FSRS, with reminders, and can be typed in plain words.
+
+**Design rules.** FSRS (ts-fsrs 5.4.2, already used) alone decides when each card comes back; the plan never changes its math. The plan only: paces new cards (days for new cards = days left minus the last fifth, recomputed daily), caps them by the daily minutes after today's reviews, tops up cards predicted below the retention target in the last ~3 days (early reviews are real, graded reviews), and runs an optional final check (one pass, answers are real reviews). After the deadline, normal FSRS continues. Desired retention is one app-wide setting (default 0.9, option 0.95), not per plan: each card has one schedule, so plans never conflict. One active plan per learning language at first. Reminders are local notifications at the learner's chosen times only (no separate quiet hours). Never promise memorization by a date. Upgrading to ts-fsrs 6 (FSRS-7) is a separate future task.
+
+- [x] **7B.1** Goal form (works without AI): pick a folder or cards, a deadline, and optionally a reminder time. The app computes the daily number of new cards, leaving room for the reviews spaced repetition will bring back, and shows progress against the plan on Today. If the learner falls behind, the plan spreads the rest over the remaining days.
+  - Built: `features/goals/` (goalPlan pure, goalService, useGoals, GoalCard on Today, GoalFormScreen at `/goal`). One goal per learning language, stored as JSON in `app_settings` (`study_goal_<lang>`, no migration; unreadable value = no goal; deleted folder = no goal). Place: all cards, Inbox or a folder (with subfolders); deadline: 1 week / 2 weeks / 1 month or ±1 day, today at the earliest. Plan: not-started cards ÷ days for new cards (days left minus the last fifth, kept for reviews), rounded up, fixed for the day, recomputed daily; "behind" when fewer cards were started than the even plan from the goal's first day expects. The daily new-card limit (20) rises to the goal's number when higher. Day maths on calendar numbers (UTC), so daylight saving can't shift it. Reminder time comes with 7B.2.
+- [ ] **P1** Plan storage: tables `study_plans` (status active/paused/ended/cancelled, deadline day, started on, minutes per day, reminder times JSON, final check) and `study_plan_targets` (library / inbox / folder, several per plan); migrate the 7B.1 goal from `app_settings`.
+  - ✅ Migration test: an existing goal, all cards and progress survive. Pause, resume, end work. One active plan per language.
+- [ ] **P2** Desired retention setting (`app_settings`, default 0.9) wired into the FSRS scheduler.
+  - ✅ 95 % gives shorter intervals than 90 %; the default changes no existing schedule.
+- [ ] **P3** Workload forecast (pure): answers per new card on its first day and seconds per answer from history (defaults 3 and ~8 s); reviews by stepping each card through FSRS with "Good", plus a lapse allowance (1 − retention).
+  - ✅ Stable numbers for the 50-card / 14-day example; busiest day reported.
+- [ ] **P4** Daily minutes, feasibility and alternatives: earliest realistic deadline, cards that fit, minutes needed.
+  - ✅ Each offered alternative is itself feasible (tests).
+- [ ] **P5** Deadline top-up: in the last ~3 days, cards whose predicted recall at the deadline (`get_retrievability`) is below the target are pulled forward, within the daily time.
+  - ✅ Only those cards, never over the daily time (tests); early-review behavior of ts-fsrs 5 checked by a test first.
+- [ ] **P6** Goal form v2 and goal details: several places, minutes per day, live preview (new per day, minutes on the busiest day, realistic or not), pause / resume / end.
+  - ✅ Screen tests; works offline; checked on the phone.
+- [ ] **P7** Final check: `study_sessions.purpose` = assessment, `plan_id`; `review_logs.session_id`; one pass, results ("Recalled 42 of 50").
+  - ✅ Results come from the review logs; turning it off leaves no trace.
+- [ ] **P8** Reminders (`expo-notifications`, local, works in Expo Go): next 7 days × chosen times, text from FSRS due dates and the plan, empty days skipped, ids `study-reminder:*`, cancel-all-then-schedule on app open/background, session end, plan or setting change; tap opens the session (`data.url`); permission asked only when turning reminders on.
+  - ✅ Pure scheduler tests (no duplicates); reminder arrives with the app closed and opens the session (checked on the phone).
+- [ ] **P9** Edge Function `interpret-goal` (spec first): text + today + time zone + language + folder list (id, name, count; no card content) → zod-checked { folderIds from the list only, deadline, minutes per day, study times, target count, missing + one question }. 10/min, 30/day.
+  - ✅ Invented folder ids rejected; a missing deadline gives a question; dates relative to today and time zone; live check with 5 sentences.
+- [ ] **P10** "Describe your goal" box: fills the form, the learner confirms; offline message, the form still works.
+  - ✅ Nothing saved without confirmation.
 
 ### Phase 8: Image capture
 - [ ] **8.1** Camera and photo picker, then resizing and compression.
