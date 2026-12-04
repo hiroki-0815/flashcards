@@ -247,7 +247,7 @@ Moved ahead of the remaining folder tasks (3.2, 3.4–3.7) on 2026-12-03: testin
 
 ### Phase 6: Supabase foundation
 - Each Edge Function gets a spec in `docs/api/<function>.md` (request, response, error codes, sequence diagram) **before** it is built.
-- [ ] **6.1** `supabase init`, a local dev setup, and a cloud project.
+- [x] **6.1** `supabase init`, a local dev setup, and a cloud project. Supabase CLI 3.5.0 via `pnpm dlx supabase@3.5.0` from the repo root (Homebrew needed newer Xcode tools; nothing installed globally). Local stack in Docker (`supabase/config.jsonc`, Postgres 17, default ports; Studio on 54323). Cloud: organization "Flashcards" (free plan), project `flashcards` in Tokyo (`ap-northeast-1`, Postgres 17), linked (`supabase/.temp/`, not committed). The database password is kept in the Mac's Keychain (`supabase-flashcards-db`), never in the repo. Commands in the README.
 - [ ] **6.2** Supabase client in the app and anonymous sign-in, with the session stored on the device.
 - [ ] **6.3** `_shared/withAuth`, `_shared/errors` and `_shared/logger` (never logs tokens, photos or vocabulary), then an Edge Function that checks the sign-in and reads the Gemini key from server secrets, as a "ping" with a rate limit.
   - ✅ The app calls the function. A request without sign-in is rejected (401). No private key appears in the app bundle.

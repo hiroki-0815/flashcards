@@ -57,6 +57,20 @@ While the server runs: shake the phone for the developer menu, press `r` in the 
 
 From `mobile/`, use `pnpm expo install <package>` instead of `pnpm add`. It picks versions compatible with the current Expo SDK. Libraries with native code that are not in Expo Go require a development build, so avoid them unless necessary.
 
+## Backend (Supabase)
+
+The Supabase CLI runs through pnpm, pinned to one version, from the **repo root** (it reads `supabase/config.jsonc`). Nothing is installed globally:
+
+```bash
+pnpm dlx supabase@3.5.0 start    # local Supabase in Docker (Docker Desktop must be running; first start downloads a few GB)
+pnpm dlx supabase@3.5.0 status   # local URLs and keys (local keys are public development values)
+pnpm dlx supabase@3.5.0 stop     # stop it (data is kept for the next start)
+```
+
+Local Studio (database browser): http://127.0.0.1:54323
+
+The cloud project is linked once per machine (`pnpm dlx supabase@3.5.0 login`, then `pnpm dlx supabase@3.5.0 link --project-ref <ref>`; the ref is in the project's dashboard URL). The link lives in `supabase/.temp/`, which is not committed.
+
 ## Repository structure
 
 ```text
