@@ -19,6 +19,7 @@ import { getToastMessage } from '@/lib/toast';
 
 import { addDays, toDayKey } from './goalPlan';
 import { getGoal, pauseGoal, saveGoal } from './goalService';
+import { checkGoal } from './workloadService';
 
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
@@ -81,7 +82,7 @@ test('setting a goal: pick a folder, 2 weeks, see the daily number, save', async
   await act(async () => {});
   expect(screen).toHavePathname('/goal');
 
-  await fireEvent.press(screen.getByRole('radio', { name: '駅' }));
+  await fireEvent.press(screen.getByRole('checkbox', { name: '駅' }));
   await fireEvent.press(screen.getByRole('radio', { name: '2 weeks' }));
   expect(screen.getByTestId('goal-deadline')).toHaveTextContent('by Thu, Dec 17');
   expect(screen.getByText('14 days, including today')).toBeOnTheScreen();
@@ -132,7 +133,7 @@ test('a place without cards shows a message and saves nothing', async () => {
   await openToday();
   await fireEvent.press(screen.getByTestId('set-goal'));
   await act(async () => {});
-  await fireEvent.press(screen.getByRole('radio', { name: '空' }));
+  await fireEvent.press(screen.getByRole('checkbox', { name: '空' }));
   await press('Save');
   expect(screen.getByRole('alert')).toHaveTextContent(/^This place has no cards yet\./);
   expect(getGoal(db, 'ja')).toBeNull();
@@ -191,7 +192,7 @@ test('editing opens the saved goal; ending it keeps the cards', async () => {
   await openToday();
   await fireEvent.press(screen.getByText('Goal: 駅'));
   await act(async () => {});
-  expect(screen.getByRole('radio', { name: '駅' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: '駅' })).toBeChecked();
   expect(screen.getByTestId('goal-deadline')).toHaveTextContent('by Thu, Dec 10');
 
   await press('End goal');
@@ -226,4 +227,137 @@ test('a goal whose folder was deleted says so and can be ended', async () => {
   await databaseChanged('study_plans');
   expect(getGoal(db, 'ja')).toBeNull();
   expect(screen.getByTestId('set-goal')).toBeOnTheScreen();
+});
+
+describe('goal form v2 (P6)', () => {
+  async function openForm() {
+    await openToday();
+    await fireEvent.press(getGoal(db, 'ja') ? screen.getByText(/^Goal: /) : screen.getByTestId('set-goal'));
+    await act(async () => {});
+  }
+  const radio = (name: string) => screen.getByRole('radio', { name });
+  const checkbox = (name: string) => screen.getByRole('checkbox', { name });
+
+  test('several places: their cards add up, and both are saved', async () => {
+    const station = createFolder(db, '駅', T0);
+    const work = createFolder(db, '仕事', T0);
+    addCards(6, station.id);
+    addCards(4, work.id);
+    addCards(5, null);
+    await openForm();
+    expect(checkbox('All cards')).toBeChecked();
+    await fireEvent.press(checkbox('駅'));
+    expect(checkbox('All cards')).not.toBeChecked();
+    await fireEvent.press(checkbox('仕事'));
+    await fireEvent.press(radio('1 week'));
+    expect(screen.getByTestId('goal-preview')).toHaveTextContent(/\(10 cards\)/);
+    await press('Save');
+    await databaseChanged('study_plans');
+    expect(getGoal(db, 'ja')!.scopes).toEqual([
+      { kind: 'folder', folderId: station.id },
+      { kind: 'folder', folderId: work.id },
+    ]);
+    const card = within(screen.getByTestId('goal-card'));
+    expect(card.getByText('Goal: 駅 · 仕事')).toBeOnTheScreen();
+    await press('Study goal');
+    expect(screen).toHavePathname('/study/session');
+    expect(screen).toHaveSearchParams({});
+  });
+
+  test('choosing All cards again replaces the folders; unticking the last place saves nothing', async () => {
+    const station = createFolder(db, '駅', T0);
+    addCards(3, station.id);
+    await openForm();
+    await fireEvent.press(checkbox('駅'));
+    await fireEvent.press(checkbox('All cards'));
+    expect(checkbox('駅')).not.toBeChecked();
+    expect(checkbox('All cards')).toBeChecked();
+    await fireEvent.press(checkbox('駅'));
+    await fireEvent.press(checkbox('駅'));
+    await press('Save');
+    expect(screen.getByRole('alert')).toHaveTextContent(/^This place has no cards yet\./);
+    expect(getGoal(db, 'ja')).toBeNull();
+  });
+
+  test('a goal that fits the chosen minutes says so; the minutes are saved', async () => {
+    addCards(10, null);
+    await openForm();
+    await fireEvent.press(radio('2 weeks'));
+    await fireEvent.press(radio('15 min'));
+    expect(screen.getByTestId('goal-fit')).toHaveTextContent('Fits in 15 min a day.');
+    expect(screen.getByTestId('goal-busiest')).toHaveTextContent(/^Busiest day: about \d+ min\.$/);
+    await press('Save');
+    await databaseChanged('study_plans');
+    expect(getGoal(db, 'ja')!.minutesPerDay).toBe(15);
+  });
+
+  test('a goal that does not fit offers alternatives, and each one makes it fit', async () => {
+    addCards(200, null);
+    await openForm();
+    await fireEvent.press(radio('1 week'));
+    await fireEvent.press(radio('5 min'));
+    const deadline = addDays(today, 6);
+    const check = checkGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline, minutesPerDay: 5 }, T0);
+    if (check.fits) throw new Error('should not fit');
+    expect(screen.getByTestId('goal-fit')).toHaveTextContent(
+      `Needs about ${check.minutesNeeded} min on the busiest day: more than 5 min.`,
+    );
+    expect(screen.getByTestId('goal-cards-fit')).toHaveTextContent(
+      `Or about ${check.cardsThatFit} new cards fit by then.`,
+    );
+
+    await press(`Use ${check.minutesNeeded} min a day`);
+    expect(radio(`${check.minutesNeeded} min`)).toBeChecked();
+    expect(screen.getByTestId('goal-fit')).toHaveTextContent(`Fits in ${check.minutesNeeded} min a day.`);
+
+    await fireEvent.press(radio('5 min'));
+    await press(/^Move the date to /);
+    expect(screen.getByTestId('goal-fit')).toHaveTextContent('Fits in 5 min a day.');
+    await press('Save');
+    await databaseChanged('study_plans');
+    expect(getGoal(db, 'ja')).toMatchObject({ deadline: check.earliestDeadline, minutesPerDay: 5 });
+  });
+
+  test('overdue reviews are shown as a catch-up and do not stop a goal from fitting', async () => {
+    const cards = addCards(30, null);
+    for (const c of cards) gradeCard(db, c.id, 'good', new Date(2026, 10, 1, 9));
+    await openForm();
+    await fireEvent.press(radio('2 weeks'));
+    await fireEvent.press(radio('5 min'));
+    expect(screen.getByTestId('goal-overdue')).toHaveTextContent(/^Plus 30 overdue reviews to catch up first/);
+    expect(screen.getByTestId('goal-fit')).toHaveTextContent('Fits in 5 min a day.');
+  });
+
+  test('pausing and resuming from the form', async () => {
+    addCards(5, null);
+    saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: addDays(today, 6) }, T0);
+    await openForm();
+    await press('Pause goal');
+    await databaseChanged('study_plans');
+    expect(getGoal(db, 'ja')!.status).toBe('paused');
+    expect(getToastMessage()).toBe('Goal paused');
+    expect(screen.getByTestId('goal-status')).toHaveTextContent('Paused. Reviews continue as usual.');
+    await fireEvent.press(screen.getByText('Goal: All cards'));
+    await act(async () => {});
+    await press('Resume goal');
+    await databaseChanged('study_plans');
+    expect(getGoal(db, 'ja')!.status).toBe('active');
+    expect(getToastMessage()).toBe('Goal resumed');
+  });
+
+  test('editing shows the saved minutes and keeps reminders and the final check', async () => {
+    addCards(5, null);
+    saveGoal(
+      db,
+      'ja',
+      { scopes: [{ kind: 'library' }], deadline: addDays(today, 6), minutesPerDay: 25, reminderTimes: ['07:40'], finalCheck: true },
+      T0,
+    );
+    await openForm();
+    expect(radio('25 min')).toBeChecked(); // not a preset: shown anyway
+    await fireEvent.press(radio('1 week'));
+    await press('Save');
+    await databaseChanged('study_plans');
+    expect(getGoal(db, 'ja')).toMatchObject({ minutesPerDay: 25, reminderTimes: ['07:40'], finalCheck: true });
+  });
 });

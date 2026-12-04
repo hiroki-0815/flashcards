@@ -124,3 +124,18 @@ test('time already spent today and reviews still due today come out of the minut
   for (const c of due) gradeCard(db, c.id, 'good', later);
   expect(getTopUpCardIds(db, 'ja', new Date(later.getTime() + 60_000))).toHaveLength(5);
 });
+
+test('an overdue catch-up also comes out of the minutes before any top-up', () => {
+  const station = createFolder(db, '駅', SET);
+  Array.from({ length: 30 }, (_, i) => weakCard(`語${i}`, station.id, 2 + i / 10));
+  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline, minutesPerDay: 1 }, SET);
+  // Two learned Inbox cards overdue since 3 days ago: 2 × 1.2 = 2.4 answers to catch up.
+  for (const term of ['天気', '雨']) {
+    const c = createCard(db, { term }, SET);
+    gradeCard(db, c.id, 'good', SET);
+    sqlite
+      .prepare('UPDATE review_states SET state = 2, stability = 30, last_review = ?, due = ? WHERE card_id = ?')
+      .run(NOW.getTime() - 30 * DAY, NOW.getTime() - 3 * DAY, c.id);
+  }
+  expect(getTopUpCardIds(db, 'ja', NOW)).toHaveLength(5); // floor(7.5 − 2.4)
+});

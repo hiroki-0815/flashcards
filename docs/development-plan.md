@@ -291,16 +291,18 @@ Idea from 2026-12-03, extended into a study planner: a goal ("the station folder
 - [x] **P5** Deadline top-up: in the last ~3 days, cards whose predicted recall at the deadline (`get_retrievability`) is below the target are pulled forward, within the daily time.
   - ✅ Only those cards, never over the daily time (tests); early-review behavior of ts-fsrs 5 checked by a test first.
   - Built: `scheduler.predictRecall` (ts-fsrs `get_retrievability`); tests confirm an early Good keeps stability and raises later recall, but gains less than on time. `goals/topUp.ts` (pure `pickTopUps`): last 3 days of an active goal; studied goal cards not due before the end of the deadline day with predicted recall then below the memory target; weakest first; today's share = what's left spread over the days left (fixed for the day via answers today whose due was after the deadline); capped by minutes left today (minutes − answers given today − reviews still due). `topUpService.getTopUpCardIds`; `buildQueue` / `orderAllCards` take the early ids, so they appear with today's reviews.
-- [ ] **P6** Goal form v2 and goal details: several places, minutes per day, live preview (new per day, minutes on the busiest day, realistic or not), pause / resume / end.
+- [x] **P6** Goal form v2 and goal details: several places, minutes per day, live preview (new per day, minutes on the busiest day, realistic or not), pause / resume / end.
   - ✅ Screen tests; works offline; checked on the phone.
+  - Built: places are checkboxes (All cards stands alone; folders add up, cards counted once); minutes a day chips (no limit, 5–60, a saved other value shown too); live preview (`workloadService.previewGoal`): new cards a day, busiest-day minutes, overdue catch-up, fits or not; if not, buttons "Use N min a day" and "Move the date to …" and how many cards fit. Pause / resume / end on the edit form; editing keeps reminder times and the final check. A goal with several places studies all cards from Today.
+  - Overdue backlog (P4's limit): reviews already overdue before today are reported as a separate catch-up (`forecast.overdue`), not as part of the daily load, so they no longer make every goal look impossible. The top-up budget still subtracts them.
 - [ ] **P7** Final check: `study_sessions.purpose` = assessment, `plan_id`; `review_logs.session_id`; one pass, results ("Recalled 42 of 50").
   - ✅ Results come from the review logs; turning it off leaves no trace.
 - [ ] **P8** Reminders (`expo-notifications`, local, works in Expo Go): next 7 days × chosen times, text from FSRS due dates and the plan, empty days skipped, ids `study-reminder:*`, cancel-all-then-schedule on app open/background, session end, plan or setting change; tap opens the session (`data.url`); permission asked only when turning reminders on.
   - ✅ Pure scheduler tests (no duplicates); reminder arrives with the app closed and opens the session (checked on the phone).
 - [ ] **P9** Edge Function `interpret-goal` (spec first): text + today + time zone + language + folder list (id, name, count; no card content) → zod-checked { folderIds from the list only, deadline, minutes per day, study times, target count, missing + one question }. 10/min, 30/day.
   - ✅ Invented folder ids rejected; a missing deadline gives a question; dates relative to today and time zone; live check with 5 sentences.
-- [ ] **P10** "Describe your goal" box: fills the form, the learner confirms; offline message, the form still works.
-  - ✅ Nothing saved without confirmation.
+- [ ] **P10** "Describe your goal" chat: the learner writes their goal; if something needed is missing (what to learn, by when) or unclear, the AI asks one short question at a time and the learner answers (a short back-and-forth, at most 3 questions; each request sends the conversation so far). Optional details (minutes, study times) are asked once, and can be skipped. Then the form opens filled in, with the fit check; the learner confirms. Offline: a message, and the form still works.
+  - ✅ Nothing saved without confirmation; a goal missing its deadline leads to a question, not a guess; after 3 questions the form opens with what is known.
 
 ### Phase 8: Image capture
 - [ ] **8.1** Camera and photo picker, then resizing and compression.

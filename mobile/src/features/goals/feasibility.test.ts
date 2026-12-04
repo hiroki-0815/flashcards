@@ -24,7 +24,7 @@ const input = (over: Partial<WorkloadInput> = {}): WorkloadInput => ({
 });
 const busiest = (i: WorkloadInput) => forecastWorkload(i).busiest?.minutes ?? 0;
 
-/** Learned cards all due today (overdue reviews). */
+/** Learned cards all due later today (not overdue from earlier days: those are a catch-up). */
 function overdue(count: number): Progress[] {
   let p: Progress = {
     due: new Date(2026, 10, 1, 8),
@@ -38,7 +38,7 @@ function overdue(count: number): Progress[] {
     lastReview: null,
   };
   for (let i = 0; i < 6 && p.state !== 2; i++) p = review(p, 'good', p.due).progress;
-  return Array.from({ length: count }, () => ({ ...p, due: new Date(2026, 11, 3, 9) }));
+  return Array.from({ length: count }, () => ({ ...p, due: new Date(2026, 11, 4, 10) }));
 }
 
 test('without a minutes limit every goal fits', () => {
@@ -56,7 +56,7 @@ describe('every alternative offered fits, and is the best one', () => {
     ['50 cards in 14 days with 2 minutes', {}, 2],
     ['200 cards in a week with 10 minutes', { notStarted: 200, deadline: addDays(today, 6) }, 10],
     ['30 cards today with 3 minutes', { notStarted: 30, deadline: today }, 3],
-    ['100 cards in 2 weeks with 40 reviews waiting, 8 minutes', { notStarted: 100, started: overdue(40) }, 8],
+    ['100 cards in 2 weeks with 40 reviews due today, 8 minutes', { notStarted: 100, started: overdue(40) }, 8],
     ['a slow learner: 80 cards in 10 days, 5 minutes', { notStarted: 80, deadline: addDays(today, 9), pace: { secondsPerAnswer: 15, answersPerNewCard: 4 } }, 5],
   ];
 
@@ -84,7 +84,12 @@ describe('every alternative offered fits, and is the best one', () => {
   });
 });
 
-test('when waiting reviews alone fill the time, no new cards fit and no deadline helps', () => {
+test('an overdue backlog does not decide whether a goal fits', () => {
+  const backlog = overdue(100).map((p) => ({ ...p, due: new Date(2026, 11, 1, 9) }));
+  expect(checkFeasibility(input({ started: backlog }), 3).fits).toBe(true);
+});
+
+test('when reviews due today alone fill the time, no new cards fit and no deadline helps', () => {
   const result = checkFeasibility(input({ started: overdue(100) }), 3);
   expect(result).toMatchObject({ fits: false, cardsThatFit: 0, earliestDeadline: null });
 });

@@ -13,10 +13,11 @@ import {
   getGoal,
   getGoalProgress,
   pauseGoal,
-  previewDailyNew,
   resumeGoal,
   saveGoal,
+  type GoalInput,
 } from './goalService';
+import { previewGoal } from './workloadService';
 
 const GOAL_TABLES = ['cards', 'review_states', 'review_logs', 'folders', 'study_plans', 'study_plan_targets'];
 
@@ -32,13 +33,13 @@ export function useSavedGoal() {
   return useLiveRead(() => getGoal(db, language), ['study_plans', 'study_plan_targets'], language);
 }
 
-/** What a goal would ask per day, while the learner fills in the form. */
-export function useGoalPreview(scopes: StudyScope[], deadline: DayKey) {
+/** New cards a day, minutes and whether it fits, while the learner fills in the form. */
+export function useGoalPreview(scopes: StudyScope[], deadline: DayKey, minutesPerDay: number | null) {
   const language = useLearningLanguage();
-  const key = `${language}|${JSON.stringify(scopes)}|${deadline}`;
+  const key = `${language}|${JSON.stringify(scopes)}|${deadline}|${minutesPerDay}`;
   return useLiveRead(
-    () => previewDailyNew(db, language, { scopes, deadline }, now()),
-    ['cards', 'review_states'],
+    () => previewGoal(db, language, { scopes, deadline, minutesPerDay }, now()),
+    ['cards', 'review_states', 'review_logs', 'app_settings'],
     key,
   );
 }
@@ -47,7 +48,7 @@ export function useGoalPreview(scopes: StudyScope[], deadline: DayKey) {
 export function useGoalActions() {
   const language = useLearningLanguage();
   const save = useCallback(
-    (scopes: StudyScope[], deadline: DayKey) => saveGoal(db, language, { scopes, deadline }, now()),
+    (input: GoalInput) => saveGoal(db, language, input, now()),
     [language],
   );
   const end = useCallback(() => endGoal(db, language, now()), [language]);

@@ -7,7 +7,7 @@ import type { StudyScope } from '@/features/study/studyScope';
 
 import { toDayKey, type DayKey } from './goalPlan';
 import { listAnswersSince, listStartedProgress } from './goalRepository';
-import { countsFor, getGoal } from './goalService';
+import { countsFor, getGoal, previewDailyNew } from './goalService';
 import { checkFeasibility, type Feasibility } from './feasibility';
 import { estimatePace, forecastWorkload, type WorkloadForecast, type WorkloadInput } from './workload';
 
@@ -65,4 +65,36 @@ export function getGoalWorkload(
 ): WorkloadForecast | null {
   const goal = getGoal(db, language);
   return goal?.status === 'active' ? forecastGoal(db, language, goal, now) : null;
+}
+
+/** Everything the goal form shows while the learner fills it in. */
+export type GoalPreview = {
+  /** Cards in the chosen places. */
+  total: number;
+  /** New cards a day to start. */
+  dailyNew: number;
+  /** Minutes on the busiest day (the overdue catch-up not included). */
+  busiestMinutes: number;
+  /** Reviews already overdue: studied first today, on top of the plan. */
+  overdue: { reviews: number; minutes: number };
+  feasibility: Feasibility;
+};
+
+/** The form's preview for a goal not yet saved (it starts today). Reads only. */
+export function previewGoal(
+  db: Db,
+  language: LearningLanguage,
+  goal: { scopes: StudyScope[]; deadline: DayKey; minutesPerDay: number | null },
+  now: Date = new Date(),
+): GoalPreview {
+  const { total, dailyNew } = previewDailyNew(db, language, goal, now);
+  const input = workloadInput(db, language, goal, now);
+  const forecast = forecastWorkload(input);
+  return {
+    total,
+    dailyNew,
+    busiestMinutes: forecast.busiest?.minutes ?? 0,
+    overdue: { reviews: forecast.overdue.reviews, minutes: forecast.overdue.minutes },
+    feasibility: checkFeasibility(input, goal.minutesPerDay),
+  };
 }

@@ -37,7 +37,8 @@ export function getTopUpCardIds(db: Db, language: LearningLanguage, now: Date = 
   let budget: number | null = null;
   if (goal.minutesPerDay !== null) {
     const input = workloadInput(db, language, goal, now);
-    const stillDue = forecastWorkload(input).days[0]?.answers ?? 0;
+    const forecast = forecastWorkload(input);
+    const stillDue = (forecast.days[0]?.answers ?? 0) + forecast.overdue.answers;
     const capacity = (goal.minutesPerDay * 60) / input.pace.secondsPerAnswer;
     budget = Math.max(0, Math.floor(capacity - answeredToday.length - stillDue));
   }

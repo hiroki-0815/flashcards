@@ -86,7 +86,8 @@ export type WorkloadInput = {
 export type DayForecast = {
   day: DayKey;
   newCards: number;
-  /** Answers to cards met on earlier days (reviews and leftover learning steps). */
+  /** Answers to cards met on earlier days (reviews and leftover learning steps), not counting
+   * the overdue backlog (see WorkloadForecast.overdue). */
   reviews: number;
   /** Expected answers in all, with the forgetting allowance. */
   answers: number;
@@ -99,6 +100,11 @@ export type WorkloadForecast = {
   totalMinutes: number;
   /** The day with the most minutes (the first such day), or null without days. */
   busiest: DayForecast | null;
+  /**
+   * Reviews already overdue before today: a one-off catch-up, not part of the goal's daily
+   * load (otherwise a backlog would make every goal look impossible). Studied today first.
+   */
+  overdue: { reviews: number; answers: number; minutes: number };
 };
 
 /** A forgotten review costs about this many more answers ("Again", then relearning). */
@@ -127,11 +133,13 @@ function studyTime(day: DayKey, today: DayKey, now: Date): Date {
   return midday;
 }
 
-/** Reviews and expected answers per day index (0 = today). */
-type Load = { reviews: number[]; answers: number[] };
+/** Reviews and expected answers per day index (0 = today), and today's overdue backlog. */
+type Load = { reviews: number[]; answers: number[]; overdueReviews: number; overdueAnswers: number };
 const emptyLoad = (days: number): Load => ({
   reviews: new Array<number>(days).fill(0),
   answers: new Array<number>(days).fill(0),
+  overdueReviews: 0,
+  overdueAnswers: 0,
 });
 
 /**
@@ -163,6 +171,8 @@ function simulate(ctx: WorkloadContext, start: Progress, first: number, into: Lo
   let progress = start;
   let i = first;
   let answeredOnDay = 0;
+  // Due before today: today's answers to it are the backlog.
+  const overdue = first === 0 && toDayKey(start.due) < today && start.state !== 0;
   while (true) {
     const dueIndex = Math.max(i, daysBetween(today, toDayKey(progress.due)));
     if (dueIndex !== i) answeredOnDay = 0;
@@ -178,8 +188,14 @@ function simulate(ctx: WorkloadContext, start: Progress, first: number, into: Lo
     const wasReview = progress.state === REVIEW;
     progress = review(progress, 'good', when, input.retention).progress;
     answeredOnDay++;
+    const answers = 1 + (wasReview ? (1 - input.retention) * LAPSE_EXTRA_ANSWERS : 0);
+    if (overdue && i === 0) {
+      into.overdueReviews++;
+      into.overdueAnswers += answers;
+      continue;
+    }
     into.reviews[i]++;
-    into.answers[i] += 1 + (wasReview ? (1 - input.retention) * LAPSE_EXTRA_ANSWERS : 0);
+    into.answers[i] += answers;
   }
 }
 
@@ -218,7 +234,8 @@ export function forecastInContext(
 ): WorkloadForecast {
   const { today, input } = ctx;
   const dayCount = daysBetween(today, goal.deadline) + 1;
-  if (dayCount <= 0) return { days: [], totalMinutes: 0, busiest: null };
+  const none = { reviews: 0, answers: 0, minutes: 0 };
+  if (dayCount <= 0) return { days: [], totalMinutes: 0, busiest: null, overdue: none };
   if (dayCount > ctx.horizon) throw new Error(`Deadline beyond the forecast horizon: ${goal.deadline}`);
 
   // New cards: the same spreading as the daily plan (today's target includes the cards
@@ -258,7 +275,17 @@ export function forecastInContext(
     (most, d) => (most === null || d.minutes > most.minutes ? d : most),
     null,
   );
-  return { days, totalMinutes: days.reduce((sum, d) => sum + d.minutes, 0), busiest };
+  const { overdueReviews, overdueAnswers } = ctx.startedLoad;
+  return {
+    days,
+    totalMinutes: days.reduce((sum, d) => sum + d.minutes, 0),
+    busiest,
+    overdue: {
+      reviews: overdueReviews,
+      answers: overdueAnswers,
+      minutes: Math.ceil((overdueAnswers * input.pace.secondsPerAnswer) / 60),
+    },
+  };
 }
 
 /** Day by day, from today to the deadline: new cards, reviews and minutes. */

@@ -54,22 +54,22 @@ test('reviews include started cards outside the goal, but not other languages or
   deleteCard(db, deleted.id, atDay(-5));
 
   const forecast = forecastGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 0) }, T0);
-  // Only `outside` is due (overdue since its learning step 10 days ago): one review today.
-  expect(forecast.days[0].reviews).toBe(1);
+  // Only `outside` counts (overdue since its learning step 10 days ago): one catch-up review.
+  expect(forecast.overdue.reviews).toBe(1);
 });
 
 test('the pace comes from this learner\'s recent answers, and old answers are ignored', () => {
-  // 25 first answers 5 s apart yesterday; each card is due again (learning step) today.
+  // 25 first answers 5 s apart yesterday; each card's next learning step is overdue today.
   const cards = addCards(25);
   cards.forEach((card, i) => gradeCard(db, card.id, 'good', atDay(-1, 9, i * 5)));
   const library = [{ kind: 'library' as const }];
 
-  const fast = forecastGoal(db, 'ja', { scopes: library, deadline: today }, T0).days[0];
-  expect(fast).toMatchObject({ reviews: 25, answers: 25, minutes: 3 }); // 25 × 5 s
+  const fast = forecastGoal(db, 'ja', { scopes: library, deadline: today }, T0).overdue;
+  expect(fast).toEqual({ reviews: 25, answers: 25, minutes: 3 }); // 25 × 5 s
 
   // 40 days later those answers are older than 30 days: the default 8 s is used.
-  const later = forecastGoal(db, 'ja', { scopes: library, deadline: addDays(today, 40) }, atDay(40)).days[0];
-  expect(later).toMatchObject({ reviews: 25, answers: 25, minutes: 4 }); // 25 × 8 s
+  const later = forecastGoal(db, 'ja', { scopes: library, deadline: addDays(today, 40) }, atDay(40)).overdue;
+  expect(later).toEqual({ reviews: 25, answers: 25, minutes: 4 }); // 25 × 8 s
   expect(DEFAULT_PACE.secondsPerAnswer).toBe(8);
 });
 

@@ -51,8 +51,9 @@ export function GoalCard() {
           : p.folderName!,
     )
     .join(' · ');
-  // Studies the goal's first place (a goal set in the form has one place).
-  const firstScope = places.find((p) => !p.missing)?.scope;
+  // Studies the goal's place; with several places, all cards (today's queue covers them).
+  const livePlaces = places.filter((p) => !p.missing);
+  const firstScope = livePlaces.length === 1 ? livePlaces[0].scope : { kind: 'library' as const };
   const paused = goal.status === 'paused';
   const started = counts.total - counts.notStarted;
   const ended = plan.status === 'ended';
@@ -125,7 +126,7 @@ export function GoalCard() {
         onPress={() => {
           if (placesGone) end();
           else if (paused) resume();
-          else if (ended || !firstScope) openGoalForm();
+          else if (ended) openGoalForm();
           else openStudy(firstScope.kind === 'library' ? undefined : firstScope.folderId);
         }}
         accessibilityRole="button"

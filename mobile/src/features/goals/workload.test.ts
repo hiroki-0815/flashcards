@@ -124,18 +124,29 @@ test('a deadline already past gives no days', () => {
     days: [],
     totalMinutes: 0,
     busiest: null,
+    overdue: { reviews: 0, answers: 0, minutes: 0 },
   });
 });
 
 describe('reviews of cards already started', () => {
-  test('an overdue card is reviewed today; one due in 3 days on that day; one after the deadline not at all', () => {
+  test('a card due today counts today; one due in 3 days on that day; one after the deadline not at all', () => {
     const forecast = forecastWorkload(
       input({
         deadline: addDays(today, 5),
-        started: [learnedCard(at(-2, 9)), learnedCard(at(3, 9)), learnedCard(at(30, 9))],
+        started: [learnedCard(at(0, 10)), learnedCard(at(3, 9)), learnedCard(at(30, 9))],
       }),
     );
     expect(forecast.days.map((d) => d.reviews)).toEqual([1, 0, 0, 1, 0, 0]);
+  });
+
+  test('reviews overdue from before today are a separate catch-up, not part of the daily load', () => {
+    const forecast = forecastWorkload(
+      input({ deadline: addDays(today, 5), started: [learnedCard(at(-2, 9)), learnedCard(at(-1, 23))] }),
+    );
+    expect(forecast.days.map((d) => d.reviews)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(forecast.overdue.reviews).toBe(2);
+    expect(forecast.overdue.answers).toBeCloseTo(2.4); // 2 × (1 + 0.1 × 2)
+    expect(forecast.overdue.minutes).toBe(1); // 2.4 × 8 s, rounded up
   });
 
   test('the local day decides: due 23:30 is today, due 00:10 is tomorrow', () => {

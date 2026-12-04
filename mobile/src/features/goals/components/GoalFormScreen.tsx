@@ -23,31 +23,83 @@ const PRESETS = [
   { days: 30, label: 'goals.oneMonth' },
 ] as const;
 
+/** Minutes a day the learner can pick (null = no limit). */
+const MINUTE_CHOICES = [null, 5, 10, 15, 20, 30, 45, 60] as const;
+
 const sameScope = (a: StudyScope, b: StudyScope) =>
   a.kind === b.kind && (a.kind === 'library' || a.folderId === (b as typeof a).folderId);
+
+/**
+ * Tapping a place: "All cards" stands alone; other places are added or removed (and replace
+ * "All cards").
+ */
+function togglePlace(current: StudyScope[], place: StudyScope): StudyScope[] {
+  if (place.kind === 'library') return [place];
+  const rest = current.filter((s) => s.kind !== 'library');
+  return rest.some((s) => sameScope(s, place))
+    ? rest.filter((s) => !sameScope(s, place))
+    : [...rest, place];
+}
 
 // Full class names so Tailwind keeps them; deeper levels share the last indent.
 const INDENT = ['pl-4', 'pl-10', 'pl-16', 'pl-[88px]', 'pl-[112px]'];
 
+function SectionTitle({ children }: { children: string }) {
+  return (
+    <Text accessibilityRole="header" className="px-1 text-sm font-semibold uppercase text-inkMuted">
+      {children}
+    </Text>
+  );
+}
+
+function Chip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      className={`items-center rounded-full px-4 py-2.5 active:opacity-70 ${selected ? 'bg-ink' : 'bg-surface'}`}
+    >
+      <Text className={`text-base ${selected ? 'font-semibold text-surface' : 'text-ink'}`}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 /**
- * Sets or edits the study goal: which cards, and by when. Shows how many new cards a day that
- * means before saving. Works without AI or network.
+ * Sets or edits the study goal: which cards, by when and how many minutes a day. Shows the
+ * daily plan and whether it fits before saving, with achievable alternatives if it doesn't.
+ * Works without AI or network.
  */
 export function GoalFormScreen() {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
   const saved = useSavedGoal();
-  const { save, end } = useGoalActions();
+  const { save, end, pause, resume } = useGoalActions();
   const { inboxCount, folders } = useLibraryOverview();
   const today = toDayKey(now());
 
-  const [scope, setScope] = useState<StudyScope>(() => saved?.scopes[0] ?? { kind: 'library' });
+  const [scopes, setScopes] = useState<StudyScope[]>(() => saved?.scopes ?? [{ kind: 'library' }]);
   const [deadline, setDeadline] = useState<DayKey>(() =>
     saved && saved.deadline >= today ? saved.deadline : addDays(today, 13),
   );
+  const [minutes, setMinutes] = useState<number | null>(() => saved?.minutesPerDay ?? null);
   const [error, setError] = useState<AppErrorCode | null>(null);
-  const preview = useGoalPreview([scope], deadline);
+  const preview = useGoalPreview(scopes, deadline, minutes);
   const days = daysBetween(today, deadline) + 1;
+  const minuteChoices: (number | null)[] =
+    minutes === null || (MINUTE_CHOICES as readonly (number | null)[]).includes(minutes)
+      ? [...MINUTE_CHOICES]
+      : [...MINUTE_CHOICES, minutes].sort((a, b) => (a ?? 0) - (b ?? 0));
 
   const places: { scope: StudyScope; name: string; count: number; depth: number; icon: 'albums-outline' | 'file-tray-outline' | 'folder-outline' }[] = [
     {
@@ -73,9 +125,21 @@ export function GoalFormScreen() {
     })),
   ];
 
+  const change = (fn: () => void) => {
+    fn();
+    setError(null);
+  };
+
   const submit = () => {
     try {
-      save([scope], deadline);
+      save({
+        scopes,
+        deadline,
+        minutesPerDay: minutes,
+        // Kept as they are: set elsewhere (reminders, final check).
+        reminderTimes: saved?.reminderTimes,
+        finalCheck: saved?.finalCheck,
+      });
       showToast(t('goals.saved'));
       goBackOr('/');
     } catch (e) {
@@ -83,6 +147,8 @@ export function GoalFormScreen() {
       setError(e.code);
     }
   };
+
+  const fit = preview.feasibility;
 
   return (
     <>
@@ -113,22 +179,17 @@ export function GoalFormScreen() {
         ) : null}
 
         <View className="gap-2">
-          <Text accessibilityRole="header" className="px-1 text-sm font-semibold uppercase text-inkMuted">
-            {t('goals.whatLabel')}
-          </Text>
+          <SectionTitle>{t('goals.whatLabel')}</SectionTitle>
           <View className="overflow-hidden rounded-xl bg-surface">
             {places.map((place, i) => {
-              const selected = sameScope(place.scope, scope);
+              const selected = scopes.some((s) => sameScope(s, place.scope));
               return (
                 <View key={place.scope.kind === 'library' ? 'all' : (place.scope.folderId ?? 'inbox')}>
                   {i > 0 ? <View className="ml-12 h-px bg-line" /> : null}
                   <Pressable
                     testID="goal-place"
-                    onPress={() => {
-                      setScope(place.scope);
-                      setError(null);
-                    }}
-                    accessibilityRole="radio"
+                    onPress={() => change(() => setScopes((s) => togglePlace(s, place.scope)))}
+                    accessibilityRole="checkbox"
                     accessibilityState={{ checked: selected }}
                     accessibilityLabel={place.name}
                     accessibilityHint={t('library.cardCount', { count: place.count })}
@@ -149,37 +210,28 @@ export function GoalFormScreen() {
               );
             })}
           </View>
+          <Text className="px-1 text-sm text-inkMuted">{t('goals.whatHint')}</Text>
         </View>
 
         <View className="gap-3">
-          <Text accessibilityRole="header" className="px-1 text-sm font-semibold uppercase text-inkMuted">
-            {t('goals.byWhenLabel')}
-          </Text>
+          <SectionTitle>{t('goals.byWhenLabel')}</SectionTitle>
           <View className="flex-row gap-2">
             {PRESETS.map((preset) => {
               const key = addDays(today, preset.days - 1);
-              const selected = key === deadline;
               return (
-                <Pressable
-                  key={preset.days}
-                  onPress={() => {
-                    setDeadline(key);
-                    setError(null);
-                  }}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected }}
-                  className={`flex-1 items-center rounded-full py-2.5 active:opacity-70 ${selected ? 'bg-ink' : 'bg-surface'}`}
-                >
-                  <Text className={`text-base ${selected ? 'font-semibold text-surface' : 'text-ink'}`}>
-                    {t(preset.label)}
-                  </Text>
-                </Pressable>
+                <View key={preset.days} className="flex-1">
+                  <Chip
+                    label={t(preset.label)}
+                    selected={key === deadline}
+                    onPress={() => change(() => setDeadline(key))}
+                  />
+                </View>
               );
             })}
           </View>
           <View className="flex-row items-center gap-3 rounded-xl bg-surface px-3 py-3">
             <Pressable
-              onPress={() => setDeadline(addDays(deadline, -1))}
+              onPress={() => change(() => setDeadline(addDays(deadline, -1)))}
               disabled={deadline <= today}
               accessibilityRole="button"
               accessibilityLabel={t('goals.earlier')}
@@ -196,7 +248,7 @@ export function GoalFormScreen() {
               <Text className="text-sm text-inkMuted">{t('goals.daysLeft', { count: days })}</Text>
             </View>
             <Pressable
-              onPress={() => setDeadline(addDays(deadline, 1))}
+              onPress={() => change(() => setDeadline(addDays(deadline, 1)))}
               accessibilityRole="button"
               accessibilityLabel={t('goals.later')}
               hitSlop={8}
@@ -207,31 +259,107 @@ export function GoalFormScreen() {
           </View>
         </View>
 
+        <View className="gap-3">
+          <SectionTitle>{t('goals.minutesLabel')}</SectionTitle>
+          <View className="flex-row flex-wrap gap-2">
+            {minuteChoices.map((choice) => (
+              <Chip
+                key={choice ?? 'none'}
+                label={choice === null ? t('goals.noLimit') : t('goals.minutesOption', { minutes: choice })}
+                selected={choice === minutes}
+                onPress={() => change(() => setMinutes(choice))}
+              />
+            ))}
+          </View>
+        </View>
+
         {preview.total > 0 ? (
-          <View className="gap-1 px-1">
+          <View testID="goal-preview-box" className="gap-2 rounded-xl bg-surface p-4">
             <Text testID="goal-preview" className="text-base text-ink">
               {preview.dailyNew > 0
                 ? t('goals.preview', { count: preview.dailyNew, total: preview.total })
                 : t('goals.previewDone')}
             </Text>
+            <Text testID="goal-busiest" className="text-base text-ink">
+              {t('goals.busiest', { minutes: preview.busiestMinutes })}
+            </Text>
+            {preview.overdue.reviews > 0 ? (
+              <Text testID="goal-overdue" className="text-sm text-inkMuted">
+                {t('goals.overdue', { count: preview.overdue.reviews, minutes: preview.overdue.minutes })}
+              </Text>
+            ) : null}
             {preview.dailyNew > 0 && days >= 5 ? (
               <Text className="text-sm text-inkMuted">{t('goals.previewHint')}</Text>
+            ) : null}
+
+            {minutes !== null && fit.fits ? (
+              <Text testID="goal-fit" className="text-base font-semibold text-ink">
+                {t('goals.fits', { minutes })}
+              </Text>
+            ) : null}
+            {minutes !== null && !fit.fits ? (
+              <View className="gap-2">
+                <Text testID="goal-fit" className="text-base font-semibold text-danger">
+                  {t('goals.notFit', { needed: fit.minutesNeeded, minutes })}
+                </Text>
+                <Pressable
+                  onPress={() => change(() => setMinutes(fit.minutesNeeded))}
+                  accessibilityRole="button"
+                  className="rounded-lg bg-field px-3 py-2.5 active:opacity-70"
+                >
+                  <Text className="text-base text-ink">
+                    {t('goals.useMinutes', { minutes: fit.minutesNeeded })}
+                  </Text>
+                </Pressable>
+                {fit.earliestDeadline ? (
+                  <Pressable
+                    onPress={() => change(() => setDeadline(fit.earliestDeadline!))}
+                    accessibilityRole="button"
+                    className="rounded-lg bg-field px-3 py-2.5 active:opacity-70"
+                  >
+                    <Text className="text-base text-ink">
+                      {t('goals.moveDeadline', { date: formatDay(fit.earliestDeadline) })}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <Text testID="goal-cards-fit" className="text-sm text-inkMuted">
+                  {fit.cardsThatFit > 0
+                    ? t('goals.cardsFit', { count: fit.cardsThatFit })
+                    : t('goals.reviewsFill', { minutes })}
+                </Text>
+              </View>
             ) : null}
           </View>
         ) : null}
 
         {saved ? (
-          <Pressable
-            onPress={() => {
-              end();
-              showToast(t('goals.ended'));
-              goBackOr('/');
-            }}
-            accessibilityRole="button"
-            className="items-center rounded-xl bg-surface py-3.5 active:opacity-70"
-          >
-            <Text className="text-base text-danger">{t('goals.end')}</Text>
-          </Pressable>
+          <View className="gap-3">
+            <Pressable
+              onPress={() => {
+                if (saved.status === 'paused') resume();
+                else pause();
+                showToast(saved.status === 'paused' ? t('goals.resumed') : t('goals.pausedToast'));
+                goBackOr('/');
+              }}
+              accessibilityRole="button"
+              className="items-center rounded-xl bg-surface py-3.5 active:opacity-70"
+            >
+              <Text className="text-base text-ink">
+                {saved.status === 'paused' ? t('goals.resume') : t('goals.pause')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                end();
+                showToast(t('goals.ended'));
+                goBackOr('/');
+              }}
+              accessibilityRole="button"
+              className="items-center rounded-xl bg-surface py-3.5 active:opacity-70"
+            >
+              <Text className="text-base text-danger">{t('goals.end')}</Text>
+            </Pressable>
+          </View>
         ) : null}
       </ScrollView>
     </>
