@@ -11,6 +11,8 @@ export const errors: JapaneseTranslation['errors'] = {
   'folder/too-deep': 'フォルダは5階層までしか作れません。',
   'server/unreachable': 'サーバーに接続できません。通信環境を確認して、もう一度お試しください。',
   'server/signed-out': 'サーバーでこの端末を確認できませんでした。もう一度お試しください。',
-  'server/rate-limited': 'リクエストが多すぎます。1分ほど待ってから、もう一度お試しください。',
+  'server/rate-limited': 'リクエストが多すぎます。しばらく待ってから、もう一度お試しください。',
   'server/failed': 'サーバーで問題が発生しました。もう一度お試しください。',
+  'ai/failed': 'AIでこのカードを作成できませんでした。表現を変えるか、手動で入力してください。',
+  'ai/unavailable': 'AIが混み合っています。少し待ってから、もう一度お試しください。',
 };

@@ -24,8 +24,14 @@ export const cardForm: JapaneseTranslation['cardForm'] = {
   exampleTranslationLabel: '例文{{number}}（訳）',
   removeExample: '例文{{number}}を削除',
   addExample: '例文を追加',
+  nuanceLabel: 'ニュアンス',
+  nuancePlaceholder: '使い方、丁寧さ、間違えやすい点など',
   notesLabel: 'メモ',
-  notesPlaceholder: '見かけた場所やニュアンスなど',
+  notesPlaceholder: '見かけた場所など、覚えておきたいこと',
+  fillWithAI: 'AIで入力',
+  filling: '入力中…',
+  fillHint: '空欄を埋めます。保存する前にすべて編集できます。',
+  nothingToFill: 'すべての欄に入力済みのため、何も変更しませんでした。',
   byLanguage: {
     ja: {
       term: '例：改札',

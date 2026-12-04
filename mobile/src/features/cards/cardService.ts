@@ -63,7 +63,8 @@ function cleanExamples(examples: CardExample[]): CardExample[] {
     const translation = cleanOptionalText(example.translation) ?? '';
     if (!sentence && !translation) continue;
     if (!sentence) throw new AppError('card/example-missing-sentence');
-    result.push({ sentence, translation });
+    const reading = cleanOptionalText(example.reading);
+    result.push(reading ? { sentence, translation, reading } : { sentence, translation });
   }
   return result;
 }

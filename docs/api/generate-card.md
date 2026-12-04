@@ -26,8 +26,8 @@ examples and nuance. A suggestion only: the app fills the form, the learner edit
   "reading": "かいさつ",
   "meaning": "ticket gate",
   "examples": [
-    { "sentence": "改札で友達を待っています。", "translation": "I'm waiting for my friend at the ticket gate." },
-    { "sentence": "ICカードで改札を通ります。", "translation": "I go through the ticket gate with an IC card." }
+    { "sentence": "改札で友達を待っています。", "reading": "かいさつ で ともだち を まって います。", "translation": "I'm waiting for my friend at the ticket gate." },
+    { "sentence": "ICカードで改札を通ります。", "reading": "あいしーかーど で かいさつ を とおります。", "translation": "I go through the ticket gate with an IC card." }
   ],
   "nuance": "The gate where tickets are checked at a train station; 改札口 is the gate area."
 }
@@ -37,7 +37,7 @@ examples and nuance. A suggestion only: the app fills the form, the learner edit
 |---|---|
 | `reading` | Japanese: hiragana for the whole term (also for kana-only words; the app decides whether to use it). English: always `null`. |
 | `meaning` | Short, in the explanation language, 1–120 characters. For a sentence: its translation. |
-| `examples` | 1–3 natural sentences in the learning language, each with a translation in the explanation language (each 1–200 characters). |
+| `examples` | 1–3 natural sentences in the learning language, each with a translation in the explanation language (each 1–200 characters). Each has a `reading`: Japanese, the whole sentence in hiragana with a space between words and particles as separate words (the app shows romaji from it: spaces, は → wa); `null` for English, when the AI gave none, or when it still has kanji. |
 | `nuance` | Usage, register or a common confusion, in the explanation language, at most 300 characters; `null` when there is nothing useful to add. |
 
 ## Errors

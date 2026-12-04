@@ -8,6 +8,7 @@ import type { Db } from '@/db/types';
 import { createTestDrizzle } from '@/db/testDb';
 
 import { createCard, listCards } from './cardService';
+import { newExampleDraft } from './cardFormValues';
 import { useCardForm } from './useCardForm';
 
 let db: Db;
@@ -79,6 +80,26 @@ describe('useCardForm', () => {
         { sentence: '乗り換えは3分です。', translation: 'The transfer is 3 minutes.' },
       ],
     });
+  });
+
+  test('editing an example sentence drops its kana reading; editing the translation keeps it', async () => {
+    const { result } = await renderHook(() =>
+      useCardForm(() => {}, {
+        term: '改札',
+        reading: '',
+        meaning: '',
+        nuance: '',
+        notes: '',
+        examples: [
+          newExampleDraft('改札で待つ。', 'Wait.', 'かいさつでまつ。'),
+          newExampleDraft('改札を出る。', 'Leave.', 'かいさつをでる。'),
+        ],
+      }),
+    );
+    const [first, second] = result.current.values.examples;
+    await act(() => result.current.setExample(first.key, 'translation', 'Wait here.'));
+    await act(() => result.current.setExample(second.key, 'sentence', '改札を通る。'));
+    expect(result.current.values.examples.map((e) => e.reading)).toEqual(['かいさつでまつ。', '']);
   });
 
   test('removing an example keeps the text of the others', async () => {

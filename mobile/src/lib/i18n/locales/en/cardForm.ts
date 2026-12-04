@@ -22,8 +22,14 @@ export const cardForm = {
   exampleTranslationLabel: 'Example {{number}}, translation',
   removeExample: 'Remove example {{number}}',
   addExample: 'Add example',
+  nuanceLabel: 'Nuance',
+  nuancePlaceholder: 'How it is used, politeness, easy mix-ups',
   notesLabel: 'Notes',
-  notesPlaceholder: 'Where you saw it, nuance, anything to remember',
+  notesPlaceholder: 'Where you saw it, anything to remember',
+  fillWithAI: 'Fill with AI',
+  filling: 'Filling…',
+  fillHint: 'Fills the empty fields. You can edit everything before saving.',
+  nothingToFill: 'All fields already have text: nothing was changed.',
   byLanguage: {
     ja: {
       term: 'e.g. 改札',

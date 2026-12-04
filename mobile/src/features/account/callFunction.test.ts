@@ -109,6 +109,10 @@ test.each([
   [500, { error: { code: 'server/unexpected' } }, 'server/failed'],
   [405, { error: { code: 'request/method' } }, 'server/failed'],
   [502, '<html>Bad gateway</html>', 'server/failed'],
+  [502, { error: { code: 'ai/failed' } }, 'ai/failed'],
+  [503, { error: { code: 'ai/unavailable' } }, 'ai/unavailable'],
+  [503, 'Service Unavailable', 'server/failed'],
+  [400, { error: { code: 'request/invalid' } }, 'server/failed'],
 ] as const)('a %i answer %j becomes %s', async (status, body, expected) => {
   const { client } = fakeClient({
     invoke: (async () => httpError(status, body)) as unknown as Invoke,

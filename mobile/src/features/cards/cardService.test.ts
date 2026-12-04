@@ -150,6 +150,24 @@ describe('createCard', () => {
     ]);
   });
 
+  test('an example keeps its kana reading (trimmed); a blank reading is not stored', () => {
+    const card = createCard(
+      db,
+      {
+        term: '改札',
+        examples: [
+          { sentence: '改札で待つ。', translation: 'Wait.', reading: ' かいさつでまつ。 ' },
+          { sentence: '改札を出る。', translation: 'Leave.', reading: '  ' },
+        ],
+      },
+      T0,
+    );
+    expect(getCard(db, card.id)!.examples).toEqual([
+      { sentence: '改札で待つ。', translation: 'Wait.', reading: 'かいさつでまつ。' },
+      { sentence: '改札を出る。', translation: 'Leave.' },
+    ]);
+  });
+
   test('an example with a translation but no Japanese is rejected, not silently dropped', () => {
     expectAppError(
       () =>

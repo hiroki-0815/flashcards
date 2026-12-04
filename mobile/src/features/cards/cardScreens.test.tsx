@@ -104,6 +104,41 @@ describe('card detail', () => {
     }
   });
 
+  test('a Japanese card shows romaji for its reading, nuance too', async () => {
+    const card = createCard(db, { term: '改札', reading: 'かいさつ', nuance: 'At stations', language: 'ja' });
+    await renderApp(`/card/${card.id}`);
+    expect(screen.getByTestId('romaji')).toHaveTextContent('kaisatsu');
+    expect(screen.getByText('At stations')).toBeOnTheScreen();
+  });
+
+  test('example sentences with a kana reading show their romaji too', async () => {
+    const card = createCard(db, {
+      term: '改札',
+      reading: 'かいさつ',
+      language: 'ja',
+      examples: [{ sentence: '改札で待つ。', translation: 'Wait.', reading: 'かいさつでまつ。' }],
+    });
+    await renderApp(`/card/${card.id}`);
+    const guides = screen.getAllByTestId('romaji');
+    expect(guides[1]).toHaveTextContent('Kaisatsudematsu.');
+  });
+
+  test('a kana-only Japanese card shows them for the word itself', async () => {
+    const card = createCard(db, { term: 'カメラ', language: 'ja' });
+    await renderApp(`/card/${card.id}`);
+    expect(screen.getByTestId('romaji')).toHaveTextContent('kamera');
+  });
+
+  test('a kanji card without a reading, and an English card, show no romaji', async () => {
+    const noReading = createCard(db, { term: '改札', language: 'ja' });
+    await renderApp(`/card/${noReading.id}`);
+    expect(screen.queryByTestId('romaji')).toBeNull();
+
+    const english = createCard(db, { term: 'take off', language: 'en' });
+    await renderApp(`/card/${english.id}`);
+    expect(screen.queryByTestId('romaji')).toBeNull();
+  });
+
   test('a card that no longer exists shows a message instead of an empty screen', async () => {
     await renderApp('/card/missing-id');
     expect(screen.getByText('This card no longer exists.')).toBeTruthy();

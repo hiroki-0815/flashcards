@@ -4,6 +4,7 @@ import { AccessibilityInfo, Animated, Pressable, ScrollView, Text, View } from '
 
 import { SpeakButton } from '@/components/ui/SpeakButton';
 import type { Card } from '@/features/cards/cardService';
+import { RomajiLine } from '@/features/cards/components/RomajiLine';
 import { spokenForm } from '@/lib/speech';
 
 import { useCardProgress } from '../useGrading';
@@ -86,6 +87,12 @@ function Back({ card }: { card: Card }) {
         {card.reading ? (
           <Text className="text-center text-xl text-inkMuted">{card.reading}</Text>
         ) : null}
+        <RomajiLine
+          text={card.term}
+          reading={card.reading}
+          language={card.language}
+          className="text-center text-lg"
+        />
       </View>
       <SpeakButton
         text={spokenForm(card.term, card.reading, card.language)}
@@ -100,6 +107,12 @@ function Back({ card }: { card: Card }) {
                 <Text className="shrink text-center text-lg text-ink">{example.sentence}</Text>
                 <SpeakButton text={example.sentence} language={card.language} size="small" />
               </View>
+              <RomajiLine
+                text={example.sentence}
+                reading={example.reading ?? null}
+                language={card.language}
+                className="text-center text-sm"
+              />
               {example.translation ? (
                 <Text className="text-center text-base text-inkMuted">{example.translation}</Text>
               ) : null}

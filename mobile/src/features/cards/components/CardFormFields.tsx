@@ -1,7 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 
 import { TextField, type TextFieldRef } from '@/components/ui/TextField';
 import { LANGUAGE_PROFILES, type LearningLanguage } from '@/lib/languages';
@@ -9,6 +17,8 @@ import colors from '@/theme/colors';
 
 import { useDuplicateCards } from '../useCardActions';
 import type { CardForm } from '../useCardForm';
+import { useFillWithAI } from '../useFillWithAI';
+import { RomajiLine } from './RomajiLine';
 
 /** Where a new card will be saved; `onPress` lets the user choose another place. */
 export type Destination = { name: string; isInbox: boolean; onPress?: () => void };
@@ -31,6 +41,7 @@ export function CardFormFields({ form, language, destination, cardId }: Props) {
   const meaningRef = useRef<TextFieldRef>(null);
   const [readingRequested, setReadingRequested] = useState(false);
   const duplicates = useDuplicateCards(language, values.term, values.reading, cardId);
+  const ai = useFillWithAI(form, language);
 
   const { reading } = LANGUAGE_PROFILES[language];
   const texts = `cardForm.byLanguage.${language}` as const;
@@ -121,6 +132,40 @@ export function CardFormFields({ form, language, destination, cardId }: Props) {
             </View>
           </View>
         ) : null}
+        <View className="-mt-2 gap-1.5">
+          <Pressable
+            testID="fill-with-ai"
+            onPress={() => void ai.fill()}
+            disabled={!ai.canFill}
+            accessibilityRole="button"
+            accessibilityLabel={ai.loading ? t('cardForm.filling') : t('cardForm.fillWithAI')}
+            accessibilityHint={t('cardForm.fillHint')}
+            accessibilityState={{ disabled: !ai.canFill, busy: ai.loading }}
+            className={`flex-row items-center gap-1.5 self-start rounded-full bg-field px-4 py-2 active:opacity-60 ${
+              ai.canFill || ai.loading ? '' : 'opacity-40'
+            }`}
+          >
+            {ai.loading ? (
+              <ActivityIndicator size="small" color={colors.ink} />
+            ) : (
+              <Ionicons name="sparkles-outline" size={18} color={colors.ink} />
+            )}
+            <Text className="text-base text-ink">
+              {ai.loading ? t('cardForm.filling') : t('cardForm.fillWithAI')}
+            </Text>
+          </Pressable>
+          {ai.result ? (
+            <Text
+              testID="fill-with-ai-message"
+              accessibilityLiveRegion="polite"
+              className={`text-sm ${'error' in ai.result ? 'text-danger' : 'text-inkMuted'}`}
+            >
+              {'error' in ai.result
+                ? t(`errors.${ai.result.error}`)
+                : t('cardForm.nothingToFill')}
+            </Text>
+          ) : null}
+        </View>
         {readingOpen ? (
           <TextField
             ref={readingRef}
@@ -147,6 +192,12 @@ export function CardFormFields({ form, language, destination, cardId }: Props) {
             <Text className="text-base text-inkMuted">{t('cardForm.addReading')}</Text>
           </Pressable>
         ) : null}
+        <RomajiLine
+          text={values.term}
+          reading={values.reading}
+          language={language}
+          className="-mt-3 text-base"
+        />
         <TextField
           ref={meaningRef}
           label={t('cardForm.meaningLabel')}
@@ -167,6 +218,12 @@ export function CardFormFields({ form, language, destination, cardId }: Props) {
                   onChangeText={(v) => form.setExample(example.key, 'sentence', v)}
                   multiline
                   className="min-h-0"
+                />
+                <RomajiLine
+                  text={example.sentence}
+                  reading={example.reading}
+                  language={language}
+                  className="px-1 text-sm"
                 />
                 <TextField
                   accessibilityLabel={t('cardForm.exampleTranslationLabel', { number: index + 1 })}
@@ -199,6 +256,13 @@ export function CardFormFields({ form, language, destination, cardId }: Props) {
           </Pressable>
         </View>
 
+        <TextField
+          label={t('cardForm.nuanceLabel')}
+          placeholder={t('cardForm.nuancePlaceholder')}
+          value={values.nuance}
+          onChangeText={(v) => form.setField('nuance', v)}
+          multiline
+        />
         <TextField
           label={t('cardForm.notesLabel')}
           placeholder={t('cardForm.notesPlaceholder')}

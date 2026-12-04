@@ -65,6 +65,14 @@ describe('learning Japanese', () => {
     expect(addReading()).toBeNull();
   });
 
+  test('the form shows romaji as the reading is typed', async () => {
+    await openNewCard();
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. 改札'), '改札');
+    expect(screen.queryByTestId('romaji')).toBeNull();
+    await fireEvent.changeText(readingField()!, 'かいさつ');
+    expect(screen.getByTestId('romaji')).toHaveTextContent('kaisatsu');
+  });
+
   test('a kana-only word keeps Reading folded, and it can still be added', async () => {
     await openNewCard();
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. 改札'), 'カメラ');
@@ -95,6 +103,12 @@ describe('learning Japanese', () => {
 
 describe('learning English', () => {
   beforeEach(() => setLearningLanguage(db, 'en'));
+
+  test('no romaji in the form', async () => {
+    await openNewCard();
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. ticket gate'), 'take off');
+    expect(screen.queryByTestId('romaji')).toBeNull();
+  });
 
   test('the form has English examples and no Reading at all', async () => {
     await openNewCard();

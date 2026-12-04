@@ -18,7 +18,8 @@ import {
 } from 'drizzle-orm/sqlite-core';
 
 /** `sentence` is in the language being learned; `translation` in the learner's own language. */
-export type CardExample = { sentence: string; translation: string };
+/** `reading`: the sentence in kana (Japanese, from AI), for romaji. Optional. */
+export type CardExample = { sentence: string; translation: string; reading?: string };
 
 /** The language a learner studies (Task 2B): each card and folder belongs to one. */
 export const LEARNING_LANGUAGES = ['ja', 'en'] as const;

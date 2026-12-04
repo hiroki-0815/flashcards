@@ -19,6 +19,7 @@ import colors from '@/theme/colors';
 import type { Card } from '../cardRepository';
 import { useCard } from '../useCard';
 import { useDeleteCard, useMoveCard } from '../useCardActions';
+import { RomajiLine } from './RomajiLine';
 
 type Props = { id: string };
 
@@ -135,6 +136,12 @@ export function CardDetail({ id }: Props) {
               {card.reading}
             </Text>
           ) : null}
+          <RomajiLine
+            text={card.term}
+            reading={card.reading}
+            language={card.language}
+            className="text-lg"
+          />
         </View>
 
         <CardProgressLine cardId={card.id} />
@@ -151,6 +158,13 @@ export function CardDetail({ id }: Props) {
           <Examples title={t('cardForm.examplesLabel')} card={card} />
         ) : null}
 
+        {card.nuance ? (
+          <Section title={t('cardForm.nuanceLabel')}>
+            <Text selectable className="text-base leading-6 text-ink">
+              {card.nuance}
+            </Text>
+          </Section>
+        ) : null}
         {card.notes ? (
           <Section title={t('cardForm.notesLabel')}>
             <Text selectable className="text-base text-ink">
@@ -189,6 +203,12 @@ function Examples({ title, card }: { title: string; card: Card }) {
             <Text selectable className="text-base text-ink">
               {example.sentence}
             </Text>
+            <RomajiLine
+              text={example.sentence}
+              reading={example.reading ?? null}
+              language={card.language}
+              className="text-sm"
+            />
             {example.translation ? (
               <Text selectable className="text-base text-inkMuted">
                 {example.translation}

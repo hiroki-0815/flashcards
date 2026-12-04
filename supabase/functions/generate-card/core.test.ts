@@ -15,8 +15,12 @@ const kaisatsu = {
   reading: 'かいさつ',
   meaning: 'ticket gate',
   examples: [
-    { sentence: '改札で待っています。', translation: "I'm waiting at the ticket gate." },
-    { sentence: '改札を通ります。', translation: 'I go through the ticket gate.' },
+    {
+      sentence: '改札で待っています。',
+      reading: 'かいさつでまっています。',
+      translation: "I'm waiting at the ticket gate.",
+    },
+    { sentence: '改札を通ります。', reading: 'かいさつをとおります。', translation: 'I go through the ticket gate.' },
   ],
   nuance: 'The gate at a train station.',
 };
@@ -165,4 +169,45 @@ Deno.test('no Gemini key on the server: an unexpected error (500), not a call', 
   const { deps: d, sent } = deps(kaisatsu, { apiKey: undefined });
   await assertRejects(() => generateCard(caller, { term: '改札', language: 'ja' }, d), Error, 'GEMINI_API_KEY');
   assertEquals(sent.length, 0);
+});
+
+Deno.test('Japanese examples keep their hiragana reading; a reading still in kanji becomes null', async () => {
+  const answer = {
+    ...kaisatsu,
+    examples: [
+      { sentence: '改札で待つ。', reading: 'かいさつでまつ。', translation: 'Wait at the gate.' },
+      { sentence: '改札を通る。', reading: '改札をとおる。', translation: 'Go through the gate.' },
+      { sentence: '改札です。', reading: '', translation: "It's the gate." },
+    ],
+  };
+  const { deps: d } = deps(answer);
+  const result = await generateCard(caller, { term: '改札', language: 'ja' }, d);
+  assertEquals(result.examples.map((e) => e.reading), ['かいさつでまつ。', null, null]);
+});
+
+Deno.test('an answer without example readings is still accepted (readings null)', async () => {
+  const answer = {
+    ...kaisatsu,
+    examples: [{ sentence: '改札で待つ。', translation: 'Wait at the gate.' }],
+  };
+  const { deps: d } = deps(answer);
+  const result = await generateCard(caller, { term: '改札', language: 'ja' }, d);
+  assertEquals(result.examples, [{ sentence: '改札で待つ。', reading: null, translation: 'Wait at the gate.' }]);
+});
+
+Deno.test('learning English: example readings are always null', async () => {
+  const answer = {
+    ...kaisatsu,
+    examples: [{ sentence: 'Take off your shoes.', reading: 'ていく', translation: '靴を脱いで。' }],
+  };
+  const { deps: d } = deps(answer);
+  const result = await generateCard(caller, { term: 'take off', language: 'en' }, d);
+  assertEquals(result.examples[0].reading, null);
+});
+
+Deno.test('the prompt asks for example readings in hiragana only when learning Japanese', () => {
+  const ja = buildPrompt({ term: '改札', language: 'ja' }).system;
+  assertStringIncludes(ja, 'whole sentence in hiragana with a space between words');
+  assertStringIncludes(ja, 'particles');
+  assertStringIncludes(buildPrompt({ term: 'gate', language: 'en' }).system, 'empty "reading"');
 });

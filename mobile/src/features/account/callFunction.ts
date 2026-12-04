@@ -26,6 +26,7 @@ async function appCodeFor(error: unknown): Promise<AppErrorCode> {
   }
   if (code === 'auth/required' || response.status === 401) return 'server/signed-out';
   if (code === 'rate/limited' || response.status === 429) return 'server/rate-limited';
+  if (code === 'ai/failed' || code === 'ai/unavailable') return code;
   return 'server/failed';
 }
 

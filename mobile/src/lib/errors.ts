@@ -15,7 +15,10 @@ export type AppErrorCode =
   | 'server/unreachable'
   | 'server/signed-out'
   | 'server/rate-limited'
-  | 'server/failed';
+  | 'server/failed'
+  // AI suggestions (generate-card).
+  | 'ai/failed'
+  | 'ai/unavailable';
 
 export class AppError extends Error {
   constructor(

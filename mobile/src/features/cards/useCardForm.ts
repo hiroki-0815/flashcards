@@ -1,10 +1,13 @@
 // Form state for creating or editing a card. Validation stays in cardService:
 // this hook only collects input, calls `onSave`, and turns AppErrors into a message code.
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 
+import type { LearningLanguage } from '@/lib/languages';
+
 import {
+  applySuggestion,
   hasUnsavedChanges,
   newExampleDraft,
   toCardContentInput,
@@ -12,8 +15,9 @@ import {
   type CardFormValues,
 } from './cardFormValues';
 import type { CardContentInput } from './cardService';
+import type { CardSuggestion } from './cardSuggestion';
 
-type TextField = 'term' | 'reading' | 'meaning' | 'notes';
+type TextField = 'term' | 'reading' | 'meaning' | 'nuance' | 'notes';
 
 /** An AppError code, or 'unexpected' for anything else (e.g. a database failure). */
 export type CardFormError = AppErrorCode | 'unexpected';
@@ -25,6 +29,11 @@ export function useCardForm(onSave: (input: CardContentInput) => void, initial?:
   const [error, setError] = useState<CardFormError | null>(null);
   // A ref, not state: two quick taps arrive before React re-renders.
   const saving = useRef(false);
+  // The latest values, for callbacks that finish later (an AI answer arriving).
+  const latest = useRef(values);
+  useEffect(() => {
+    latest.current = values;
+  }, [values]);
 
   const setField = useCallback((field: TextField, value: string) => {
     setValues((v) => ({ ...v, [field]: value }));
@@ -33,7 +42,11 @@ export function useCardForm(onSave: (input: CardContentInput) => void, initial?:
   const setExample = useCallback((key: string, part: 'sentence' | 'translation', value: string) => {
     setValues((v) => ({
       ...v,
-      examples: v.examples.map((e) => (e.key === key ? { ...e, [part]: value } : e)),
+      examples: v.examples.map((e) => {
+        if (e.key !== key) return e;
+        // A new sentence makes its kana reading wrong: drop it (romaji then follows the text).
+        return part === 'sentence' ? { ...e, sentence: value, reading: '' } : { ...e, [part]: value };
+      }),
     }));
   }, []);
 
@@ -44,6 +57,27 @@ export function useCardForm(onSave: (input: CardContentInput) => void, initial?:
   const removeExample = useCallback((key: string) => {
     setValues((v) => ({ ...v, examples: v.examples.filter((e) => e.key !== key) }));
   }, []);
+
+  /**
+   * Fills empty fields from an AI suggestion for `forTerm`. Applied to the latest values, so
+   * text typed while waiting is kept. `stale`: the word was changed meanwhile (nothing used).
+   */
+  const fillFrom = useCallback(
+    (
+      suggestion: CardSuggestion,
+      language: LearningLanguage,
+      forTerm: string,
+    ): 'filled' | 'nothing-empty' | 'stale' => {
+      const now = latest.current;
+      if (now.term.trim() !== forTerm.trim()) return 'stale';
+      if (!hasUnsavedChanges(now, applySuggestion(now, suggestion, language, forTerm))) {
+        return 'nothing-empty';
+      }
+      setValues((v) => applySuggestion(v, suggestion, language, forTerm));
+      return 'filled';
+    },
+    [],
+  );
 
   /** Returns true when the card was saved. Ignores repeated taps while a save is done. */
   const submit = useCallback((): boolean => {
@@ -74,6 +108,7 @@ export function useCardForm(onSave: (input: CardContentInput) => void, initial?:
     setExample,
     addExample,
     removeExample,
+    fillFrom,
     submit,
   };
 }

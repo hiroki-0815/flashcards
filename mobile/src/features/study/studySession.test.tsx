@@ -221,6 +221,7 @@ describe('a study session', () => {
     await startStudying();
     expect(within(front()!).getByText('改札')).toBeOnTheScreen();
     expect(screen.getByText('1 / 1')).toBeOnTheScreen();
+    expect(screen.queryByTestId('romaji')).toBeNull();
     for (const answer of ['かいさつ', 'ticket gate', '改札で待ってて。']) {
       expect(screen.queryByText(answer)).toBeNull();
     }
@@ -242,6 +243,7 @@ describe('a study session', () => {
       expect(answer.getByText(text)).toBeOnTheScreen();
     }
     expect(answer.getByText(/Everyday word/)).toBeOnTheScreen();
+    expect(answer.getByTestId('romaji')).toHaveTextContent('kaisatsu');
   });
 
   test('tapping the card itself turns it, and tapping again turns it back', async () => {
