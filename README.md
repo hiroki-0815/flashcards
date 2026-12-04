@@ -69,6 +69,20 @@ pnpm dlx supabase@3.5.0 stop     # stop it (data is kept for the next start)
 
 Local Studio (database browser): http://127.0.0.1:54323
 
+Edge Functions (Deno, in `supabase/functions/`; each has a spec in `docs/api/`):
+
+```bash
+pnpm dlx supabase@3.5.0 functions serve            # run them locally (after `start`)
+pnpm dlx supabase@3.5.0 test db                    # database tests (supabase/tests, needs the local stack)
+cd supabase/functions && pnpm dlx deno@2.9.6 task check && pnpm dlx deno@2.9.6 task test
+pnpm dlx supabase@3.5.0 db push                    # apply new migrations to the cloud project
+pnpm dlx supabase@3.5.0 functions deploy ping      # deploy one function to the cloud project
+```
+
+Private keys (e.g. `GEMINI_API_KEY`) are Edge Function secrets: set them in your own terminal (`pnpm dlx supabase@3.5.0 secrets set --env-file <file>`) or in the dashboard, never in the repo or the app. For local runs, put them in `supabase/functions/.env` (git-ignored).
+
+If `start` fails with "manifest … not found" after linking, delete the cached version file it names in `supabase/.temp/` (e.g. `rest-version`): the cloud may run a version not published as a local image.
+
 The cloud project is linked once per machine (`pnpm dlx supabase@3.5.0 login`, then `pnpm dlx supabase@3.5.0 link --project-ref <ref>`; the ref is in the project's dashboard URL). The link lives in `supabase/.temp/`, which is not committed.
 
 ## Repository structure

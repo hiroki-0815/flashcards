@@ -2,12 +2,15 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
+import { usePingServer } from '@/features/account/usePingServer';
+import { isAppError } from '@/lib/errors';
 import {
   LANGUAGE_PROFILES,
   LEARNING_LANGUAGES,
   NATIVE_NAMES,
   type LearningLanguage,
 } from '@/lib/languages';
+import { showToast } from '@/lib/toast';
 import colors from '@/theme/colors';
 
 import type { AppLanguageChoice } from '../settingsService';
@@ -71,6 +74,19 @@ export function SettingsScreen() {
     resetLearningLanguage,
     loadSamples,
   } = useSettings();
+  const pingServer = usePingServer();
+
+  // Development only: proves the app reaches the backend as a signed-in device (6.3).
+  const checkServer = async () => {
+    try {
+      const result = await pingServer();
+      showToast(
+        `Server OK · ${result.anonymous ? 'anonymous' : 'account'} · Gemini key ${result.geminiConfigured ? 'set' : 'missing'}`,
+      );
+    } catch (e) {
+      showToast(isAppError(e) ? t(`errors.${e.code}`) : t('common.unexpectedError'));
+    }
+  };
 
   return (
     <ScrollView
@@ -119,6 +135,16 @@ export function SettingsScreen() {
           className="mx-4 rounded-xl border border-dashed border-line px-4 py-3.5 active:bg-surface"
         >
           <Text className="text-base text-inkMuted">DEV: Load sample data</Text>
+        </Pressable>
+      ) : null}
+      {__DEV__ ? (
+        // Development only: calls the `ping` Edge Function and shows the answer.
+        <Pressable
+          onPress={() => void checkServer()}
+          accessibilityRole="button"
+          className="mx-4 rounded-xl border border-dashed border-line px-4 py-3.5 active:bg-surface"
+        >
+          <Text className="text-base text-inkMuted">DEV: Check server</Text>
         </Pressable>
       ) : null}
     </ScrollView>

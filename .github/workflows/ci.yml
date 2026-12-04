@@ -1,5 +1,6 @@
 # Runs the same checks as the local Stop hook (typecheck, lint, unit tests) on everything
-# that reaches GitHub, so committed code is verified too.
+# that reaches GitHub, so committed code is verified too. Edge Functions are checked with Deno.
+# (Database tests in supabase/tests need Docker; run them locally: supabase test db.)
 name: CI
 
 on:
@@ -39,3 +40,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm check
+
+  functions:
+    name: Edge Functions – typecheck, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: supabase/functions
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same Deno as local checks (`pnpm dlx deno@2.9.6`); the edge runtime is Deno 2.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.6
+
+      - run: deno task check
+
+      - run: deno task test

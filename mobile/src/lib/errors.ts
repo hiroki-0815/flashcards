@@ -10,7 +10,12 @@ export type AppErrorCode =
   | 'folder/name-empty'
   | 'folder/name-too-long'
   | 'folder/name-taken'
-  | 'folder/too-deep';
+  | 'folder/too-deep'
+  // Calling the server (Edge Functions).
+  | 'server/unreachable'
+  | 'server/signed-out'
+  | 'server/rate-limited'
+  | 'server/failed';
 
 export class AppError extends Error {
   constructor(

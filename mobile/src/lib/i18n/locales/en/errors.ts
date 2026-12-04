@@ -10,4 +10,8 @@ export const errors = {
   'folder/name-too-long': 'Folder names can be up to 50 characters.',
   'folder/name-taken': 'A folder with this name already exists.',
   'folder/too-deep': 'Folders can only go 5 levels deep.',
+  'server/unreachable': "Can't reach the server. Check your connection and try again.",
+  'server/signed-out': "Couldn't confirm this device with the server. Please try again.",
+  'server/rate-limited': 'Too many requests. Wait a minute and try again.',
+  'server/failed': 'Something went wrong on the server. Please try again.',
 } satisfies Record<AppErrorCode, string>;
