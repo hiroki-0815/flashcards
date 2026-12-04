@@ -118,7 +118,7 @@ function placeOf(db: Db, scope: StudyScope): GoalPlace {
 }
 
 /** The cards of all places, each once (a deleted folder has none). */
-function cardsOf(db: Db, language: LearningLanguage, scopes: StudyScope[]): CardWithProgress[] {
+export function cardsOf(db: Db, language: LearningLanguage, scopes: StudyScope[]): CardWithProgress[] {
   const byId = new Map<string, CardWithProgress>();
   for (const scope of scopes) {
     for (const row of listCardsWithProgress(db, language, scopeFolders(db, scope))) {

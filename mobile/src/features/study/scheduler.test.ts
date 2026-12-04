@@ -1,6 +1,6 @@
 // Task 4.2: spaced repetition rules (FSRS). Expectations come from what spaced repetition
 // must do for a learner, not from the library's output.
-import { GRADES, nextDueDates, review, type Progress } from './scheduler';
+import { GRADES, nextDueDates, predictRecall, review, type Progress } from './scheduler';
 
 const NOW = new Date(Date.UTC(2026, 11, 3, 8, 0));
 const MINUTE = 60_000;
@@ -202,5 +202,52 @@ describe('memory target (desired retention, Phase 7B P2)', () => {
     const high = nextDueDates(progress, progress.due, 0.95);
     expect(high.good.getTime()).toBeLessThan(standard.good.getTime());
     expect(high.easy.getTime()).toBeLessThan(standard.easy.getTime());
+  });
+});
+
+describe('predicted recall and early reviews (Phase 7B P5)', () => {
+  /** A card learned with Good answers until its interval is at least a week. */
+  function learned() {
+    let { progress, now } = answerOnTime(['good', 'good', 'good']);
+    while (progress.due.getTime() - now.getTime() < 7 * DAY) {
+      ({ progress, now } = answerOnTime(['good'], progress));
+    }
+    return { progress, answeredAt: progress.lastReview! };
+  }
+
+  test('a never-studied card has no recall', () => {
+    expect(predictRecall(newCard(), NOW)).toBe(0);
+  });
+
+  test('recall is near certain right after an answer, falls over time, and is about the target when due', () => {
+    const { progress, answeredAt } = learned();
+    const halfway = new Date((answeredAt.getTime() + progress.due.getTime()) / 2);
+    const right = predictRecall(progress, later(answeredAt, MINUTE));
+    const mid = predictRecall(progress, halfway);
+    const atDue = predictRecall(progress, progress.due);
+    expect(right).toBeGreaterThan(0.99);
+    expect(mid).toBeLessThan(right);
+    expect(atDue).toBeLessThan(mid);
+    expect(atDue).toBeGreaterThan(0.87);
+    expect(atDue).toBeLessThan(0.93);
+    expect(predictRecall(progress, later(progress.due, 60 * DAY))).toBeLessThan(atDue);
+  });
+
+  test('an early review (Good at half the interval) keeps stability and makes recall later higher', () => {
+    const { progress, answeredAt } = learned();
+    const halfway = new Date((answeredAt.getTime() + progress.due.getTime()) / 2);
+    const early = review(progress, 'good', halfway).progress;
+    expect(early.stability).toBeGreaterThanOrEqual(progress.stability);
+    expect(early.due.getTime()).toBeGreaterThan(halfway.getTime());
+    expect(early.lapses).toBe(progress.lapses);
+    expect(predictRecall(early, progress.due)).toBeGreaterThan(predictRecall(progress, progress.due));
+  });
+
+  test('an early review gains less than one on time (spacing still matters)', () => {
+    const { progress, answeredAt } = learned();
+    const halfway = new Date((answeredAt.getTime() + progress.due.getTime()) / 2);
+    const early = review(progress, 'good', halfway).progress;
+    const onTime = review(progress, 'good', progress.due).progress;
+    expect(early.stability).toBeLessThan(onTime.stability);
   });
 });

@@ -86,6 +86,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | AI help for manual entry (reading, meaning, examples, nuance): "Fill with AI" in the card form | MVP-2 | done |
 | Romaji (Hepburn) under the reading of Japanese cards and under example sentences that have a kana reading (form, card page, study answer) | MVP-2 | done |
 | Study goals (e.g. 50 cards in 2 weeks) with a daily plan on Today | MVP-2 | done |
+| Deadline top-up: in a goal's last 3 days, words likely forgotten by the deadline come back early, within the daily minutes | MVP-2 | done |
 | Memory target setting (Standard 90 % / High 95 %) for how soon words come back | MVP-2 | done |
 | Goal reminders, even when the app is closed; AI understands goals typed in your own words | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |

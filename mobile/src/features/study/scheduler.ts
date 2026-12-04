@@ -130,6 +130,15 @@ export function review(
   };
 }
 
+/**
+ * The chance (0–1) the learner still recalls the card at `at`, by FSRS's forgetting curve.
+ * 0 for a card never studied. Does not depend on the memory target.
+ */
+export function predictRecall(progress: Progress, at: Date): number {
+  if (!progress.lastReview) return 0;
+  return schedulerFor(DEFAULT_RETENTION).get_retrievability(toFsrs(progress, at), at, false);
+}
+
 /** When the card would come back for each answer, e.g. to label the answer buttons. */
 export function nextDueDates(
   progress: Progress,

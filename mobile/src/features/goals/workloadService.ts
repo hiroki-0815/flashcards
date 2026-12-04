@@ -16,7 +16,7 @@ const PACE_DAYS = 30;
 
 type GoalShape = { scopes: StudyScope[]; deadline: DayKey; startedOn?: DayKey };
 
-function workloadInput(db: Db, language: LearningLanguage, goal: GoalShape, now: Date): WorkloadInput {
+export function workloadInput(db: Db, language: LearningLanguage, goal: GoalShape, now: Date): WorkloadInput {
   const counts = countsFor(db, language, goal.scopes, now);
   const since = new Date(now.getTime() - PACE_DAYS * 86_400_000);
   const started = listStartedProgress(db, language).map(

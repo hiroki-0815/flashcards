@@ -63,7 +63,12 @@ export function listStartedProgress(db: DbOrTx, language: LearningLanguage) {
 /** The language's answers since `since` (any card, also deleted ones: the pace was real). */
 export function listAnswersSince(db: DbOrTx, language: LearningLanguage, since: Date) {
   return db
-    .select({ cardId: reviewLogs.cardId, at: reviewLogs.reviewedAt, stateBefore: reviewLogs.stateBefore })
+    .select({
+      cardId: reviewLogs.cardId,
+      at: reviewLogs.reviewedAt,
+      stateBefore: reviewLogs.stateBefore,
+      dueBefore: reviewLogs.dueBefore,
+    })
     .from(reviewLogs)
     .innerJoin(cards, eq(cards.id, reviewLogs.cardId))
     .where(and(eq(cards.language, language), gte(reviewLogs.reviewedAt, since)))

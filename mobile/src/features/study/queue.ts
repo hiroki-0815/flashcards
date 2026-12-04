@@ -29,14 +29,20 @@ export function startOfNextLocalDay(now: Date): Date {
 /**
  * Today's queue, as card ids: first studied cards due today (most overdue first), then up to
  * `newCardsLeft` never-studied cards, oldest added first (learn words in the order collected).
+ * `early`: studied cards to review today although not due yet (a goal's deadline top-up).
  */
-export function buildQueue(items: readonly QueueItem[], now: Date, newCardsLeft: number): string[] {
+export function buildQueue(
+  items: readonly QueueItem[],
+  now: Date,
+  newCardsLeft: number,
+  early: ReadonlySet<string> = new Set(),
+): string[] {
   const endOfToday = startOfNextLocalDay(now).getTime();
   const byTime = (a: number, b: number, idA: string, idB: string) =>
     a - b || (idA < idB ? -1 : idA > idB ? 1 : 0);
 
   const reviews = items
-    .filter((item) => item.state !== 0 && item.due.getTime() < endOfToday)
+    .filter((item) => item.state !== 0 && (item.due.getTime() < endOfToday || early.has(item.id)))
     .sort((a, b) => byTime(a.due.getTime(), b.due.getTime(), a.id, b.id));
   const fresh = items
     .filter((item) => item.state === 0)
@@ -55,8 +61,9 @@ export function orderAllCards(
   items: readonly QueueItem[],
   now: Date,
   newCardsLeft: number,
+  early: ReadonlySet<string> = new Set(),
 ): string[] {
-  const today = buildQueue(items, now, newCardsLeft);
+  const today = buildQueue(items, now, newCardsLeft, early);
   const inToday = new Set(today);
   const rest = items.filter((item) => !inToday.has(item.id));
   const time = (d: Date) => d.getTime();

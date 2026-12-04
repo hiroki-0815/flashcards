@@ -3,6 +3,7 @@ import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import type { Card } from '@/features/cards/cardRepository';
 import { newCardsPerDay } from '@/features/goals/goalService';
+import { getTopUpCardIds } from '@/features/goals/topUpService';
 
 import { buildQueue, orderAllCards, startOfLocalDay } from './queue';
 import { scopeFolders as folderOf, type StudyScope } from './studyScope';
@@ -11,8 +12,9 @@ import { countCardsFirstStudiedSince, listCardsWithProgress } from './studyQueue
 export type { StudyScope };
 
 /**
- * Today's cards for a scope, in study order: due reviews, then new cards. New cards share one
- * daily allowance per language, whichever folder they are studied from (raised by a goal).
+ * Today's cards for a scope, in study order: due reviews (with a goal's deadline top-up), then
+ * new cards. New cards share one daily allowance per language, whichever folder they are
+ * studied from (raised by a goal).
  */
 export function getDueCards(
   db: Db,
@@ -28,6 +30,7 @@ export function getDueCards(
     rows.map(({ card, due, state }) => ({ id: card.id, due, state, createdAt: card.createdAt })),
     now,
     newCardsLeft,
+    new Set(getTopUpCardIds(db, language, now)),
   );
   const byId = new Map(rows.map((row) => [row.card.id, row.card]));
   return ids.map((id) => byId.get(id)!);
@@ -60,6 +63,7 @@ export function getStudyCards(
     rows.map(({ card, due, state }) => ({ id: card.id, due, state, createdAt: card.createdAt })),
     now,
     newCardsLeft,
+    new Set(getTopUpCardIds(db, language, now)),
   );
   const byId = new Map(rows.map((row) => [row.card.id, row.card]));
   return ids.map((id) => byId.get(id)!);
