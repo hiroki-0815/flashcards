@@ -11,6 +11,7 @@ import type { Db } from '@/db/types';
 import { createCard } from '@/features/cards/cardService';
 import { createFolder } from '@/features/library/folderService';
 import { setLearningLanguage } from '@/features/settings/settingsService';
+import { gradeCard } from '@/features/study/reviewService';
 import '@/lib/i18n';
 
 const mockDb: { current?: Db } = {};
@@ -93,4 +94,67 @@ test('results update when a card is added while searching', async () => {
   createCard(db, { term: '改札口' });
   await databaseChanged('cards');
   expect(resultTerms()).toEqual(['改札', '改札口']);
+});
+
+describe('filters and order (5.2)', () => {
+  const choose = async (name: string) => {
+    await fireEvent.press(screen.getByRole('radio', { name }));
+    await act(async () => {});
+  };
+
+  test('picking a status lists matching words without typing', async () => {
+    const studied = createCard(db, { term: '改札' });
+    createCard(db, { term: '駅' });
+    gradeCard(db, studied.id, 'again');
+    await openSearch();
+    await choose('New');
+    expect(resultTerms()).toEqual(['駅']);
+    await choose('Due today');
+    expect(resultTerms()).toEqual(['改札']);
+    await choose('All');
+    expect(resultTerms()).toEqual([]); // back to the hint
+    expect(screen.getByText(/pick a filter/)).toBeOnTheScreen();
+  });
+
+  test('picking a folder lists its words; the Inbox has its own chip', async () => {
+    const station = createFolder(db, '駅');
+    createCard(db, { term: '改札', folderId: station.id });
+    createCard(db, { term: '傘' });
+    await openSearch();
+    await choose('駅');
+    expect(resultTerms()).toEqual(['改札']);
+    await choose('Inbox');
+    expect(resultTerms()).toEqual(['傘']);
+  });
+
+  test('the sort can be changed, and "Best match" only appears while typing', async () => {
+    createCard(db, { term: 'いぬ' }, new Date(2026, 11, 1));
+    createCard(db, { term: 'アイス' }, new Date(2026, 11, 2));
+    await openSearch();
+    await choose('Inbox');
+    expect(screen.queryByRole('radio', { name: 'Best match' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Newest' })).toBeSelected();
+    expect(resultTerms()).toEqual(['アイス', 'いぬ']);
+    await choose('Oldest');
+    expect(resultTerms()).toEqual(['いぬ', 'アイス']);
+    await type('い');
+    expect(screen.getByRole('radio', { name: 'Best match' })).toBeOnTheScreen();
+  });
+
+  test('the list follows studying: a card answered elsewhere leaves "New"', async () => {
+    const card = createCard(db, { term: '改札' });
+    await openSearch();
+    await choose('New');
+    expect(resultTerms()).toEqual(['改札']);
+    gradeCard(db, card.id, 'good');
+    await databaseChanged('review_states');
+    expect(resultTerms()).toEqual([]);
+  });
+
+  test('when nothing fits the filters, it says so', async () => {
+    createCard(db, { term: '傘' });
+    await openSearch();
+    await choose('Learned');
+    expect(screen.getByText('No words fit these filters.')).toBeOnTheScreen();
+  });
 });

@@ -4,7 +4,9 @@ import type { Db } from '@/db/types';
 import { createCard, deleteCard, moveCard, updateCard } from '@/features/cards/cardService';
 import { createFolder, deleteFolder } from '@/features/library/folderService';
 
-import { searchCards } from './searchService';
+import { getProgress, gradeCard } from '@/features/study/reviewService';
+
+import { browseLibrary, searchCards } from './searchService';
 
 let db: Db;
 const T0 = new Date(2026, 11, 1, 8);
@@ -60,4 +62,55 @@ test('a moved card shows its new folder; a deleted folder’s cards show as Inbo
 test('a blank search returns nothing', () => {
   createCard(db, { term: '改札' }, T0);
   expect(found('   ')).toEqual([]);
+});
+
+describe('browsing by status, folder and order (5.2)', () => {
+  const options = (o: Partial<Parameters<typeof browseLibrary>[2]>) => ({
+    query: '',
+    status: 'all' as const,
+    folder: 'all' as const,
+    sort: null,
+    ...o,
+  });
+  const listed = (o: Partial<Parameters<typeof browseLibrary>[2]>, now = T1) =>
+    browseLibrary(db, 'ja', options(o), now).map((r) => r.card.term);
+
+  test('status comes from the real learning progress', () => {
+    const a = createCard(db, { term: '改札' }, T0);
+    createCard(db, { term: '駅' }, T0);
+    gradeCard(db, a.id, 'again', T1); // studied, back in minutes: learning and due today
+    expect(listed({ status: 'new' })).toEqual(['駅']);
+    expect(listed({ status: 'learning' })).toEqual(['改札']);
+    expect(listed({ status: 'due' })).toEqual(['改札']);
+    expect(listed({ status: 'learned' })).toEqual([]);
+  });
+
+  test('a folder lists only its own cards, and works with a query', () => {
+    const station = createFolder(db, '駅', T0);
+    createCard(db, { term: '改札', folderId: station.id }, T0);
+    createCard(db, { term: '改札口' }, T0);
+    expect(listed({ folder: station.id })).toEqual(['改札']);
+    expect(listed({ folder: null, query: '改札' })).toEqual(['改札口']);
+  });
+
+  test('most forgotten first uses how often each card was forgotten', () => {
+    const a = createCard(db, { term: '改札' }, T0);
+    createCard(db, { term: '駅' }, T1);
+    let now = T0;
+    for (let i = 0; i < 4; i++) {
+      gradeCard(db, a.id, 'good', now);
+      now = new Date(Math.max(now.getTime(), getProgress(db, a.id).due.getTime()));
+    }
+    gradeCard(db, a.id, 'again', now); // forgotten once after being learned
+    expect(getProgress(db, a.id).lapses).toBe(1);
+    expect(listed({ folder: null, sort: 'forgotten' }, now)).toEqual(['改札', '駅']);
+    expect(listed({ folder: null, sort: 'newest' }, now)).toEqual(['駅', '改札']);
+  });
+
+  test('deleted cards never appear in any list', () => {
+    const card = createCard(db, { term: '改札' }, T0);
+    deleteCard(db, card.id, T1);
+    expect(listed({ status: 'new' })).toEqual([]);
+    expect(listed({ folder: null })).toEqual([]);
+  });
 });

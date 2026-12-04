@@ -1,15 +1,17 @@
 import { db } from '@/db/client';
 import { useLiveRead } from '@/db/useLiveRead';
 import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
+import { now } from '@/lib/clock';
 
-import { searchCards } from './searchService';
+import type { BrowseOptions } from './browse';
+import { browseLibrary } from './searchService';
 
-/** Results for `query`, updating live as cards and folders change. */
-export function useSearch(query: string) {
+/** Cards for the query and filters, updating live as cards, folders and progress change. */
+export function useSearch(options: BrowseOptions) {
   const language = useLearningLanguage();
   return useLiveRead(
-    () => searchCards(db, language, query),
-    ['cards', 'folders'],
-    `${language}\n${query}`,
+    () => browseLibrary(db, language, options, now()),
+    ['cards', 'folders', 'review_states'],
+    [language, options.query, options.status, options.folder ?? 'inbox', options.sort].join('\n'),
   );
 }

@@ -1,8 +1,27 @@
 export const search = {
   label: 'Search your words',
   placeholder: 'Word, reading or meaning',
-  hint: 'Search all your words by the word, its reading or its meaning.',
+  hint: 'Search all your words by the word, its reading or its meaning, or pick a filter.',
   resultCount_one: '{{count}} word',
   resultCount_other: '{{count}} words',
+  noCardsFit: 'No words fit these filters.',
+  statusLabel: 'Status',
+  status: {
+    all: 'All',
+    new: 'New',
+    learning: 'Learning',
+    learned: 'Learned',
+    due: 'Due today',
+  },
+  folderLabel: 'Folder',
+  allFolders: 'All folders',
+  sortLabel: 'Sort',
+  sort: {
+    relevance: 'Best match',
+    newest: 'Newest',
+    oldest: 'Oldest',
+    alphabetical: 'A–Z / あいう',
+    forgotten: 'Most forgotten',
+  },
   noResults: 'No words match “{{query}}”.',
 };

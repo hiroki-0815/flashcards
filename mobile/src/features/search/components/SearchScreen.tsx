@@ -5,16 +5,38 @@ import { useTranslation } from 'react-i18next';
 import { FlatList, Text, TextInput, View } from 'react-native';
 
 import { CardListItem } from '@/features/cards/components/CardListItem';
+import { useLibraryOverview } from '@/features/library/useFolders';
 import colors from '@/theme/colors';
 
+import {
+  effectiveSort,
+  isBrowsing,
+  SORTS,
+  STATUS_FILTERS,
+  type FolderFilter,
+  type Sort,
+  type StatusFilter,
+} from '../browse';
 import { useSearch } from '../useSearch';
+import { FilterChips } from './FilterChips';
 
-/** The Search tab: find any word in the library by its word, reading or meaning. */
+/**
+ * The Search tab: find any word by its word, reading or meaning, and browse the library by
+ * status and folder, in the chosen order.
+ */
 export function SearchScreen() {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
-  const results = useSearch(query);
+  const [status, setStatus] = useState<StatusFilter>('all');
+  const [folder, setFolder] = useState<FolderFilter>('all');
+  const [sort, setSort] = useState<Sort | null>(null);
+  const options = { query, status, folder, sort };
+  const results = useSearch(options);
   const searching = query.trim() !== '';
+  const browsing = isBrowsing(options);
+  const { folders } = useLibraryOverview();
+  // "Best match" is only offered while there is something to match.
+  const sorts = SORTS.filter((s) => s !== 'relevance' || searching);
 
   return (
     <FlatList
@@ -34,8 +56,8 @@ export function SearchScreen() {
       )}
       ItemSeparatorComponent={() => <View className="ml-5 h-px bg-line" />}
       ListHeaderComponent={
-        <View className="gap-2 px-4 pb-2 pt-3">
-          <View className="flex-row items-center gap-2 rounded-xl bg-field px-3">
+        <View className="gap-2 pb-2 pt-3">
+          <View className="mx-4 flex-row items-center gap-2 rounded-xl bg-field px-3">
             <Ionicons name="search" size={18} color={colors.inkMuted} />
             <TextInput
               value={query}
@@ -50,8 +72,30 @@ export function SearchScreen() {
               className="flex-1 py-3 text-base text-ink"
             />
           </View>
-          {searching && results.length > 0 ? (
-            <Text className="px-1 text-sm text-inkMuted">
+          <FilterChips
+            label={t('search.statusLabel')}
+            chips={STATUS_FILTERS.map((value) => ({ value, label: t(`search.status.${value}`) }))}
+            selected={status}
+            onSelect={setStatus}
+          />
+          <FilterChips<FolderFilter>
+            label={t('search.folderLabel')}
+            chips={[
+              { value: 'all', label: t('search.allFolders') },
+              { value: null, label: t('library.inboxTitle') },
+              ...folders.map((f) => ({ value: f.id, label: f.name })),
+            ]}
+            selected={folder}
+            onSelect={setFolder}
+          />
+          <FilterChips
+            label={t('search.sortLabel')}
+            chips={sorts.map((value) => ({ value, label: t(`search.sort.${value}`) }))}
+            selected={effectiveSort(options)}
+            onSelect={setSort}
+          />
+          {browsing && results.length > 0 ? (
+            <Text className="px-5 text-sm text-inkMuted">
               {t('search.resultCount', { count: results.length })}
             </Text>
           ) : null}
@@ -60,7 +104,11 @@ export function SearchScreen() {
       ListEmptyComponent={
         <View className="items-center gap-2 px-8 pt-12">
           <Text className="text-center text-base text-inkMuted">
-            {searching ? t('search.noResults', { query: query.trim() }) : t('search.hint')}
+            {searching
+              ? t('search.noResults', { query: query.trim() })
+              : browsing
+                ? t('search.noCardsFit')
+                : t('search.hint')}
           </Text>
         </View>
       }
