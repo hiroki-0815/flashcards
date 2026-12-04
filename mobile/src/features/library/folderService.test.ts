@@ -18,6 +18,7 @@ import {
   MAX_FOLDER_LEVELS,
   getFolder,
   getFolderTree,
+  moveFolderTo,
   renameFolder,
 } from './folderService';
 
@@ -391,5 +392,73 @@ describe('nested folders (3.2)', () => {
         .sort();
     expect(studied(station.id)).toEqual(['新幹線', '駅']);
     expect(studied(transfer.id)).toEqual(['新幹線']);
+  });
+});
+
+describe('reordering folders (3.6)', () => {
+  const top = () => getFolderTree(db, 'ja').map((f) => f.name);
+
+  test('until the learner reorders, folders stay A–Z, new ones included', () => {
+    createFolder(db, 'C', T0);
+    createFolder(db, 'A', T0);
+    createFolder(db, 'B', T0);
+    expect(top()).toEqual(['A', 'B', 'C']);
+  });
+
+  test('a folder can be moved to any place, and the order is kept', () => {
+    const [a] = ['A', 'B', 'C', 'D'].map((n) => createFolder(db, n, T0));
+    moveFolderTo(db, a.id, 2, T1);
+    expect(top()).toEqual(['B', 'C', 'A', 'D']);
+    const d = getFolderTree(db, 'ja')[3];
+    moveFolderTo(db, d.id, 0, T2);
+    expect(top()).toEqual(['D', 'B', 'C', 'A']);
+  });
+
+  test('a new folder after reordering still goes to the end', () => {
+    const [a] = ['A', 'B'].map((n) => createFolder(db, n, T0));
+    moveFolderTo(db, a.id, 1, T1);
+    createFolder(db, 'C', T2);
+    expect(top()).toEqual(['B', 'A', 'C']);
+  });
+
+  test('positions past either end go to that end', () => {
+    const [a, , c] = ['A', 'B', 'C'].map((n) => createFolder(db, n, T0));
+    moveFolderTo(db, a.id, 99, T1);
+    expect(top()).toEqual(['B', 'C', 'A']);
+    moveFolderTo(db, c.id, -5, T1);
+    expect(top()).toEqual(['C', 'B', 'A']);
+    moveFolderTo(db, a.id, -1, T1); // A is last; -1 still means "before the first"
+    expect(top()).toEqual(['A', 'C', 'B']);
+  });
+
+  test('moving a folder to where it is changes nothing', () => {
+    const [, b] = ['A', 'B', 'C'].map((n) => createFolder(db, n, T0));
+    moveFolderTo(db, b.id, 1, T1);
+    expect(top()).toEqual(['A', 'B', 'C']);
+  });
+
+  test('reordering subfolders only changes that level', () => {
+    const station = createFolder(db, '駅', T0);
+    createFolder(db, '食べ物', T0);
+    const [x] = ['X', 'Y'].map((n) => createFolder(db, n, T0, 'ja', station.id));
+    moveFolderTo(db, x.id, 1, T1);
+    const tree = getFolderTree(db, 'ja');
+    expect(tree.map((f) => f.name)).toEqual(['食べ物', '駅']); // top level untouched (A–Z)
+    expect(tree[1].children.map((f) => f.name)).toEqual(['Y', 'X']);
+  });
+
+  test('reordering keeps folder contents and does not touch the other language', () => {
+    const [a] = ['A', 'B'].map((n) => createFolder(db, n, T0));
+    const card = createCard(db, { term: '改札', folderId: a.id }, T0);
+    createFolder(db, 'Travel', T0, 'en');
+    moveFolderTo(db, a.id, 1, T1);
+    expect(getCard(db, card.id)!.folderId).toBe(a.id);
+    expect(getFolderTree(db, 'en').map((f) => f.name)).toEqual(['Travel']);
+  });
+
+  test('a deleted folder cannot be moved', () => {
+    const a = createFolder(db, 'A', T0);
+    deleteFolder(db, a.id, T1);
+    expectAppError(() => moveFolderTo(db, a.id, 0, T2), 'folder/not-found');
   });
 });

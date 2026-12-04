@@ -1,6 +1,7 @@
 // Folder tree logic (task 3.2): pure functions, no database.
 
-export type FolderRow = { id: string; name: string; parentId: string | null };
+/** `sortOrder`: the learner's order among siblings (equal values fall back to the name). */
+export type FolderRow = { id: string; name: string; parentId: string | null; sortOrder: number };
 
 export type FolderNode = {
   id: string;
@@ -13,8 +14,13 @@ export type FolderNode = {
   children: FolderNode[];
 };
 
-/** By name ignoring upper/lower case (like SQL's NOCASE), then by id so the order is stable. */
-function byName(a: FolderRow, b: FolderRow) {
+/**
+ * Sibling order: the learner's order (3.6), then by name ignoring upper/lower case (like SQL's
+ * NOCASE), then by id so the order is stable. Folders never reordered all have 0, so they stay
+ * A–Z.
+ */
+export function compareFolders(a: FolderRow, b: FolderRow) {
+  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
   const x = a.name.toLowerCase();
   const y = b.name.toLowerCase();
   return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -37,7 +43,7 @@ export function buildFolderTree(
   const seen = new Set<string>();
   const build = (parent: string | null, depth: number): FolderNode[] =>
     [...(childrenOf.get(parent) ?? [])]
-      .sort(byName)
+      .sort(compareFolders)
       .filter((row) => !seen.has(row.id) && seen.add(row.id))
       .map((row) => {
         const children = build(row.id, depth + 1);

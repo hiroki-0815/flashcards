@@ -4,6 +4,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import { act, render, screen, within } from '@testing-library/react-native';
+import { Text } from 'react-native';
 
 import type { Db } from '@/db/types';
 import { createTestDrizzle } from '@/db/testDb';
@@ -105,4 +106,53 @@ test('a deleted card disappears without reopening the screen', async () => {
   await databaseChanged('cards');
   expect(shownTerms()).toEqual([]);
   expect(screen.getByText('No cards yet')).toBeTruthy();
+});
+
+describe('rows above the cards that can be dragged (used for subfolders)', () => {
+  // The drag list is mocked in jest.setup.ts; this drops an item as a finished drag reports it.
+  const drop = (
+    jest.requireMock('react-native-reorderable-list') as {
+      __simulateDrop: (d: { from: number; to: number }) => void;
+    }
+  ).__simulateDrop;
+
+  /** Renders a list with three leading rows and two cards; returns the moves it reported. */
+  async function renderWithLeading() {
+    createCard(db, { term: '改札' }, T0);
+    createCard(db, { term: '切符' }, minutesLater(1));
+    const moves: [number, number][] = [];
+    const leading = ['A', 'B', 'C'].map((name) => ({
+      key: name,
+      render: () => <Text>{name}</Text>,
+    }));
+    await render(
+      <CardList
+        folderId={null}
+        leading={leading}
+        onMoveLeading={(from, to) => moves.push([from, to])}
+      />,
+    );
+    return moves;
+  }
+
+  test('a leading row dropped among the cards is reported at the last leading place', async () => {
+    const moves = await renderWithLeading();
+    await act(async () => drop({ from: 0, to: 4 })); // past the section and a card
+    expect(moves).toEqual([[0, 2]]);
+  });
+
+  test('drops that start on a card or the section are not reported', async () => {
+    const moves = await renderWithLeading();
+    await act(async () => drop({ from: 3, to: 0 })); // the section
+    await act(async () => drop({ from: 4, to: 1 })); // a card
+    expect(moves).toEqual([]);
+  });
+
+  test('leading rows show before the cards, and the list is not "empty" without cards', async () => {
+    await render(
+      <CardList folderId={null} leading={[{ key: 'A', render: () => <Text>A</Text> }]} />,
+    );
+    expect(screen.getByText('A')).toBeOnTheScreen();
+    expect(screen.queryByText('No cards yet')).toBeNull();
+  });
 });

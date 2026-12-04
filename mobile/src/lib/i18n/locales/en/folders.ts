@@ -18,5 +18,8 @@ export const folders = {
   newSubfolder: 'New folder inside',
   newSubfolderTitle: 'New folder in “{{parent}}”',
   path: 'Path',
+  dragHandle: 'Drag to reorder',
+  moveUp: 'Move up',
+  moveDown: 'Move down',
   deleted: 'Deleted “{{name}}”',
 };

@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { ComponentProps } from 'react';
-import { Pressable, Text } from 'react-native';
+import type { ComponentProps, ReactNode } from 'react';
+import { Pressable, Text, type AccessibilityActionEvent } from 'react-native';
 
 import colors from '@/theme/colors';
 
@@ -11,15 +11,31 @@ type Props = {
   count: number;
   onPress: () => void;
   onLongPress?: () => void;
+  /** Shown at the right instead of the ›, e.g. a ≡ drag handle. */
+  handle?: ReactNode;
+  /** Extra VoiceOver actions (e.g. Move up / Move down). */
+  accessibilityActions?: { name: string; label: string }[];
+  onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
 };
 
 /** A row that opens the Inbox or a folder, with its card count. */
-export function FolderRow({ icon, name, count, onPress, onLongPress }: Props) {
+export function FolderRow({
+  icon,
+  name,
+  count,
+  onPress,
+  onLongPress,
+  handle,
+  accessibilityActions,
+  onAccessibilityAction,
+}: Props) {
   return (
     <Pressable
       testID="library-row"
       onPress={onPress}
       onLongPress={onLongPress}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       accessibilityRole="button"
       className="flex-row items-center gap-3 px-5 py-3.5 active:bg-field"
     >
@@ -30,7 +46,7 @@ export function FolderRow({ icon, name, count, onPress, onLongPress }: Props) {
       <Text testID="library-row-count" className="text-base text-inkMuted">
         {count}
       </Text>
-      <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+      {handle ?? <Ionicons name="chevron-forward" size={18} color={colors.subtle} />}
     </Pressable>
   );
 }

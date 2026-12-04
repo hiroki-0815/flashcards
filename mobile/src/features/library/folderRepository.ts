@@ -100,7 +100,12 @@ export function listActiveFolderNames(db: DbOrTx, language: LearningLanguage): M
 /** Every active folder of one learning language, flat (id, name, parent). */
 export function listActiveFolderRows(db: DbOrTx, language: LearningLanguage) {
   return db
-    .select({ id: folders.id, name: folders.name, parentId: folders.parentId })
+    .select({
+      id: folders.id,
+      name: folders.name,
+      parentId: folders.parentId,
+      sortOrder: folders.sortOrder,
+    })
     .from(folders)
     .where(and(eq(folders.language, language), isNull(folders.deletedAt)))
     .all();
@@ -142,4 +147,15 @@ export function folderDepth(db: DbOrTx, folderId: string): number {
     )
     SELECT max(depth) AS depth FROM up`);
   return row?.depth ?? 0;
+}
+
+/** Saves the learner's order of some folders (one row each). */
+export function setFolderSortOrders(
+  db: DbOrTx,
+  orders: readonly { id: string; sortOrder: number }[],
+  now: Date,
+) {
+  for (const { id, sortOrder } of orders) {
+    db.update(folders).set({ sortOrder, updatedAt: now }).where(activeFolder(id)).run();
+  }
 }

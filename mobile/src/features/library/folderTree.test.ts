@@ -1,10 +1,11 @@
 import { buildFolderTree, findNode, flattenTree, pathTo, type FolderRow } from './folderTree';
 
-const row = (id: string, name: string, parentId: string | null = null): FolderRow => ({
-  id,
-  name,
-  parentId,
-});
+const row = (
+  id: string,
+  name: string,
+  parentId: string | null = null,
+  sortOrder = 0,
+): FolderRow => ({ id, name, parentId, sortOrder });
 const counts = (entries: Record<string, number> = {}) => new Map(Object.entries(entries));
 const names = (nodes: { name: string }[]) => nodes.map((n) => n.name);
 
@@ -79,4 +80,28 @@ test('the path runs from the top-level folder down to the folder', () => {
   expect(names(pathTo(tree, 'shinkansen'))).toEqual(['駅', '乗り換え', '新幹線']);
   expect(names(pathTo(tree, 'food'))).toEqual(['食べ物']);
   expect(pathTo(tree, 'unknown')).toEqual([]);
+});
+
+describe('the learner’s order (3.6)', () => {
+  test('a saved order comes before the name', () => {
+    const tree = buildFolderTree(
+      [row('a', 'Apple', null, 2), row('b', 'banana', null, 0), row('c', 'cherry', null, 1)],
+      counts(),
+    );
+    expect(names(tree)).toEqual(['banana', 'cherry', 'Apple']);
+  });
+
+  test('folders with the same order fall back to A–Z', () => {
+    const tree = buildFolderTree([row('b', 'B', null, 1), row('a', 'A', null, 1)], counts());
+    expect(names(tree)).toEqual(['A', 'B']);
+  });
+
+  test('each level has its own order', () => {
+    const tree = buildFolderTree(
+      [row('p', 'P'), row('x', 'X', 'p', 0), row('y', 'Y', 'p', 1), row('q', 'Q', null, -1)],
+      counts(),
+    );
+    expect(names(tree)).toEqual(['Q', 'P']);
+    expect(names(tree[1].children)).toEqual(['X', 'Y']);
+  });
 });

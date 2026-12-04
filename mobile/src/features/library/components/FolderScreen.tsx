@@ -13,9 +13,9 @@ import colors from '@/theme/colors';
 import { canHoldSubfolders } from '../folderService';
 import { findNode, pathTo } from '../folderTree';
 import { useFolderMenu } from '../useFolderMenu';
-import { useFolder, useFolderTree } from '../useFolders';
+import { useFolder, useFolderActions, useFolderTree } from '../useFolders';
 import { Breadcrumbs } from './Breadcrumbs';
-import { FolderRow } from './FolderRow';
+import { DraggableFolderRow } from './DraggableFolderRow';
 
 type Props = { id: string };
 
@@ -29,6 +29,7 @@ export function FolderScreen({ id }: Props) {
   const tree = useFolderTree();
   const openMenu = useFolderMenu(useCallback(() => goBackOr('/library'), []));
   const menuForSubfolder = useFolderMenu();
+  const { moveTo } = useFolderActions();
   const node = findNode(tree, id);
   const path = pathTo(tree, id);
   const subfolders = node?.children ?? [];
@@ -59,11 +60,10 @@ export function FolderScreen({ id }: Props) {
       <CardList
         folderId={id}
         studyCount={node?.cardCount}
-        hasSubfolders={subfolders.length > 0}
         header={
-          <View>
-            {path.length > 1 ? <Breadcrumbs path={path} /> : null}
-            <View testID="subfolders" className="border-b border-line">
+          path.length > 1 || subfolders.length > 0 ? (
+            <View>
+              {path.length > 1 ? <Breadcrumbs path={path} /> : null}
               {subfolders.length > 0 ? (
                 <Text
                   accessibilityRole="header"
@@ -72,32 +72,42 @@ export function FolderScreen({ id }: Props) {
                   {t('library.subfolders')}
                 </Text>
               ) : null}
-              {subfolders.map((sub) => (
-                <FolderRow
-                  key={sub.id}
-                  icon="folder-outline"
-                  name={sub.name}
-                  count={sub.cardCount}
-                  onPress={() => router.push({ pathname: '/folder/[id]', params: { id: sub.id } })}
-                  onLongPress={() =>
-                    menuForSubfolder({ ...sub, canAddSubfolder: canHoldSubfolders(sub.depth) })
-                  }
-                />
-              ))}
-              {/* Visible (not only in the menu) so it is easy to find; hidden at the deepest level. */}
-              {canAddSubfolder ? (
-                <Pressable
-                  testID="new-subfolder"
-                  onPress={() => router.push({ pathname: '/folder/new', params: { parentId: id } })}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('folders.newSubfolderTitle', { parent: folder.name })}
-                  className="flex-row items-center gap-3 px-5 py-3 active:bg-field"
-                >
-                  <Ionicons name="add-circle-outline" size={22} color={colors.inkMuted} />
-                  <Text className="text-base text-inkMuted">{t('library.newFolder')}</Text>
-                </Pressable>
-              ) : null}
             </View>
+          ) : null
+        }
+        leading={subfolders.map((sub) => ({
+          key: sub.id,
+          render: (index: number) => (
+            <DraggableFolderRow
+              folder={sub}
+              index={index}
+              count={subfolders.length}
+              onMove={moveTo}
+              onOpenMenu={() =>
+                menuForSubfolder({ ...sub, canAddSubfolder: canHoldSubfolders(sub.depth) })
+              }
+            />
+          ),
+        }))}
+        onMoveLeading={(from, to) => {
+          const sub = subfolders[from];
+          if (sub) moveTo(sub.id, to);
+        }}
+        afterLeading={
+          // Visible (not only in the menu) so it is easy to find; hidden at the deepest level.
+          <View className={canAddSubfolder ? 'border-b border-line' : ''}>
+            {canAddSubfolder ? (
+              <Pressable
+                testID="new-subfolder"
+                onPress={() => router.push({ pathname: '/folder/new', params: { parentId: id } })}
+                accessibilityRole="button"
+                accessibilityLabel={t('folders.newSubfolderTitle', { parent: folder.name })}
+                className="flex-row items-center gap-3 px-5 py-3 active:bg-field"
+              >
+                <Ionicons name="add-circle-outline" size={22} color={colors.inkMuted} />
+                <Text className="text-base text-inkMuted">{t('library.newFolder')}</Text>
+              </Pressable>
+            ) : null}
           </View>
         }
       />

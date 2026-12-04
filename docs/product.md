@@ -77,7 +77,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Manual card creation and editing | MVP-1 | done |
 | Inbox for unsorted words | MVP-1 | done |
 | Nested folders, move and multi-select | MVP-1 | done (nested folders up to 5 levels with a path, moving a card, choosing several cards to move or delete) |
-| Custom order of folders and cards (drag and drop) | MVP-1 | planned |
+| Custom order of folders and cards (drag and drop) | MVP-1 | in progress (folders done; cards next) |
 | Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | done (flip cards, Again/Hard/Good/Easy with spaced repetition, tries per card, each card's last answer (Again/Hard/Good/Easy) shown in the Library and search, every card each session in spaced-repetition order (due first), timed sessions that resume, words read aloud offline, haptics, streak and progress on Today) |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
 | Search, filter, sort, duplicate warnings | MVP-1 | in progress (search by word, reading or meaning, hiragana = katakana; filter by status and folder; sort; duplicate warning when adding or editing a card) |
@@ -96,6 +96,7 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-04 | Folders can be put in the learner's own order: long-press a folder's ≡ handle and drag it in place (in the Library and inside folders). Until a level is reordered it stays A–Z, new folders included; after that, new folders go to the end | Nothing changes for learners who never reorder; once they set an order, new folders shouldn't jump into the middle of it. A separate Reorder mode keeps long-press for the folder menu. |
 | 2026-12-04 | Folders nest at most 5 levels deep | Deeper trees get hard to read on a phone (indents, long Today list) and slow to reach on a commute. A cap is easy to raise later, while lowering it would strand existing folders. |
 | 2026-12-04 | A folder includes its subfolders: its count, studying it and filtering search by it cover everything below. The Library lists top-level folders; Today lists subfolders too (indented), so a part of a topic can be studied alone | A parent folder is a topic (駅); studying it should cover all of the topic, and learners also want to study one part. |
 | 2026-12-04 | Study never hides a card: every session goes through all cards (of the library or folder). Spaced repetition only sets the order: due today first, then new cards (20 a day), then the rest by due date. Replaces the earlier "today's cards only" rule and the separate Practice button | The learner wants every word to keep coming back, even after "Easy". Ordering still puts weak words first, and timed sessions mean the first minutes go where they matter most. |

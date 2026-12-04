@@ -17,3 +17,24 @@ jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
   NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
 }));
+
+// Drag-to-reorder (3.6): the drag gesture is native (Reanimated + gesture-handler) and can't run
+// in Node. The list renders as a plain FlatList; rows, their Move up/down actions and the saves
+// stay real.
+jest.mock('react-native-reorderable-list', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  const { FlatList } = jest.requireActual<typeof import('react-native')>('react-native');
+  let onReorder: ((drop: { from: number; to: number }) => void) | undefined;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- stands in for any list props
+  function ReorderableList(props: any) {
+    onReorder = props.onReorder;
+    return React.createElement(FlatList, props);
+  }
+  return {
+    __esModule: true,
+    default: ReorderableList,
+    useReorderableDrag: () => () => {},
+    /** Tests: drop the item at `from` onto `to`, as a finished drag reports it. */
+    __simulateDrop: (drop: { from: number; to: number }) => onReorder?.(drop),
+  };
+});

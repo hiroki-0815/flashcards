@@ -19,10 +19,11 @@ import {
   listActiveFolderRows,
   moveCardsToInbox,
   renameActiveFolder,
+  setFolderSortOrders,
   softDeleteFolders,
   type Folder,
 } from './folderRepository';
-import { buildFolderTree, type FolderNode } from './folderTree';
+import { buildFolderTree, compareFolders, type FolderNode } from './folderTree';
 
 export type { Folder, FolderNode };
 
@@ -83,12 +84,18 @@ export function createFolder(
       if (!canHoldSubfolders(folderDepth(tx, parentId))) throw new AppError('folder/too-deep');
     }
     assertNameFree(tx, parentId, language, cleaned);
+    // A level never reordered (all 0) stays A–Z, so the new folder joins it by name. Once the
+    // learner has set an order, a new folder goes to the end of it.
+    const siblings = listActiveChildFolders(tx, parentId, language);
+    const highest = Math.max(0, ...siblings.map((f) => f.sortOrder));
+    const sortOrder = highest === 0 ? 0 : highest + 1;
     const id = newId();
     insertFolder(tx, {
       id,
       name: cleaned,
       language,
       parentId,
+      sortOrder,
       createdAt: now,
       updatedAt: now,
     });
@@ -145,4 +152,29 @@ export function getDeleteImpact(db: Db, id: string): { cards: number; subfolders
 /** The folder and every active folder below it (empty if it is gone). */
 export function getSubtreeIds(db: Db, id: string): string[] {
   return activeSubtreeIds(db, id);
+}
+
+/**
+ * Moves a folder to position `toIndex` among its siblings (0 = first), as the learner sees
+ * them. Saves the whole order of that level, so it stays put. Out-of-range positions clamp
+ * to the ends; an unknown or deleted folder changes nothing.
+ */
+export function moveFolderTo(db: Db, id: string, toIndex: number, now: Date = new Date()): void {
+  db.transaction((tx) => {
+    const folder = findActiveFolder(tx, id);
+    if (!folder) throw new AppError('folder/not-found');
+    const siblings = listActiveChildFolders(tx, folder.parentId, folder.language).sort(
+      compareFolders,
+    );
+    const rest = siblings.filter((f) => f.id !== id);
+    const at = Math.min(Math.max(Math.trunc(toIndex), 0), rest.length);
+    const ordered = [...rest.slice(0, at), folder, ...rest.slice(at)];
+    setFolderSortOrders(
+      tx,
+      ordered
+        .map((f, sortOrder) => ({ id: f.id, sortOrder, was: f.sortOrder }))
+        .filter((f) => f.sortOrder !== f.was),
+      now,
+    );
+  });
 }

@@ -11,6 +11,7 @@ import {
   getDeleteImpact,
   getFolder,
   getFolderTree,
+  moveFolderTo,
   renameFolder,
 } from './folderService';
 import type { FolderNode } from './folderTree';
@@ -50,6 +51,11 @@ export function useFolderActions() {
     ),
     rename: useCallback((id: string, name: string) => renameFolder(db, id, name, new Date()), []),
     remove: useCallback((id: string) => deleteFolder(db, id, new Date()), []),
+    /** Moves a folder to a position among its siblings (0 = first). */
+    moveTo: useCallback(
+      (id: string, toIndex: number) => moveFolderTo(db, id, toIndex, new Date()),
+      [],
+    ),
     /** Cards and subfolders that deleting the folder would affect. */
     deleteImpact: useCallback((id: string) => getDeleteImpact(db, id), []),
     /** The folder right now (not live), or null. */

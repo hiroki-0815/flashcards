@@ -3,6 +3,7 @@ import '@/lib/i18n';
 
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { ToastHost } from '@/components/ui/ToastHost';
 import { DatabaseGate } from '@/db/DatabaseGate';
@@ -39,10 +40,14 @@ function RootStack() {
 
 export default function RootLayout() {
   return (
-    <DatabaseGate onReady={prepareSettings}>
-      <RootStack />
-      <ToastHost />
-      <StatusBar style="auto" />
-    </DatabaseGate>
+    // Needed for drag gestures (reordering). A style, not a class: this third-party view isn't
+    // wired up for NativeWind's className.
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <DatabaseGate onReady={prepareSettings}>
+        <RootStack />
+        <ToastHost />
+        <StatusBar style="auto" />
+      </DatabaseGate>
+    </GestureHandlerRootView>
   );
 }

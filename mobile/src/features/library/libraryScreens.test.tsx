@@ -5,6 +5,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import { Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 import { Alert, type AlertButton } from 'react-native';
+import * as reorderable from 'react-native-reorderable-list';
 
 import TabsLayout from '@/app/(tabs)/_layout';
 import LibraryScreen from '@/app/(tabs)/library';
@@ -43,6 +44,10 @@ beforeEach(async () => {
 afterEach(() => alertSpy.mockRestore());
 
 const empty = () => null;
+// The drag list is mocked in jest.setup.ts; this drops an item as a finished drag reports it.
+const drop = (
+  reorderable as unknown as { __simulateDrop: (d: { from: number; to: number }) => void }
+).__simulateDrop;
 
 async function renderLibrary() {
   await renderRouter(
@@ -374,7 +379,7 @@ describe('nested folders (3.2)', () => {
     createCard(db, { term: '乗車', folderId: transfer.id });
     await renderLibrary();
     await open('駅');
-    expect(within(screen.getByTestId('subfolders')).getByText('乗り換え')).toBeOnTheScreen();
+    expect(screen.getByText('乗り換え')).toBeOnTheScreen(); // only shown inside 駅
     expect(screen.getByText('駅前')).toBeOnTheScreen();
     expect(screen.queryByText('乗車')).toBeNull(); // a subfolder's cards stay in it
     expect(screen.getByText('2 cards')).toBeOnTheScreen(); // Study covers the subfolder too
@@ -419,7 +424,7 @@ describe('nested folders (3.2)', () => {
     await renderLibrary();
     await open('駅');
     expect(screen.queryByText('No cards in this folder yet')).toBeNull();
-    expect(screen.getByTestId('subfolders')).toBeOnTheScreen();
+    expect(screen.getByText('乗り換え')).toBeOnTheScreen();
   });
 
   test('a nested folder shows its path; a top-level folder does not need one', async () => {
@@ -466,7 +471,7 @@ describe('nested folders (3.2)', () => {
     const [root] = getFolderTree(db, 'ja');
     expect(root.children.map((f) => f.name)).toEqual(['乗り換え']);
     expect(screen).toHavePathname(`/folder/${station.id}`);
-    expect(within(screen.getByTestId('subfolders')).getByText('乗り換え')).toBeOnTheScreen();
+    expect(screen.getByText('乗り換え')).toBeOnTheScreen(); // only shown inside 駅
   });
 
   test('deleting a folder with subfolders says they go too, and how many cards move', async () => {
@@ -482,5 +487,53 @@ describe('nested folders (3.2)', () => {
       'Its 1 subfolder will be deleted too.\n1 card will move to the Inbox, with its progress.',
       expect.any(Array),
     );
+  });
+});
+
+describe('reordering folders (3.6)', () => {
+  test('folder rows get a ≡ drag handle once there are two folders (the Inbox never does)', async () => {
+    createFolder(db, 'A');
+    await renderLibrary();
+    expect(screen.queryByTestId('drag-handle')).toBeNull();
+    createFolder(db, 'B');
+    await databaseChanged('folders');
+    expect(screen.getAllByTestId('drag-handle')).toHaveLength(2);
+  });
+
+  test('dragging a folder in the Library saves its new place', async () => {
+    ['A', 'B', 'C'].forEach((n) => createFolder(db, n));
+    await renderLibrary();
+    await act(async () => drop({ from: 0, to: 2 }));
+    await databaseChanged('folders');
+    expect(libraryRows().map(([name]) => name)).toEqual(['Inbox', 'B', 'C', 'A']);
+  });
+
+  test('VoiceOver can move a folder with Move up / Move down', async () => {
+    ['A', 'B'].forEach((n) => createFolder(db, n));
+    await renderLibrary();
+    const rowB = screen
+      .getAllByTestId('library-row')
+      .find((r) => within(r).getByTestId('library-row-name').props.children === 'B')!;
+    expect(rowB.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual([
+      'moveUp',
+    ]);
+    await fireEvent(rowB, 'accessibilityAction', { nativeEvent: { actionName: 'moveUp' } });
+    await databaseChanged('folders');
+    expect(libraryRows().map(([name]) => name)).toEqual(['Inbox', 'B', 'A']);
+  });
+
+  test('long-pressing a folder row (not its handle) still opens its menu', async () => {
+    ['A', 'B'].forEach((n) => createFolder(db, n));
+    await renderLibrary();
+    await fireEvent(screen.getByText('A'), 'longPress');
+    expect(alertSpy).toHaveBeenLastCalledWith('A', undefined, expect.any(Array));
+  });
+
+  test('the Library shows folders in the saved order, the Inbox always first', async () => {
+    const [a] = ['A', 'B'].map((n) => createFolder(db, n));
+    const { moveFolderTo } = jest.requireActual('./folderService');
+    moveFolderTo(db, a.id, 1);
+    await renderLibrary();
+    expect(libraryRows().map(([name]) => name)).toEqual(['Inbox', 'B', 'A']);
   });
 });
