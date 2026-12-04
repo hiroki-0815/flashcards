@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { usePingServer } from '@/features/account/usePingServer';
+import { useTestReminder } from '@/features/goals/useReminders';
 import { isAppError } from '@/lib/errors';
 import {
   LANGUAGE_PROFILES,
@@ -77,6 +78,13 @@ export function SettingsScreen() {
     loadSamples,
   } = useSettings();
   const pingServer = usePingServer();
+  const sendTestReminder = useTestReminder();
+
+  // Development only: a real reminder in 10 seconds (lock the phone to see the banner).
+  const testReminder = async () => {
+    const sent = await sendTestReminder();
+    showToast(sent ? 'DEV: reminder in 10 s – lock the phone' : 'DEV: notifications are not allowed');
+  };
 
   // Development only: proves the app reaches the backend as a signed-in device (6.3).
   const checkServer = async () => {
@@ -158,6 +166,16 @@ export function SettingsScreen() {
           className="mx-4 rounded-xl border border-dashed border-line px-4 py-3.5 active:bg-surface"
         >
           <Text className="text-base text-inkMuted">DEV: Check server</Text>
+        </Pressable>
+      ) : null}
+      {__DEV__ ? (
+        // Development only: try a study reminder and its tap without waiting for its time.
+        <Pressable
+          onPress={() => void testReminder()}
+          accessibilityRole="button"
+          className="mx-4 rounded-xl border border-dashed border-line px-4 py-3.5 active:bg-surface"
+        >
+          <Text className="text-base text-inkMuted">DEV: Reminder in 10 seconds</Text>
         </Pressable>
       ) : null}
     </ScrollView>

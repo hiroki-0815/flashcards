@@ -90,7 +90,8 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Deadline top-up: in a goal's last 3 days, words likely forgotten by the deadline come back early, within the daily minutes | MVP-2 | done |
 | Final check on a goal's last day: every goal card once, then "recalled 42 of 50" | MVP-2 | done |
 | Memory target setting (Standard 90 % / High 95 %) for how soon words come back | MVP-2 | done |
-| Goal reminders, even when the app is closed; AI understands goals typed in your own words | MVP-2 | planned |
+| Goal reminders at chosen times, even when the app is closed (local notifications, only on days with cards to study; none once that day's study is done) | MVP-2 | done |
+| AI understands goals typed in your own words and asks when something is missing | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
 | Cloud backup and sync | Later | deferred |
 | Anonymous cloud sign-in (in the background, no sign-in screen; needed for AI) | MVP-2 | done |

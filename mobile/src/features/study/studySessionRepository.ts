@@ -1,5 +1,5 @@
 // Data access for where study sessions stopped (study_sessions). Queries only.
-import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, isNull, max, ne } from 'drizzle-orm';
 
 import { studySessions, type LearningLanguage } from '@/db/schema';
 import type { DbOrTx } from '@/db/types';
@@ -64,4 +64,14 @@ export function findLatestUnfinishedSession(
     .orderBy(desc(studySessions.updatedAt))
     .limit(1)
     .get();
+}
+
+/** When the language's most recent session ended (null if none has). */
+export function findLastSessionEnd(db: DbOrTx, language: LearningLanguage): Date | null {
+  const row = db
+    .select({ at: max(studySessions.endedAt) })
+    .from(studySessions)
+    .where(eq(studySessions.language, language))
+    .get();
+  return row?.at ?? null;
 }

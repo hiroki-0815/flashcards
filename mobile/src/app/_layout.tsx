@@ -8,35 +8,42 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ToastHost } from '@/components/ui/ToastHost';
 import { DatabaseGate } from '@/db/DatabaseGate';
 import { useCloudSignIn } from '@/features/account/useCloudSignIn';
+import { ReminderSync } from '@/features/goals/components/ReminderSync';
 import { prepareSettings } from '@/features/settings/startup';
 import { useSettings } from '@/features/settings/useSettings';
+import { configureNotifications } from '@/lib/notifications';
+
+configureNotifications();
 
 /** The app's screens. Until a learning language is chosen, only the welcome screen is open. */
 function RootStack() {
   const chosen = useSettings().learningLanguage !== null;
   return (
-    // Back button shows only "<": a previous-screen label could be a route name like "(tabs)".
-    <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
-      <Stack.Protected guard={!chosen}>
-        <Stack.Screen name="welcome" options={{ headerShown: false }} />
-      </Stack.Protected>
-      <Stack.Protected guard={chosen} redirectTo="/welcome">
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="inbox" />
-        <Stack.Screen name="card/[id]/index" />
-        <Stack.Screen name="folder/[id]/index" />
-        <Stack.Screen name="card/new" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="card/[id]/edit" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="folder/new" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="folder/[id]/rename" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="folder/pick" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="goal" options={{ presentation: 'modal' }} />
-        <Stack.Screen
-          name="study/session"
-          options={{ presentation: 'fullScreenModal', headerShown: false }}
-        />
-      </Stack.Protected>
-    </Stack>
+    <>
+      {chosen ? <ReminderSync /> : null}
+      {/* Back button shows only "<": a previous-screen label could be a route name like "(tabs)". */}
+      <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
+        <Stack.Protected guard={!chosen}>
+          <Stack.Screen name="welcome" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={chosen} redirectTo="/welcome">
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="inbox" />
+          <Stack.Screen name="card/[id]/index" />
+          <Stack.Screen name="folder/[id]/index" />
+          <Stack.Screen name="card/new" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="card/[id]/edit" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="folder/new" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="folder/[id]/rename" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="folder/pick" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="goal" options={{ presentation: 'modal' }} />
+          <Stack.Screen
+            name="study/session"
+            options={{ presentation: 'fullScreenModal', headerShown: false }}
+          />
+        </Stack.Protected>
+      </Stack>
+    </>
   );
 }
 

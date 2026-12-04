@@ -38,3 +38,7 @@ jest.mock('react-native-reorderable-list', () => {
     __simulateDrop: (drop: { from: number; to: number }) => onReorder?.(drop),
   };
 });
+
+// Local notifications (Phase 7B P8): an in-memory notification system (src/lib/testNotifications.ts).
+jest.mock('expo-notifications', () => jest.requireActual('@/lib/testNotifications').expoNotificationsMock);
+// Each test file gets a fresh fake; tests that use it call fakeNotifications.reset() themselves.

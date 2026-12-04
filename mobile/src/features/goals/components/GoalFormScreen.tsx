@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 
 import { flattenTree } from '@/features/library/folderTree';
 import { useLibraryOverview } from '@/features/library/useFolders';
@@ -14,7 +14,9 @@ import { showToast } from '@/lib/toast';
 import colors from '@/theme/colors';
 
 import { addDays, daysBetween, toDayKey, type DayKey } from '../goalPlan';
+import { MAX_REMINDER_TIMES } from '../reminders';
 import { useGoalActions, useGoalPreview, useSavedGoal } from '../useGoals';
+import { useNotificationPermission } from '../useReminders';
 import { useFormatDay } from './useFormatDay';
 
 const PRESETS = [
@@ -22,6 +24,9 @@ const PRESETS = [
   { days: 14, label: 'goals.twoWeeks' },
   { days: 30, label: 'goals.oneMonth' },
 ] as const;
+
+/** Reminder times the learner can pick (local time). */
+const TIME_CHOICES = ['07:00', '07:30', '08:00', '12:00', '18:00', '18:30', '21:00'];
 
 /** Minutes a day the learner can pick (null = no limit). */
 const MINUTE_CHOICES = [null, 5, 10, 15, 20, 30, 45, 60] as const;
@@ -94,6 +99,21 @@ export function GoalFormScreen() {
   );
   const [minutes, setMinutes] = useState<number | null>(() => saved?.minutesPerDay ?? null);
   const [finalCheck, setFinalCheck] = useState(() => saved?.finalCheck ?? false);
+  const [times, setTimes] = useState<string[]>(() => saved?.reminderTimes ?? []);
+  const notifications = useNotificationPermission();
+  const timeChoices = [...new Set([...TIME_CHOICES, ...times])].sort();
+
+  /** Adds or removes a time; asks for notifications the first time one is added. */
+  const toggleTime = async (time: string) => {
+    if (times.includes(time)) {
+      setTimes(times.filter((t) => t !== time));
+      return;
+    }
+    if (times.length >= MAX_REMINDER_TIMES) return;
+    const allowed =
+      notifications.permission === 'granted' || (await notifications.ask()) === 'granted';
+    if (allowed) setTimes([...times, time].sort());
+  };
   const [error, setError] = useState<AppErrorCode | null>(null);
   const preview = useGoalPreview(scopes, deadline, minutes);
   const days = daysBetween(today, deadline) + 1;
@@ -138,8 +158,7 @@ export function GoalFormScreen() {
         deadline,
         minutesPerDay: minutes,
         finalCheck,
-        // Kept as they are: set elsewhere (reminders).
-        reminderTimes: saved?.reminderTimes,
+        reminderTimes: times,
       });
       showToast(t('goals.saved'));
       goBackOr('/');
@@ -272,6 +291,37 @@ export function GoalFormScreen() {
               />
             ))}
           </View>
+        </View>
+
+        <View className="gap-3">
+          <SectionTitle>{t('goals.remindersLabel')}</SectionTitle>
+          <View className="flex-row flex-wrap gap-2">
+            {timeChoices.map((time) => (
+              <View key={time} testID="reminder-time">
+                <Chip
+                  label={time}
+                  selected={times.includes(time)}
+                  onPress={() => void toggleTime(time)}
+                />
+              </View>
+            ))}
+          </View>
+          {notifications.permission === 'denied' ? (
+            <View className="flex-row items-center gap-3 px-1">
+              <Text testID="reminders-denied" className="flex-1 text-sm text-danger">
+                {t('goals.remindersDenied')}
+              </Text>
+              <Pressable
+                onPress={() => void Linking.openSettings()}
+                accessibilityRole="button"
+                hitSlop={8}
+              >
+                <Text className="text-sm font-semibold text-ink">{t('goals.openSettings')}</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Text className="px-1 text-sm text-inkMuted">{t('goals.remindersHint')}</Text>
+          )}
         </View>
 
         <View className="gap-1">

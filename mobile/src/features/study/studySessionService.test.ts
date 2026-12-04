@@ -7,6 +7,7 @@ import { createCard, deleteCard } from '@/features/cards/cardService';
 
 import {
   endSession,
+  lastSessionEnd,
   findResumableSession,
   loadSession,
   saveSessionProgress,
@@ -164,4 +165,18 @@ test('time saved in the background is kept', () => {
   saveSessionProgress(db, session(ids), false, at(4, 8));
   saveSessionTime(db, 's1', 125_000, at(4, 8, 3));
   expect(loadSession(db, 's1')?.session.elapsedMs).toBe(125_000);
+});
+
+test('the last session end: none before one ends; answers do not change it; the latest end counts', () => {
+  const ids = threeCards();
+  expect(lastSessionEnd(db, 'ja')).toBeNull();
+  saveSessionProgress(db, session(ids), false, at(4, 8, 1));
+  saveSessionProgress(db, session(ids, { position: 2 }), false, at(4, 8, 2));
+  expect(lastSessionEnd(db, 'ja')).toBeNull();
+  saveSessionProgress(db, session(ids, { position: 3 }), true, at(4, 8, 5));
+  expect(lastSessionEnd(db, 'ja')).toEqual(at(4, 8, 5));
+  saveSessionProgress(db, session(ids, { id: 's2', position: 1 }), false, at(4, 9));
+  endSession(db, 's2', at(4, 9, 10));
+  expect(lastSessionEnd(db, 'ja')).toEqual(at(4, 9, 10));
+  expect(lastSessionEnd(db, 'en')).toBeNull();
 });

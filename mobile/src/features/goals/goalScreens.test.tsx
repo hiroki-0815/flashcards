@@ -14,12 +14,16 @@ import { createCard, getCard } from '@/features/cards/cardService';
 import { createFolder, deleteFolder } from '@/features/library/folderService';
 import { setLearningLanguage, setSessionMinutes } from '@/features/settings/settingsService';
 import { gradeCard } from '@/features/study/reviewService';
+import { endSession, saveSessionProgress } from '@/features/study/studySessionService';
+import { listCardsWithProgress } from '@/features/study/studyQueueRepository';
 import '@/lib/i18n';
 import { getToastMessage } from '@/lib/toast';
 
 import { addDays, toDayKey } from './goalPlan';
 import { getGoal, pauseGoal, saveGoal } from './goalService';
 import { checkGoal } from './workloadService';
+import { ReminderSync } from './components/ReminderSync';
+import { fakeNotifications } from '@/lib/testNotifications';
 
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
@@ -86,7 +90,9 @@ test('setting a goal: pick a folder, 2 weeks, see the daily number, save', async
   await fireEvent.press(screen.getByRole('radio', { name: '2 weeks' }));
   expect(screen.getByTestId('goal-deadline')).toHaveTextContent('by Thu, Dec 17');
   expect(screen.getByText('14 days, including today')).toBeOnTheScreen();
-  expect(screen.getByTestId('goal-preview')).toHaveTextContent('About 5 new cards a day (50 cards).');
+  expect(screen.getByTestId('goal-preview')).toHaveTextContent(
+    'About 5 new cards a day (50 cards).',
+  );
 
   await press('Save');
   await databaseChanged('study_plans');
@@ -111,10 +117,15 @@ test('changing the deadline by a day updates the daily number', async () => {
   await fireEvent.press(screen.getByTestId('set-goal'));
   await act(async () => {});
   await fireEvent.press(screen.getByRole('radio', { name: '1 week' }));
-  expect(screen.getByTestId('goal-preview')).toHaveTextContent('About 2 new cards a day (10 cards).');
-  for (let i = 0; i < 4; i++) await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
+  expect(screen.getByTestId('goal-preview')).toHaveTextContent(
+    'About 2 new cards a day (10 cards).',
+  );
+  for (let i = 0; i < 4; i++)
+    await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
   expect(screen.getByText('3 days, including today')).toBeOnTheScreen();
-  expect(screen.getByTestId('goal-preview')).toHaveTextContent('About 4 new cards a day (10 cards).');
+  expect(screen.getByTestId('goal-preview')).toHaveTextContent(
+    'About 4 new cards a day (10 cards).',
+  );
 });
 
 test('the deadline cannot go before today', async () => {
@@ -122,7 +133,8 @@ test('the deadline cannot go before today', async () => {
   await openToday();
   await fireEvent.press(screen.getByTestId('set-goal'));
   await act(async () => {});
-  for (let i = 0; i < 20; i++) await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
+  for (let i = 0; i < 20; i++)
+    await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
   expect(screen.getByText('1 day, including today')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'One day earlier' })).toBeDisabled();
 });
@@ -140,10 +152,15 @@ test('a place without cards shows a message and saves nothing', async () => {
   expect(screen).toHavePathname('/goal');
 });
 
-test('studying moves today\'s count, and the goal\'s button studies its folder', async () => {
+test("studying moves today's count, and the goal's button studies its folder", async () => {
   const station = createFolder(db, '駅', T0);
   const cards = addCards(10, station.id);
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 4) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 4) },
+    T0,
+  );
   gradeCard(db, cards[0].id, 'good', T0);
   await openToday();
   // 10 cards, 5 days: 4 days for new cards (the last for reviews), so 3 a day.
@@ -154,9 +171,14 @@ test('studying moves today\'s count, and the goal\'s button studies its folder',
   expect(screen).toHaveSearchParams({ folder: station.id });
 });
 
-test('when today\'s new cards are done, it says so', async () => {
+test("when today's new cards are done, it says so", async () => {
   const cards = addCards(4, null);
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: null }], deadline: addDays(today, 1) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: null }], deadline: addDays(today, 1) },
+    T0,
+  );
   gradeCard(db, cards[0].id, 'good', T0);
   gradeCard(db, cards[1].id, 'good', T0);
   await openToday();
@@ -188,7 +210,12 @@ test('after the deadline the card shows the result and offers a new goal', async
 test('editing opens the saved goal; ending it keeps the cards', async () => {
   const station = createFolder(db, '駅', T0);
   const cards = addCards(5, station.id);
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 6) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 6) },
+    T0,
+  );
   await openToday();
   await fireEvent.press(screen.getByText('Goal: 駅'));
   await act(async () => {});
@@ -219,7 +246,12 @@ test('a paused goal says so and offers to resume', async () => {
 test('a goal whose folder was deleted says so and can be ended', async () => {
   const station = createFolder(db, '駅', T0);
   addCards(3, station.id);
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 6) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 6) },
+    T0,
+  );
   deleteFolder(db, station.id, T0);
   await openToday();
   expect(screen.getByTestId('goal-status')).toHaveTextContent('This goal’s folder was deleted.');
@@ -232,7 +264,9 @@ test('a goal whose folder was deleted says so and can be ended', async () => {
 describe('goal form v2 (P6)', () => {
   async function openForm() {
     await openToday();
-    await fireEvent.press(getGoal(db, 'ja') ? screen.getByText(/^Goal: /) : screen.getByTestId('set-goal'));
+    await fireEvent.press(
+      getGoal(db, 'ja') ? screen.getByText(/^Goal: /) : screen.getByTestId('set-goal'),
+    );
     await act(async () => {});
   }
   const radio = (name: string) => screen.getByRole('radio', { name });
@@ -297,7 +331,12 @@ describe('goal form v2 (P6)', () => {
     await fireEvent.press(radio('1 week'));
     await fireEvent.press(radio('5 min'));
     const deadline = addDays(today, 6);
-    const check = checkGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline, minutesPerDay: 5 }, T0);
+    const check = checkGoal(
+      db,
+      'ja',
+      { scopes: [{ kind: 'library' }], deadline, minutesPerDay: 5 },
+      T0,
+    );
     if (check.fits) throw new Error('should not fit');
     expect(screen.getByTestId('goal-fit')).toHaveTextContent(
       `Needs about ${check.minutesNeeded} min on the busiest day: more than 5 min.`,
@@ -308,7 +347,9 @@ describe('goal form v2 (P6)', () => {
 
     await press(`Use ${check.minutesNeeded} min a day`);
     expect(radio(`${check.minutesNeeded} min`)).toBeChecked();
-    expect(screen.getByTestId('goal-fit')).toHaveTextContent(`Fits in ${check.minutesNeeded} min a day.`);
+    expect(screen.getByTestId('goal-fit')).toHaveTextContent(
+      `Fits in ${check.minutesNeeded} min a day.`,
+    );
 
     await fireEvent.press(radio('5 min'));
     await press(/^Move the date to /);
@@ -324,7 +365,9 @@ describe('goal form v2 (P6)', () => {
     await openForm();
     await fireEvent.press(radio('2 weeks'));
     await fireEvent.press(radio('5 min'));
-    expect(screen.getByTestId('goal-overdue')).toHaveTextContent(/^Plus 30 overdue reviews to catch up first/);
+    expect(screen.getByTestId('goal-overdue')).toHaveTextContent(
+      /^Plus 30 overdue reviews to catch up first/,
+    );
     expect(screen.getByTestId('goal-fit')).toHaveTextContent('Fits in 5 min a day.');
   });
 
@@ -336,7 +379,9 @@ describe('goal form v2 (P6)', () => {
     await databaseChanged('study_plans');
     expect(getGoal(db, 'ja')!.status).toBe('paused');
     expect(getToastMessage()).toBe('Goal paused');
-    expect(screen.getByTestId('goal-status')).toHaveTextContent('Paused. Reviews continue as usual.');
+    expect(screen.getByTestId('goal-status')).toHaveTextContent(
+      'Paused. Reviews continue as usual.',
+    );
     await fireEvent.press(screen.getByText('Goal: All cards'));
     await act(async () => {});
     await press('Resume goal');
@@ -350,7 +395,13 @@ describe('goal form v2 (P6)', () => {
     saveGoal(
       db,
       'ja',
-      { scopes: [{ kind: 'library' }], deadline: addDays(today, 6), minutesPerDay: 25, reminderTimes: ['07:40'], finalCheck: true },
+      {
+        scopes: [{ kind: 'library' }],
+        deadline: addDays(today, 6),
+        minutesPerDay: 25,
+        reminderTimes: ['07:40'],
+        finalCheck: true,
+      },
       T0,
     );
     await openForm();
@@ -358,7 +409,11 @@ describe('goal form v2 (P6)', () => {
     await fireEvent.press(radio('1 week'));
     await press('Save');
     await databaseChanged('study_plans');
-    expect(getGoal(db, 'ja')).toMatchObject({ minutesPerDay: 25, reminderTimes: ['07:40'], finalCheck: true });
+    expect(getGoal(db, 'ja')).toMatchObject({
+      minutesPerDay: 25,
+      reminderTimes: ['07:40'],
+      finalCheck: true,
+    });
   });
 });
 
@@ -375,7 +430,8 @@ describe('final check (P7)', () => {
     await openToday();
     await fireEvent.press(screen.getByTestId('set-goal'));
     await act(async () => {});
-    for (let i = 0; i < 11; i++) await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
+    for (let i = 0; i < 11; i++)
+      await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
     expect(screen.getByText('3 days, including today')).toBeOnTheScreen();
     await fireEvent(screen.getByLabelText('Final check on the last day'), 'valueChange', true);
     await press('Save');
@@ -386,7 +442,12 @@ describe('final check (P7)', () => {
 
   test('on the last day: every card once ("Again" does not come back), then "recalled 2 of 3"', async () => {
     addCards(3, null);
-    saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: addDays(today, 2), finalCheck: true }, T0);
+    saveGoal(
+      db,
+      'ja',
+      { scopes: [{ kind: 'library' }], deadline: addDays(today, 2), finalCheck: true },
+      T0,
+    );
     mockClock.ms = lastDay;
     await openToday();
     await press('Start the final check (3 cards)');
@@ -402,16 +463,27 @@ describe('final check (P7)', () => {
 
     await press('Close');
     await databaseChanged('study_sessions');
-    expect(screen.getByTestId('goal-final-result')).toHaveTextContent('Final check: recalled 2 of 3 cards.');
+    expect(screen.getByTestId('goal-final-result')).toHaveTextContent(
+      'Final check: recalled 2 of 3 cards.',
+    );
     expect(screen.queryByRole('button', { name: /Start the final check/ })).toBeNull();
   });
 
-  test('the check covers only the goal\'s cards and has no time limit', async () => {
+  test("the check covers only the goal's cards and has no time limit", async () => {
     const station = createFolder(db, '駅', T0);
     addCards(2, station.id);
     addCards(2, null);
     setSessionMinutes(db, 5);
-    saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 2), finalCheck: true }, T0);
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: [{ kind: 'folder', folderId: station.id }],
+        deadline: addDays(today, 2),
+        finalCheck: true,
+      },
+      T0,
+    );
     mockClock.ms = lastDay;
     await openToday();
     await press('Start the final check (2 cards)');
@@ -426,5 +498,156 @@ describe('final check (P7)', () => {
     await openToday();
     expect(screen.queryByRole('button', { name: /Start the final check/ })).toBeNull();
     expect(screen.queryByTestId('goal-final-result')).toBeNull();
+  });
+});
+
+describe('reminders (P8)', () => {
+  beforeEach(() => fakeNotifications.reset());
+
+  async function openWithReminders() {
+    await renderRouter(
+      {
+        _layout: () => (
+          <>
+            <ReminderSync />
+            <Stack />
+          </>
+        ),
+        index: TodayTab,
+        goal: GoalRoute,
+        'study/session': StudySessionScreen,
+      },
+      { initialUrl: '/' },
+    );
+    await act(async () => {});
+  }
+  const time = (label: string) => screen.getByRole('radio', { name: label });
+
+  test('choosing a time asks for notifications once; after saving, the reminders are scheduled', async () => {
+    addCards(10, null);
+    await openWithReminders();
+    await fireEvent.press(screen.getByTestId('set-goal'));
+    await act(async () => {});
+    await fireEvent.press(time('18:00'));
+    await act(async () => {});
+    expect(fakeNotifications.timesAsked).toBe(1);
+    expect(time('18:00')).toBeChecked();
+    await fireEvent.press(time('07:30'));
+    await act(async () => {});
+    expect(fakeNotifications.timesAsked).toBe(1);
+
+    await press('Save');
+    await databaseChanged('study_plans');
+    await act(async () => {});
+    expect(getGoal(db, 'ja')!.reminderTimes).toEqual(['07:30', '18:00']);
+    expect(fakeNotifications.scheduled.has(`study-reminder:${today}T18:00`)).toBe(true);
+    expect(fakeNotifications.scheduled.has(`study-reminder:${addDays(today, 1)}T07:30`)).toBe(true);
+  });
+
+  test('if notifications are refused, no time is chosen and the form says how to turn them on', async () => {
+    addCards(10, null);
+    fakeNotifications.answerWhenAsked = 1;
+    await openWithReminders();
+    await fireEvent.press(screen.getByTestId('set-goal'));
+    await act(async () => {});
+    await fireEvent.press(time('18:00'));
+    await act(async () => {});
+    expect(time('18:00')).not.toBeChecked();
+    expect(screen.getByTestId('reminders-denied')).toHaveTextContent(
+      'Notifications are off for this app.',
+    );
+    expect(screen.getByRole('button', { name: 'Open Settings' })).toBeOnTheScreen();
+  });
+
+  test('at most 3 times', async () => {
+    addCards(10, null);
+    fakeNotifications.status = 2;
+    await openWithReminders();
+    await fireEvent.press(screen.getByTestId('set-goal'));
+    await act(async () => {});
+    for (const label of ['07:00', '12:00', '18:00', '21:00']) {
+      await fireEvent.press(time(label));
+      await act(async () => {});
+    }
+    expect(time('21:00')).not.toBeChecked();
+    expect(['07:00', '12:00', '18:00'].every((l) => time(l).props.accessibilityState.checked)).toBe(
+      true,
+    );
+  });
+
+  test("tapping a reminder opens the goal's study", async () => {
+    const station = createFolder(db, '駅', T0);
+    addCards(5, station.id);
+    await openWithReminders();
+    // Another action (e.g. dismissing it) opens nothing.
+    await act(async () => fakeNotifications.tap('study-reminder:x', '/study/session', 'dismiss'));
+    expect(screen).toHavePathname('/');
+    await act(async () =>
+      fakeNotifications.tap('study-reminder:x', `/study/session?folder=${station.id}`),
+    );
+    expect(screen).toHavePathname('/study/session');
+    expect(screen).toHaveSearchParams({ folder: station.id });
+  });
+
+  test("finishing today's study in the app drops today's reminder", async () => {
+    addCards(10, null);
+    fakeNotifications.status = 2;
+    // 10 cards by tomorrow: 5 new today.
+    saveGoal(
+      db,
+      'ja',
+      { scopes: [{ kind: 'library' }], deadline: addDays(today, 1), reminderTimes: ['18:00'] },
+      T0,
+    );
+    await openWithReminders();
+    await act(async () => {});
+    expect(fakeNotifications.scheduled.has(`study-reminder:${today}T18:00`)).toBe(true);
+
+    mockClock.ms = new Date(2026, 11, 4, 9, 30).getTime();
+    const cards = listCardsWithProgress(db, 'ja', null)
+      .slice(0, 5)
+      .map((r) => r.card.id);
+    for (const id of cards) gradeCard(db, id, 'easy', new Date(mockClock.ms));
+    const progress = {
+      id: 's1',
+      language: 'ja' as const,
+      scope: { kind: 'library' as const },
+      mode: 'due' as const,
+      purpose: 'study' as const,
+      planId: null,
+      timeLimitSec: null,
+      startedAt: new Date(mockClock.ms),
+      cardIds: cards,
+      position: 2,
+      elapsedMs: 0,
+    };
+    saveSessionProgress(db, progress, false, new Date(mockClock.ms));
+    await databaseChanged('study_sessions');
+    await act(async () => {});
+    // Mid-session (not ended): nothing is rescheduled yet.
+    expect(fakeNotifications.scheduled.has(`study-reminder:${today}T18:00`)).toBe(true);
+    endSession(db, 's1', new Date(mockClock.ms));
+    await databaseChanged('study_sessions');
+    await act(async () => {});
+    expect(fakeNotifications.scheduled.has(`study-reminder:${today}T18:00`)).toBe(false);
+    expect(fakeNotifications.scheduled.has(`study-reminder:${addDays(today, 1)}T18:00`)).toBe(true);
+  });
+
+  test('pausing the goal removes its reminders', async () => {
+    addCards(10, null);
+    fakeNotifications.status = 2;
+    saveGoal(
+      db,
+      'ja',
+      { scopes: [{ kind: 'library' }], deadline: addDays(today, 6), reminderTimes: ['18:00'] },
+      T0,
+    );
+    await openWithReminders();
+    await act(async () => {});
+    expect(fakeNotifications.scheduled.size).toBeGreaterThan(0);
+    pauseGoal(db, 'ja', T0);
+    await databaseChanged('study_plans');
+    await act(async () => {});
+    expect(fakeNotifications.scheduled.size).toBe(0);
   });
 });

@@ -28,6 +28,12 @@
       "expo-status-bar",
       "expo-sqlite",
       "expo-localization",
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
       "expo-font",
       [
         "expo-audio",

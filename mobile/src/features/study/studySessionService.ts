@@ -8,6 +8,7 @@ import { startOfLocalDay } from './queue';
 import {
   endOtherSessions,
   endStudySession,
+  findLastSessionEnd,
   findLatestUnfinishedSession,
   findStudySession,
   updateElapsed,
@@ -132,4 +133,9 @@ export function findResumableSession(
   if (!loaded) return null;
   const cardsLeft = loaded.cards.length - loaded.session.position;
   return cardsLeft > 0 ? { id: row.id, cardsLeft } : null;
+}
+
+/** When the language's last study session ended (null if none has): changes only when one ends. */
+export function lastSessionEnd(db: Db, language: LearningLanguage): Date | null {
+  return findLastSessionEnd(db, language);
 }
