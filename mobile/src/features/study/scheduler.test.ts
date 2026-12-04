@@ -154,3 +154,21 @@ describe('safety', () => {
     expect([0, 1, 2, 3]).toContain(progress.state);
   });
 });
+
+describe('when the phone clock goes backwards (time zone travel, manual change)', () => {
+  test('answering a card "before" its last answer still works and moves it on', () => {
+    const learned = answerOnTime(['good', 'good', 'good']).progress;
+    const lastReview = learned.lastReview!;
+    const earlier = later(lastReview, -3 * DAY); // e.g. flew west, or the clock was reset
+    const { progress } = review(learned, 'good', earlier);
+    expect(progress.reps).toBe(learned.reps + 1);
+    expect(progress.due.getTime()).toBeGreaterThan(earlier.getTime());
+    expect(Number.isFinite(progress.stability)).toBe(true);
+  });
+
+  test('"Again" with the clock behind still counts as forgetting', () => {
+    const learned = answerOnTime(['good', 'good', 'good']).progress;
+    const { progress } = review(learned, 'again', later(learned.lastReview!, -12 * 60 * MINUTE));
+    expect(progress.lapses).toBe(learned.lapses + 1);
+  });
+});

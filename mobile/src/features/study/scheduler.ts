@@ -55,7 +55,9 @@ const scheduler = fsrs(generatorParameters({ enable_fuzz: false, enable_short_te
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function toFsrs(progress: Progress, now: Date): FsrsCard {
-  const last = progress.lastReview;
+  // A last answer "after" now means the clock went backwards (flying west, a manual change).
+  // ts-fsrs rejects negative time, so count it as answered just now instead of failing.
+  const last = progress.lastReview && progress.lastReview > now ? now : progress.lastReview;
   return {
     due: progress.due,
     stability: progress.stability,
