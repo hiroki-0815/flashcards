@@ -87,6 +87,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Study goals (e.g. 50 cards in 2 weeks) with a daily plan and reminders, even when the app is closed; AI understands goals typed in your own words | MVP-2 | planned |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
 | Cloud backup and sync | Later | deferred |
+| Anonymous cloud sign-in (in the background, no sign-in screen; needed for AI) | MVP-2 | done |
 | Accounts (beyond anonymous) | Later | deferred |
 | Community: publish, discover, save, share, report collections | Later | deferred |
 
@@ -96,6 +97,7 @@ Newest first. Record product-level decisions here (what and why), not implementa
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-04 | The app signs in to the cloud anonymously in the background, with no sign-in screen. Offline, nothing changes; it tries again when the app returns. A device keeps its cloud identity: it never signs in as a new user over a saved one | AI features need to know a request comes from the app, but asking for an account before trying the app costs learners. Keeping the identity means later backup and accounts can build on it. |
 | 2026-12-04 | Cards can be put in the learner's own order in a folder or the Inbox (≡ handle). New cards and cards moved in go on top; never-reordered lists stay newest first. Search keeps its own sorts (no "Custom order" there) | New words are the ones being worked on, so they belong where the learner looks first. Search spans every folder, where one folder's order means nothing. |
 | 2026-12-04 | Folders can be put in the learner's own order: long-press a folder's ≡ handle and drag it in place (in the Library and inside folders). Until a level is reordered it stays A–Z, new folders included; after that, new folders go to the end | Nothing changes for learners who never reorder; once they set an order, new folders shouldn't jump into the middle of it. A separate Reorder mode keeps long-press for the folder menu. |
 | 2026-12-04 | Folders nest at most 5 levels deep | Deeper trees get hard to read on a phone (indents, long Today list) and slow to reach on a commute. A cap is easy to raise later, while lowering it would strand existing folders. |

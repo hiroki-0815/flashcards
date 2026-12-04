@@ -17,7 +17,7 @@ iOS-first Japanese vocabulary flashcard app. Learners collect words (image recog
 | Routing | Expo Router (`mobile/src/app/`) | set up |
 | Styling | NativeWind v4 + Tailwind CSS v3 | set up |
 | Local DB | Expo SQLite + Drizzle ORM | planned |
-| Backend | Supabase (Auth, Postgres, Storage, Edge Functions) | planned |
+| Backend | Supabase (Auth, Postgres, Storage, Edge Functions) | set up: anonymous background sign-in (`features/account/`, client in `lib/supabase.ts`); functions planned |
 | AI | Gemini API, called **only** from Supabase Edge Functions | planned |
 
 Node: 24 (see `mobile/.nvmrc`). Target: Expo Go on a physical iPhone.
@@ -94,4 +94,4 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the same `pnpm check` on every 
 
 ## Not yet implemented (do not add without being asked)
 
-Auth, AI integration, cloud sync.
+Accounts beyond the anonymous background sign-in (email, Apple), AI integration, cloud sync.

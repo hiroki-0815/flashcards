@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { ToastHost } from '@/components/ui/ToastHost';
 import { DatabaseGate } from '@/db/DatabaseGate';
+import { useCloudSignIn } from '@/features/account/useCloudSignIn';
 import { prepareSettings } from '@/features/settings/startup';
 import { useSettings } from '@/features/settings/useSettings';
 
@@ -39,6 +40,8 @@ function RootStack() {
 }
 
 export default function RootLayout() {
+  // In the background; the app never waits for the network.
+  useCloudSignIn();
   return (
     // Needed for drag gestures (reordering). A style, not a class: this third-party view isn't
     // wired up for NativeWind's className.
