@@ -26,3 +26,16 @@ const KANJI = /[\u3005\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u{20000}-\u{2A6DF}
 export function containsKanji(text: string): boolean {
   return KANJI.test(text);
 }
+
+/** Katakana to hiragana (カイサツ → かいさつ); everything else unchanged. ー stays ー. */
+export function katakanaToHiragana(text: string): string {
+  return text.replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+}
+
+/**
+ * Key for matching what a learner types against card text: normalizeTerm (widths, spaces,
+ * case) plus katakana folded into hiragana, so かいさつ finds カイサツ and ｶﾒﾗ finds かめら.
+ */
+export function searchKey(text: string): string {
+  return katakanaToHiragana(normalizeTerm(text));
+}

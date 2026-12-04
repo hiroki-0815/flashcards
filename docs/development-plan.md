@@ -239,7 +239,7 @@ Moved ahead of the remaining folder tasks (3.2, 3.4–3.7) on 2026-12-03: testin
   - ✅ A 5-minute session on the train, offline, one-handed. Kill the app mid-session, and it resumes.
 
 ### Phase 5: Library tools
-- [ ] **5.1** Search across term, reading and meaning.
+- [x] **5.1** Search tab (`features/search/`): results while typing across term, reading and meaning of the learning language, with each card's folder. Matching uses `searchKey` (widths, case, katakana = hiragana); every word must match; exact word or reading first, then starts-with, then contains, newest first. Filtered in memory (enough for thousands of cards; FTS5 if it is ever slow).
 - [ ] **5.2** Sort and filter: date, due, status (new / learning / mastered), folder.
 - [ ] **5.3** Normalization and duplicate warning when creating a card, with unit tests.
   - 🎯 **MVP-1 complete. Use it for about a week before starting the AI work.**

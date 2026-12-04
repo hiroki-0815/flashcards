@@ -69,6 +69,7 @@ export function SettingsScreen() {
     chooseLearningLanguage,
     chooseAppLanguage,
     resetLearningLanguage,
+    loadSamples,
   } = useSettings();
 
   return (
@@ -108,6 +109,16 @@ export function SettingsScreen() {
           className="mx-4 rounded-xl border border-dashed border-line px-4 py-3.5 active:bg-surface"
         >
           <Text className="text-base text-inkMuted">DEV: Show welcome screen</Text>
+        </Pressable>
+      ) : null}
+      {__DEV__ ? (
+        // Development only: realistic words and study history to try screens on a phone.
+        <Pressable
+          onPress={loadSamples}
+          accessibilityRole="button"
+          className="mx-4 rounded-xl border border-dashed border-line px-4 py-3.5 active:bg-surface"
+        >
+          <Text className="text-base text-inkMuted">DEV: Load sample data</Text>
         </Pressable>
       ) : null}
     </ScrollView>

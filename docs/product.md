@@ -80,7 +80,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Custom order of folders and cards (drag and drop) | MVP-1 | planned |
 | Study: flip, spaced repetition, daily review, timed sessions, resume | MVP-1 | done (flip cards, Again/Hard/Good/Easy with spaced repetition, tries per card, today's due and new cards per library or folder, practice any time, timed sessions that resume, words read aloud offline, haptics, streak and progress on Today) |
 | Japanese pronunciation (device text-to-speech) | MVP-1 | planned |
-| Search, filter, sort, duplicate warnings | MVP-1 | planned |
+| Search, filter, sort, duplicate warnings | MVP-1 | in progress (search by word, reading or meaning, hiragana = katakana; sort and filter next) |
 | App interface in English and Japanese (follows the phone, switchable in Settings) | MVP-1 | done |
 | Learning language: Japanese or English, one library per language, switchable in Settings | MVP-1 | done |
 | AI help for manual entry (reading, meaning, examples) | MVP-2 | planned |

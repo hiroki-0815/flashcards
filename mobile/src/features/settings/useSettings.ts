@@ -4,6 +4,9 @@ import { db } from '@/db/client';
 import type { LearningLanguage } from '@/db/schema';
 import { useLiveRead } from '@/db/useLiveRead';
 
+import { showToast } from '@/lib/toast';
+
+import { loadSampleData } from './devSampleData';
 import { applyAppLanguage } from './startup';
 import {
   clearLearningLanguage,
@@ -31,8 +34,14 @@ export function useSettings() {
     (minutes: SessionMinutes) => setSessionMinutes(db, minutes),
     [],
   );
+  // Development only (see SettingsScreen), so its message is not translated.
+  const loadSamples = useCallback(() => {
+    const added = loadSampleData(db, settings.learningLanguage ?? 'ja');
+    showToast(`DEV: added ${added} sample cards`);
+  }, [settings.learningLanguage]);
   return {
     ...settings,
+    loadSamples,
     chooseLearningLanguage,
     chooseAppLanguage,
     resetLearningLanguage,

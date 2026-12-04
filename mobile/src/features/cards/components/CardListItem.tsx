@@ -2,10 +2,15 @@ import { Pressable, Text, View } from 'react-native';
 
 import type { Card } from '../cardRepository';
 
-type Props = { card: Pick<Card, 'term' | 'reading' | 'meaning'>; onPress?: () => void };
+type Props = {
+  card: Pick<Card, 'term' | 'reading' | 'meaning'>;
+  /** Where the card is (folder name), shown on the right; e.g. in search results. */
+  place?: string;
+  onPress?: () => void;
+};
 
 /** One card in a list: the word, its reading, and the meaning on one line. */
-export function CardListItem({ card, onPress }: Props) {
+export function CardListItem({ card, place, onPress }: Props) {
   return (
     <Pressable
       testID="card-row"
@@ -24,6 +29,15 @@ export function CardListItem({ card, onPress }: Props) {
         {card.reading ? (
           <Text className="shrink text-sm text-inkMuted" numberOfLines={1}>
             {card.reading}
+          </Text>
+        ) : null}
+        {place ? (
+          <Text
+            testID="card-place"
+            className="ml-auto shrink-0 text-sm text-subtle"
+            numberOfLines={1}
+          >
+            {place}
           </Text>
         ) : null}
       </View>

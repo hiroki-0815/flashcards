@@ -109,3 +109,13 @@ export function hasAnyFolderRows(db: DbOrTx): boolean {
 export function folderRowExists(db: DbOrTx, id: string): boolean {
   return db.select({ id: folders.id }).from(folders).where(eq(folders.id, id)).get() !== undefined;
 }
+
+/** Names of every active folder of one learning language, by id (e.g. to label search results). */
+export function listActiveFolderNames(db: DbOrTx, language: LearningLanguage): Map<string, string> {
+  const rows = db
+    .select({ id: folders.id, name: folders.name })
+    .from(folders)
+    .where(and(eq(folders.language, language), isNull(folders.deletedAt)))
+    .all();
+  return new Map(rows.map((row) => [row.id, row.name]));
+}

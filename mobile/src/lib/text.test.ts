@@ -1,4 +1,4 @@
-import { cleanOptionalText, containsKanji, normalizeTerm } from './text';
+import { cleanOptionalText, containsKanji, normalizeTerm, searchKey } from './text';
 
 describe('normalizeTerm (search and duplicate key)', () => {
   test('full-width Latin letters and digits match their half-width forms', () => {
@@ -56,4 +56,16 @@ describe('containsKanji (does a Japanese word need a reading?)', () => {
       expect(containsKanji(text)).toBe(false);
     },
   );
+});
+
+describe('searchKey', () => {
+  test('folds katakana (full and half width) into hiragana', () => {
+    expect(searchKey('カイサツ')).toBe('かいさつ');
+    expect(searchKey('ｶﾞｲﾄﾞ')).toBe('がいど');
+    expect(searchKey('ヴァ')).toBe('ゔぁ');
+  });
+
+  test('keeps kanji, the long vowel mark and Latin text (lowercased)', () => {
+    expect(searchKey('改札 ホーム JR')).toBe('改札 ほーむ jr');
+  });
 });
