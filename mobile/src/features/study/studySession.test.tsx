@@ -569,3 +569,38 @@ describe('reading aloud and haptics (4.6)', () => {
     expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Today: streak and progress (4.7)', () => {
+  const day = 24 * 60 * 60 * 1000;
+
+  test('a fresh library invites starting a streak and shows what is waiting', async () => {
+    addKaisatsu();
+    createCard(db, { term: '駅' }, T1);
+    await openToday();
+    expect(screen.getByTestId('streak')).toHaveTextContent(/Study today to start a streak$/);
+    expect(screen.getByTestId('studied-today')).toHaveTextContent('0studied today');
+    expect(screen.getByTestId('learned')).toHaveTextContent('0 / 2learned');
+    expect(screen.getByTestId('due-breakdown')).toHaveTextContent('0 to review · 2 new');
+  });
+
+  test('yesterday’s study keeps the streak, with a nudge to study today', async () => {
+    const card = addKaisatsu();
+    gradeCard(db, card.id, 'good', new Date(Date.now() - day));
+    await openToday();
+    expect(screen.getByTestId('streak')).toHaveTextContent(/1-day streak$/);
+    expect(screen.getByText('Study today to keep it going')).toBeOnTheScreen();
+  });
+
+  test('after studying, the streak and today’s count go up right away', async () => {
+    const card = addKaisatsu();
+    gradeCard(db, card.id, 'good', new Date(Date.now() - day));
+    await startStudying();
+    await press('Show answer');
+    await answer('Good');
+    await press('Close');
+    await databaseChanged('review_logs');
+    expect(screen.getByTestId('streak')).toHaveTextContent(/2-day streak$/);
+    expect(screen.queryByText('Study today to keep it going')).toBeNull();
+    expect(screen.getByTestId('studied-today')).toHaveTextContent('1studied today');
+  });
+});

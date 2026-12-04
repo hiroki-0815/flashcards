@@ -4,24 +4,19 @@ import { db } from '@/db/client';
 import { useLiveRead } from '@/db/useLiveRead';
 import { countAllCards } from '@/features/cards/cardService';
 import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
+import { now } from '@/lib/clock';
 
-import { countDueCards, getAllCards, type StudyScope } from './studyQueueService';
+import { getTodayStats } from './statsService';
+import { getAllCards, type StudyScope } from './studyQueueService';
 
 export type { StudyScope };
 export type { StudyMode } from './studySessionService';
 
 const PROGRESS_TABLES = ['cards', 'review_states', 'review_logs'];
-const scopeKey = (scope: StudyScope) =>
-  scope.kind === 'library' ? 'library' : `folder:${scope.folderId ?? 'inbox'}`;
-
-/** How many cards are due today in a scope (live). */
-export function useDueCount(scope: StudyScope) {
+/** Today's numbers for the language being learned (live). */
+export function useTodayStats() {
   const language = useLearningLanguage();
-  return useLiveRead(
-    () => countDueCards(db, scope, language),
-    PROGRESS_TABLES,
-    `${language}:${scopeKey(scope)}`,
-  );
+  return useLiveRead(() => getTodayStats(db, language, now()), PROGRESS_TABLES, language);
 }
 
 /** How many cards the library of the language being learned has (live). */

@@ -8,9 +8,10 @@ import { useLibraryOverview } from '@/features/library/useFolders';
 import colors from '@/theme/colors';
 
 import { openStudy } from '../studyLinks';
-import { useDueCount, useLibraryCardCount } from '../useStudyCards';
+import { useLibraryCardCount, useTodayStats } from '../useStudyCards';
 import { ResumeBanner } from './ResumeBanner';
 import { SessionLengthPicker } from './SessionLengthPicker';
+import { TodayStatsCard } from './TodayStatsCard';
 
 type FolderRowProps = {
   icon: ComponentProps<typeof Ionicons>['name'];
@@ -45,11 +46,12 @@ function StudyPlaceRow({ icon, name, count, onPress }: FolderRowProps) {
   );
 }
 
-/** The Today tab: what is due today, everywhere or per folder. (4.7 adds a streak.) */
+/** The Today tab: the streak and progress, what is due today, everywhere or per folder. */
 export function TodayScreen() {
   const { t } = useTranslation();
   const count = useLibraryCardCount();
-  const dueCount = useDueCount({ kind: 'library' });
+  const stats = useTodayStats();
+  const dueCount = stats.reviewsDue + stats.newDue;
   const { inboxCount, folders } = useLibraryOverview();
   // Only places with cards: an empty folder has nothing to study.
   const places = [
@@ -79,13 +81,20 @@ export function TodayScreen() {
 
       <ResumeBanner />
 
+      <TodayStatsCard stats={stats} />
+
       <View className="gap-3">
         <SessionLengthPicker />
         {dueCount > 0 ? (
           <>
-            <Text className="text-center text-lg text-inkMuted">
-              {t('today.dueCount', { count: dueCount })}
-            </Text>
+            <View className="items-center gap-0.5">
+              <Text className="text-center text-lg text-inkMuted">
+                {t('today.dueCount', { count: dueCount })}
+              </Text>
+              <Text testID="due-breakdown" className="text-center text-sm text-subtle">
+                {t('today.dueBreakdown', { reviews: stats.reviewsDue, fresh: stats.newDue })}
+              </Text>
+            </View>
             <Pressable
               onPress={() => openStudy()}
               accessibilityRole="button"
