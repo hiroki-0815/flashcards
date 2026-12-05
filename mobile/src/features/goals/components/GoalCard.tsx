@@ -12,6 +12,8 @@ import { useFinalCheckResult, useGoalActions, useGoalProgress } from '../useGoal
 import { useFormatDay } from './useFormatDay';
 
 const openGoalForm = () => router.push('/goal');
+/** A new goal is made with the Study Coach; the form is for changing, pausing and ending one. */
+const openCoach = () => router.push('/coach');
 
 /**
  * The study goal on Today: today's new cards against the plan, overall progress, and a button
@@ -28,7 +30,7 @@ export function GoalCard() {
     return (
       <Pressable
         testID="set-goal"
-        onPress={openGoalForm}
+        onPress={openCoach}
         accessibilityRole="button"
         accessibilityHint={t('goals.setGoalHint')}
         className="flex-row items-center gap-3 rounded-2xl bg-surface p-4 active:opacity-70"

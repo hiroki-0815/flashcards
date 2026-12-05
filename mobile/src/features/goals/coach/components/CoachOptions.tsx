@@ -1,0 +1,242 @@
+// The options under the coach's latest message: tap to answer (one-handed, no typing needed).
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Pressable, Text, View } from 'react-native';
+
+import { Chip } from '@/components/ui/Chip';
+
+import { useFormatDay } from '../../components/useFormatDay';
+import { DEADLINE_PRESETS, MINUTE_CHOICES, TIME_CHOICES } from '../../goalChoices';
+import { addDays, type DayKey } from '../../goalPlan';
+import { MAX_REMINDER_TIMES } from '../../reminders';
+import type { PlaceOption } from '../coachEngine';
+import { LIBRARY_PLACE } from '../coachPlaces';
+
+/** Folders shown before "More…": the most cards still to learn first. */
+const TOP_FOLDERS = 5;
+const MAX_GOAL_DAYS = 365;
+
+/** A wide action button (the next step), easy to reach with a thumb. */
+export function ActionButton({
+  label,
+  onPress,
+  primary = false,
+  disabled = false,
+  testID,
+}: {
+  label: string;
+  onPress: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      className={`items-center rounded-xl px-4 py-3.5 active:opacity-70 ${primary ? 'bg-ink' : 'bg-surface'} ${disabled ? 'opacity-40' : ''}`}
+    >
+      <Text className={`text-base font-semibold ${primary ? 'text-surface' : 'text-ink'}`}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function PlacePicker({
+  places,
+  initial,
+  onDone,
+}: {
+  places: PlaceOption[];
+  initial: string[];
+  onDone: (placeIds: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const [chosen, setChosen] = useState<string[]>(initial);
+  const [all, setAll] = useState(false);
+  const library = places.find((p) => p.id === LIBRARY_PLACE);
+  const others = places
+    .filter((p) => p.id !== LIBRARY_PLACE)
+    .sort((a, b) => b.notStarted - a.notStarted || a.name.localeCompare(b.name));
+  // Chosen places always stay visible, even beyond the first few.
+  const shown = all ? others : others.filter((p, i) => i < TOP_FOLDERS || chosen.includes(p.id));
+  const toggle = (id: string) => {
+    if (id === LIBRARY_PLACE) return setChosen(chosen.includes(id) ? [] : [id]);
+    const rest = chosen.filter((c) => c !== LIBRARY_PLACE);
+    setChosen(rest.includes(id) ? rest.filter((c) => c !== id) : [...rest, id]);
+  };
+  return (
+    <View className="gap-3">
+      <View className="flex-row flex-wrap gap-2">
+        {[...(library ? [library] : []), ...shown].map((p) => (
+          <Chip
+            key={p.id}
+            role="checkbox"
+            label={`${p.name} · ${p.cards}`}
+            selected={chosen.includes(p.id)}
+            onPress={() => toggle(p.id)}
+          />
+        ))}
+        {!all && shown.length < others.length ? (
+          <Chip
+            role="button"
+            label={t('coach.more')}
+            selected={false}
+            onPress={() => setAll(true)}
+          />
+        ) : null}
+      </View>
+      <ActionButton
+        primary
+        label={t('coach.done')}
+        disabled={chosen.length === 0}
+        onPress={() => onDone(places.map((p) => p.id).filter((id) => chosen.includes(id)))}
+      />
+    </View>
+  );
+}
+
+export function DeadlinePicker({
+  today,
+  initial,
+  onDone,
+}: {
+  today: DayKey;
+  initial: DayKey | undefined;
+  onDone: (deadline: DayKey) => void;
+}) {
+  const { t } = useTranslation();
+  const formatDay = useFormatDay();
+  const [picking, setPicking] = useState(false);
+  const [day, setDay] = useState<DayKey>(initial ?? addDays(today, 13));
+  const last = addDays(today, MAX_GOAL_DAYS);
+  return (
+    <View className="gap-3">
+      <View className="flex-row flex-wrap gap-2">
+        {DEADLINE_PRESETS.map((preset) => (
+          <Chip
+            key={preset.days}
+            role="button"
+            label={t(preset.label)}
+            selected={false}
+            onPress={() => onDone(addDays(today, preset.days - 1))}
+          />
+        ))}
+        <Chip
+          role="button"
+          label={t('coach.pickDate')}
+          selected={picking}
+          onPress={() => setPicking(true)}
+        />
+      </View>
+      {picking ? (
+        <View className="gap-3 rounded-xl bg-surface p-3">
+          <View className="flex-row items-center justify-between">
+            <Chip
+              role="button"
+              label="‹"
+              selected={false}
+              disabled={day <= today}
+              onPress={() => setDay(addDays(day, -1))}
+              testID="deadline-earlier"
+              accessibilityLabel={t('coach.dayEarlier')}
+            />
+            <Text testID="deadline-picked" className="text-lg font-semibold text-ink">
+              {formatDay(day)}
+            </Text>
+            <Chip
+              role="button"
+              label="›"
+              selected={false}
+              disabled={day >= last}
+              onPress={() => setDay(addDays(day, 1))}
+              testID="deadline-later"
+              accessibilityLabel={t('coach.dayLater')}
+            />
+          </View>
+          <ActionButton
+            primary
+            label={t('coach.useDate', { date: formatDay(day) })}
+            onPress={() => onDone(day)}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function MinutesPicker({ onDone }: { onDone: (minutes: number | null) => void }) {
+  const { t } = useTranslation();
+  return (
+    <View className="flex-row flex-wrap gap-2">
+      {[...MINUTE_CHOICES.filter((m) => m !== null), null].map((m) => (
+        <Chip
+          key={String(m)}
+          role="button"
+          label={m === null ? t('goals.noLimit') : t('goals.minutesOption', { minutes: m })}
+          selected={false}
+          onPress={() => onDone(m)}
+        />
+      ))}
+    </View>
+  );
+}
+
+export function RemindersPicker({
+  initial,
+  denied,
+  onDone,
+}: {
+  initial: string[];
+  denied: boolean;
+  onDone: (times: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const [times, setTimes] = useState<string[]>(initial);
+  const toggle = (time: string) =>
+    setTimes(
+      times.includes(time)
+        ? times.filter((x) => x !== time)
+        : times.length < MAX_REMINDER_TIMES
+          ? [...times, time].sort()
+          : times,
+    );
+  return (
+    <View className="gap-3">
+      <View className="flex-row flex-wrap gap-2">
+        {[...new Set([...TIME_CHOICES, ...times])].sort().map((time) => (
+          <Chip
+            key={time}
+            role="checkbox"
+            label={time}
+            selected={times.includes(time)}
+            disabled={!times.includes(time) && times.length >= MAX_REMINDER_TIMES}
+            onPress={() => toggle(time)}
+          />
+        ))}
+      </View>
+      {denied ? (
+        <Text testID="coach-reminders-off" className="text-sm text-danger">
+          {t('coach.remindersOff')}
+        </Text>
+      ) : null}
+      <View className="flex-row gap-2">
+        <View className="flex-1">
+          <ActionButton label={t('coach.noReminders')} onPress={() => onDone([])} />
+        </View>
+        <View className="flex-1">
+          <ActionButton
+            primary
+            label={t('coach.done')}
+            disabled={times.length === 0}
+            onPress={() => onDone(times)}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}

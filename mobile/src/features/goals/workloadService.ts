@@ -9,14 +9,25 @@ import { toDayKey, type DayKey } from './goalPlan';
 import { listAnswersSince, listStartedProgress } from './goalRepository';
 import { countsFor, getGoal, previewDailyNew } from './goalService';
 import { checkFeasibility, type Feasibility } from './feasibility';
-import { estimatePace, forecastWorkload, type WorkloadForecast, type WorkloadInput } from './workload';
+import {
+  estimatePace,
+  forecastWorkload,
+  type DayForecast,
+  type WorkloadForecast,
+  type WorkloadInput,
+} from './workload';
 
 /** How far back answers tell the learner's pace. */
 const PACE_DAYS = 30;
 
 type GoalShape = { scopes: StudyScope[]; deadline: DayKey; startedOn?: DayKey };
 
-export function workloadInput(db: Db, language: LearningLanguage, goal: GoalShape, now: Date): WorkloadInput {
+export function workloadInput(
+  db: Db,
+  language: LearningLanguage,
+  goal: GoalShape,
+  now: Date,
+): WorkloadInput {
   const counts = countsFor(db, language, goal.scopes, now);
   const since = new Date(now.getTime() - PACE_DAYS * 86_400_000);
   const started = listStartedProgress(db, language).map(
@@ -78,6 +89,8 @@ export type GoalPreview = {
   /** Reviews already overdue: studied first today, on top of the plan. */
   overdue: { reviews: number; minutes: number };
   feasibility: Feasibility;
+  /** Each day from today to the deadline (the Study Coach's schedule). */
+  days: DayForecast[];
 };
 
 /** The form's preview for a goal not yet saved (it starts today). Reads only. */
@@ -96,5 +109,6 @@ export function previewGoal(
     busiestMinutes: forecast.busiest?.minutes ?? 0,
     overdue: { reviews: forecast.overdue.reviews, minutes: forecast.overdue.minutes },
     feasibility: checkFeasibility(input, goal.minutesPerDay),
+    days: forecast.days,
   };
 }

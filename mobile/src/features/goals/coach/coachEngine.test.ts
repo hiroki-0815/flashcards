@@ -1,0 +1,158 @@
+// Study Coach C3: the coach's numbers come from the real planning engine and database (no AI).
+// Requirements: personal numbers (cards, learned, due today) per library and chosen places; the
+// plan's daily share, busiest day and fit are the goal preview's own; places with no cards are
+// not offered; names show folder paths.
+import { eq } from 'drizzle-orm';
+
+import { cards, reviewStates } from '@/db/schema';
+import { createTestDrizzle } from '@/db/testDb';
+import type { Db } from '@/db/types';
+import { createCard } from '@/features/cards/cardService';
+import { createFolder } from '@/features/library/folderService';
+import { gradeCard } from '@/features/study/reviewService';
+
+import { addDays, toDayKey } from '../goalPlan';
+import { previewGoal } from '../workloadService';
+import { createCoachEngine } from './coachEngine';
+
+let db: Db;
+const NOW = new Date(2026, 11, 5, 9, 0); // Sat 5 Dec 2026
+const today = toDayKey(NOW);
+const DAY = 86_400_000;
+let station: string;
+let food: string;
+let empty: string;
+
+beforeEach(async () => {
+  ({ db } = await createTestDrizzle());
+  const travel = createFolder(db, 'Travel', NOW);
+  station = createFolder(db, '駅', NOW, 'ja', travel.id).id;
+  food = createFolder(db, '食べ物', NOW, 'ja', travel.id).id;
+  empty = createFolder(db, '空', NOW).id;
+  const stationCards = Array.from({ length: 10 }, (_, i) =>
+    createCard(db, { term: `駅${i}`, folderId: station }, NOW),
+  );
+  for (let i = 0; i < 6; i++) createCard(db, { term: `食${i}`, folderId: food }, NOW);
+  for (let i = 0; i < 2; i++) createCard(db, { term: `受${i}` }, NOW);
+  // 3 station cards studied before: 2 due today (Again 2 days ago), 1 learned and not due.
+  gradeCard(db, stationCards[0].id, 'again', new Date(NOW.getTime() - 2 * DAY));
+  gradeCard(db, stationCards[1].id, 'again', new Date(NOW.getTime() - 2 * DAY));
+  for (let i = 0; i < 4; i++)
+    gradeCard(
+      db,
+      stationCards[2].id,
+      'easy',
+      new Date(NOW.getTime() - (40 - i) * DAY + i * 5 * DAY),
+    );
+});
+
+const engine = () =>
+  createCoachEngine(db, 'ja', NOW, { allCards: 'All cards', inbox: 'Inbox', separator: ', ' });
+
+test('the library: all cards, how many learned, how many due today', () => {
+  const { library } = engine().factsOf({ finalCheck: false });
+  expect(library.total).toBe(18);
+  expect(library.dueToday).toBe(2);
+  expect(library.learned).toBe(1);
+});
+
+test('due today means due before midnight tonight: a card due at midnight waits for tomorrow', () => {
+  const learned = db.select().from(cards).where(eq(cards.term, '駅2')).get()!;
+  const setDue = (d: Date) =>
+    db.update(reviewStates).set({ due: d }).where(eq(reviewStates.cardId, learned.id)).run();
+  setDue(new Date(2026, 11, 6, 0, 0)); // the very start of tomorrow
+  expect(engine().factsOf({ finalCheck: false }).library.dueToday).toBe(2);
+  setDue(new Date(2026, 11, 5, 23, 59)); // still tonight
+  expect(engine().factsOf({ finalCheck: false }).library.dueToday).toBe(3);
+});
+
+test('places offered: only those with cards, with paths and counts and new cards', () => {
+  const places = engine().places;
+  // In the library's own folder order; the picker sorts them by new cards.
+  expect(places.map((p) => [p.name, p.cards, p.notStarted]).sort()).toEqual(
+    [
+      ['All cards', 18, 15],
+      ['Inbox', 2, 2],
+      ['Travel', 16, 13],
+      ['Travel / 駅', 10, 7],
+      ['Travel / 食べ物', 6, 6],
+    ].sort(),
+  );
+  expect(places.some((p) => p.id === empty)).toBe(false);
+});
+
+test('chosen places: their names together, total, not started and due today', () => {
+  const { places } = engine().factsOf({ placeIds: [station, food], finalCheck: false });
+  expect(places).toEqual({
+    name: 'Travel / 駅, Travel / 食べ物',
+    total: 16,
+    notStarted: 13,
+    dueToday: 2,
+  });
+});
+
+test("the plan facts are the goal preview's own numbers", () => {
+  const deadline = addDays(today, 6);
+  const facts = engine().factsOf({ placeIds: [station], deadline, minutes: 10, finalCheck: false });
+  const preview = previewGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station }], deadline, minutesPerDay: 10 },
+    NOW,
+  );
+  expect(facts.plan).toMatchObject({
+    days: 7,
+    dailyNew: preview.dailyNew,
+    busiestMinutes: preview.busiestMinutes,
+    overdueReviews: preview.overdue.reviews,
+    fits: preview.feasibility.fits,
+    todayNew: preview.days[0].newCards,
+    todayMinutes: preview.days[0].minutes + preview.overdue.minutes,
+  });
+});
+
+test('a goal that does not fit gives what would: more minutes, a later deadline', () => {
+  const facts = engine().factsOf({
+    placeIds: [station, food],
+    deadline: today,
+    minutes: 1,
+    finalCheck: false,
+  });
+  expect(facts.plan!.fits).toBe(false);
+  expect(facts.plan!.minutesNeeded).toBeGreaterThan(1);
+  expect(facts.plan!.earliestDeadline! > today).toBe(true);
+});
+
+test('no plan until places and a deadline are known', () => {
+  const e = engine();
+  expect(e.factsOf({ placeIds: [station], finalCheck: false }).plan).toBeNull();
+  expect(e.planOf({ deadline: today, finalCheck: false })).toBeNull();
+});
+
+test('the plan card: totals over the days, and the review-only days at the end', () => {
+  const plan = engine().planOf({
+    placeIds: [food],
+    deadline: addDays(today, 9),
+    minutes: null,
+    finalCheck: false,
+  })!;
+  expect(plan.days).toBe(10);
+  expect(plan.preview.days).toHaveLength(10);
+  expect(plan.totalNew).toBe(6); // every new card of 食べ物, once
+  expect(plan.reviewOnlyDays).toBeGreaterThanOrEqual(2); // the last fifth (2 of 10 days)
+  expect(plan.preview.days.slice(-plan.reviewOnlyDays).every((d) => d.newCards === 0)).toBe(true);
+  expect(plan.totalReviews).toBe(
+    plan.preview.days.reduce((s, d) => s + d.reviews, 0) + plan.preview.overdue.reviews,
+  );
+});
+
+test('the same answers are worked out once', () => {
+  const e = engine();
+  const answers = {
+    placeIds: [station],
+    deadline: addDays(today, 6),
+    minutes: 10,
+    finalCheck: false,
+  };
+  expect(e.planOf(answers)!.preview).toBe(e.planOf({ ...answers })!.preview);
+});

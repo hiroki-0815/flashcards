@@ -3,7 +3,7 @@
 import type { TFunction } from 'i18next';
 
 import type { DayKey } from '../goalPlan';
-import type { CoachLine } from './coachState';
+import type { CoachChange, CoachLine } from './coachState';
 
 /** Values named `date` are days; `times` are lists. */
 export function coachText(
@@ -19,4 +19,31 @@ export function coachText(
   }
   // Keys are checked by the coach tests (every key renders in both languages).
   return t(`coach.${line.key}` as never, values);
+}
+
+/** How a learner's answer shows in the conversation: "駅 · Sun, Dec 20 · 10 min a day". */
+export function answerLabel(
+  change: CoachChange,
+  t: TFunction,
+  formatDay: (day: DayKey) => string,
+  placeName: (id: string) => string,
+): string {
+  const parts: string[] = [];
+  if (change.placeIds) parts.push(change.placeIds.map(placeName).join(t('coach.listSeparator')));
+  if (change.deadline) parts.push(formatDay(change.deadline));
+  if (change.minutes !== undefined) {
+    parts.push(
+      change.minutes === null
+        ? t('coach.answerNoLimit')
+        : t('coach.answerMinutes', { minutes: change.minutes }),
+    );
+  }
+  if (change.reminderTimes) {
+    parts.push(
+      change.reminderTimes.length === 0
+        ? t('coach.noReminders')
+        : change.reminderTimes.join(t('coach.listSeparator')),
+    );
+  }
+  return parts.join(' · ');
 }

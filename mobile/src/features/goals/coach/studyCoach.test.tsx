@@ -1,0 +1,354 @@
+// Study Coach C3 on the real screens: router, database and planning engine are real (only the
+// phone's notifications are an in-memory fake). Requirements (approved redesign): Today's "Set a
+// study goal" opens the coach, which speaks first and leads with tappable options; it
+// acknowledges answers with the learner's numbers; a goal that doesn't fit gets alternatives;
+// earlier answers can be tapped and changed without starting over; the plan (with schedule
+// and "Why this plan works") is shown in the conversation and saved only with "Start this
+// plan"; then it leads to the first session. Leaving saves nothing.
+import { act, fireEvent } from '@testing-library/react-native';
+import { router, Stack } from 'expo-router';
+import { renderRouter, screen } from 'expo-router/testing-library';
+import { Text } from 'react-native';
+
+import TodayTab from '@/app/(tabs)/index';
+import CoachRoute from '@/app/coach';
+import GoalRoute from '@/app/goal';
+import { createTestDrizzle } from '@/db/testDb';
+import type { Db } from '@/db/types';
+import { createCard } from '@/features/cards/cardService';
+import { createFolder } from '@/features/library/folderService';
+import { setLearningLanguage } from '@/features/settings/settingsService';
+import '@/lib/i18n';
+import { fakeNotifications } from '@/lib/testNotifications';
+
+import { addDays, toDayKey } from '../goalPlan';
+import { getGoal } from '../goalService';
+import { previewGoal } from '../workloadService';
+
+const mockDb: { current?: Db } = {};
+jest.mock('@/db/client', () => ({
+  get db() {
+    return mockDb.current;
+  },
+}));
+jest.mock('expo-sqlite', () => jest.requireActual('@/db/testChangeListeners').expoSqliteMock);
+const mockClock = { ms: new Date(2026, 11, 5, 9, 0).getTime() }; // Sat 5 Dec 2026, 09:00
+jest.mock('@/lib/clock', () => ({ now: () => new Date(mockClock.ms) }));
+
+let db: Db;
+let station: string;
+let food: string;
+const T0 = new Date(mockClock.ms);
+const today = toDayKey(T0);
+
+function addCards(n: number, folderId: string | null, prefix = '語') {
+  for (let i = 0; i < n; i++) createCard(db, { term: `${prefix}${i}`, folderId }, T0);
+}
+
+beforeEach(async () => {
+  db = (await createTestDrizzle()).db;
+  mockDb.current = db;
+  setLearningLanguage(db, 'ja');
+  fakeNotifications.reset();
+  station = createFolder(db, '駅', T0).id;
+  food = createFolder(db, '食べ物', T0).id;
+  addCards(30, station, '駅');
+  addCards(40, food, '食');
+  addCards(2, null, '受');
+});
+
+async function openCoach() {
+  await renderRouter(
+    {
+      _layout: () => <Stack />,
+      index: TodayTab,
+      coach: CoachRoute,
+      goal: GoalRoute,
+      'study/session': () => <Text>session</Text>,
+      'card/new': () => <Text>new card</Text>,
+    },
+    { initialUrl: '/' },
+  );
+  await act(async () => {});
+  await fireEvent.press(screen.getByTestId('set-goal'));
+  await act(async () => {});
+}
+const tap = async (name: string | RegExp, role: 'button' | 'checkbox' = 'button') => {
+  await fireEvent.press(screen.getByRole(role, { name }));
+  await act(async () => {});
+};
+const coachSaid = (text: string | RegExp) =>
+  expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+
+/** 駅, 2 weeks, 15 min, no reminders. */
+async function choosePlan() {
+  await tap(/^駅 · 30$/, 'checkbox');
+  await tap('Done');
+  await tap('2 weeks');
+  await tap('15 min');
+  await tap('No reminders');
+}
+const preview = (placeIds: string[], deadline: string, minutes: number | null) =>
+  previewGoal(
+    db,
+    'ja',
+    {
+      scopes: placeIds.map((folderId) => ({ kind: 'folder' as const, folderId })),
+      deadline,
+      minutesPerDay: minutes,
+    },
+    T0,
+  );
+
+test('"Set a study goal" opens the Study Coach, which speaks first with the learner\'s numbers', async () => {
+  await openCoach();
+  expect(screen).toHavePathname('/coach');
+  coachSaid(
+    "Hi! Let's make your study plan together. You have 72 cards, and you've learned 0 so far.",
+  );
+  coachSaid('What would you like to memorize? Pick one or more folders.');
+  // Options right there: every place with cards, with its count.
+  expect(screen.getByRole('checkbox', { name: 'All cards · 72' })).toBeOnTheScreen();
+  expect(screen.getByRole('checkbox', { name: '駅 · 30' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+});
+
+test('tapping through: each answer acknowledged, the plan shown, saved only on confirm, then study', async () => {
+  await openCoach();
+  await tap(/^駅 · 30$/, 'checkbox');
+  await tap('Done');
+  coachSaid('駅: 30 cards, all new.');
+  coachSaid('By when would you like to know them?');
+
+  await tap('2 weeks'); // 14 days: Fri, Dec 18
+  const deadline = addDays(today, 13);
+  const p = preview([station], deadline, 15);
+  coachSaid(`Fri, Dec 18: 14 days, including today. That's about ${p.dailyNew} new cards a day.`);
+  await tap('15 min');
+  coachSaid(`15 min a day works: even the busiest day needs only about ${p.busiestMinutes} min.`);
+  await tap('No reminders');
+  coachSaid('No reminders. You can turn them on later.');
+  coachSaid("Here's your plan. Check it, then start when you're ready.");
+
+  expect(screen.getByTestId('plan-places')).toHaveTextContent('駅');
+  expect(screen.getByTestId('plan-deadline')).toHaveTextContent('By Fri, Dec 18 · 14 days');
+  expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 15 min a day');
+  expect(screen.getByTestId('plan-new')).toHaveTextContent(
+    `About ${p.dailyNew} new cards a day (30 in all)`,
+  );
+  expect(screen.getByTestId('plan-reviews')).toHaveTextContent(/^About \d+ reviews in all/);
+  expect(screen.getByTestId('plan-busiest')).toHaveTextContent(
+    `Busiest day: about ${p.busiestMinutes} min`,
+  );
+  expect(screen.getByTestId('plan-review-only')).toHaveTextContent(
+    /^The last \d+ days are for review only$/,
+  );
+  expect(screen.getByTestId('plan-reminders')).toHaveTextContent('No reminders');
+  // The bars are hidden from VoiceOver (the rows above say the numbers).
+  expect(screen.getAllByTestId('schedule-bar', { includeHiddenElements: true })).toHaveLength(14);
+  expect(getGoal(db, 'ja')).toBeNull(); // nothing saved yet
+
+  await fireEvent.press(screen.getByTestId('coach-confirm'));
+  await act(async () => {});
+  expect(getGoal(db, 'ja')).toMatchObject({
+    status: 'active',
+    scopes: [{ kind: 'folder', folderId: station }],
+    deadline,
+    minutesPerDay: 15,
+    reminderTimes: [],
+    finalCheck: false,
+  });
+  coachSaid(
+    new RegExp(
+      `^Your plan is set! Today: ${p.days[0].newCards} new cards, about \\d+ min\\. Ready for your first session\\?$`,
+    ),
+  );
+  expect(screen.queryByTestId('coach-confirm')).toBeNull();
+
+  await tap('Start studying now');
+  expect(screen).toHavePathname('/study/session');
+  expect(screen).toHaveSearchParams({ folder: station });
+});
+
+test('several folders together; "All cards" stands alone', async () => {
+  await openCoach();
+  await tap(/^駅 · 30$/, 'checkbox');
+  await tap(/^食べ物 · 40$/, 'checkbox');
+  expect(screen.getByRole('checkbox', { name: '駅 · 30' })).toBeChecked();
+  await tap('All cards · 72', 'checkbox');
+  expect(screen.getByRole('checkbox', { name: '駅 · 30' })).not.toBeChecked();
+  await tap(/^駅 · 30$/, 'checkbox');
+  await tap(/^食べ物 · 40$/, 'checkbox');
+  await tap('Done');
+  coachSaid('食べ物, 駅: 70 cards, all new.');
+});
+
+test('a goal that does not fit: explained, with alternatives that fit', async () => {
+  await openCoach();
+  await tap('All cards · 72', 'checkbox');
+  await tap('Done');
+  await tap('1 week');
+  await tap('5 min');
+  coachSaid(
+    /^5 min a day is tight: the busiest day needs about \d+ min\. Here's what would work:$/,
+  );
+  expect(screen.getByRole('button', { name: 'Keep 5 min anyway' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /^Finish by / })).toBeOnTheScreen();
+  await tap(/^\d+ min a day$/);
+  coachSaid(/^\d+ min a day works: even the busiest day needs only about \d+ min\.$/);
+  coachSaid('Should I remind you to study? Pick up to 3 times, or none.');
+});
+
+test('keeping a tight goal anyway is allowed', async () => {
+  await openCoach();
+  await tap('All cards · 72', 'checkbox');
+  await tap('Done');
+  await tap('1 week');
+  await tap('5 min');
+  await tap('Keep 5 min anyway');
+  coachSaid('Okay, keeping 5 min a day. Some days may run a little over.');
+  coachSaid('Should I remind you to study? Pick up to 3 times, or none.');
+});
+
+test('tapping an earlier answer changes it without starting over; the plan is updated', async () => {
+  await openCoach();
+  await choosePlan();
+  await fireEvent.press(
+    screen.getAllByTestId('coach-answer').find((a) => /Fri, Dec 18/.test(textOf(a)))!,
+  );
+  await act(async () => {});
+  coachSaid("Sure. What's the new deadline?");
+  await tap('1 month'); // Sun, Jan 3
+  coachSaid("I've updated your plan.");
+  expect(screen.getByTestId('plan-deadline')).toHaveTextContent('By Sun, Jan 3 · 30 days');
+  expect(screen.getByTestId('plan-places')).toHaveTextContent('駅');
+  expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 15 min a day');
+});
+
+test('a row of the plan can be tapped to change it too', async () => {
+  await openCoach();
+  await choosePlan();
+  await fireEvent.press(screen.getByTestId('plan-minutes'));
+  await act(async () => {});
+  coachSaid('Sure. How much time a day?');
+  await tap('No limit');
+  expect(screen.getByTestId('plan-minutes')).toHaveTextContent('No daily time limit');
+});
+
+test('a date can be picked day by day', async () => {
+  await openCoach();
+  await tap(/^駅 · 30$/, 'checkbox');
+  await tap('Done');
+  await tap('Pick a date');
+  expect(screen.getByTestId('deadline-picked')).toHaveTextContent('Fri, Dec 18');
+  await tap('One day later');
+  await tap('One day later');
+  await tap('Use Sun, Dec 20');
+  coachSaid(/^Sun, Dec 20: 16 days, including today\./);
+});
+
+test('reminder times ask for notifications once; they are in the plan and saved', async () => {
+  await openCoach();
+  await tap(/^駅 · 30$/, 'checkbox');
+  await tap('Done');
+  await tap('2 weeks');
+  await tap('15 min');
+  await tap('07:30', 'checkbox');
+  await tap('18:00', 'checkbox');
+  await tap('Done');
+  expect(fakeNotifications.timesAsked).toBe(1);
+  coachSaid("I'll remind you at 07:30, 18:00 on days with cards to study.");
+  expect(screen.getByTestId('plan-reminders')).toHaveTextContent('Reminders at 07:30, 18:00');
+  await fireEvent.press(screen.getByTestId('coach-confirm'));
+  await act(async () => {});
+  expect(getGoal(db, 'ja')!.reminderTimes).toEqual(['07:30', '18:00']);
+});
+
+test('notifications refused: no times are taken, it says why, and "No reminders" still works', async () => {
+  fakeNotifications.answerWhenAsked = 1;
+  await openCoach();
+  await tap(/^駅 · 30$/, 'checkbox');
+  await tap('Done');
+  await tap('2 weeks');
+  await tap('15 min');
+  await tap('07:30', 'checkbox');
+  await tap('Done');
+  expect(screen.getByTestId('coach-reminders-off')).toBeOnTheScreen();
+  expect(screen.queryByTestId('coach-plan')).toBeNull();
+  await tap('No reminders');
+  expect(screen.getByTestId('coach-plan')).toBeOnTheScreen();
+});
+
+test('"Why this plan works" opens on request, and promises nothing', async () => {
+  await openCoach();
+  await choosePlan();
+  expect(screen.queryByTestId('coach-why')).toBeNull();
+  await tap('Why this plan works');
+  expect(screen.getByTestId('coach-why')).toHaveTextContent(/Spaced repetition/);
+  expect(screen.getByTestId('coach-why')).toHaveTextContent(/Active recall/);
+  expect(screen.getByTestId('coach-why')).toHaveTextContent(
+    /follows how well you actually remember/,
+  );
+  expect(screen.getByTestId('coach-why')).toHaveTextContent(/No method can promise/);
+});
+
+test('the final check is a switch on the plan, and is saved', async () => {
+  await openCoach();
+  await choosePlan();
+  await fireEvent(screen.getByLabelText('Final check on the last day'), 'valueChange', true);
+  await fireEvent.press(screen.getByTestId('coach-confirm'));
+  await act(async () => {});
+  expect(getGoal(db, 'ja')!.finalCheck).toBe(true);
+});
+
+test('leaving before confirming saves nothing', async () => {
+  await openCoach();
+  await choosePlan();
+  await act(async () => router.back());
+  expect(screen).toHavePathname('/');
+  expect(getGoal(db, 'ja')).toBeNull();
+});
+
+test('the most relevant folders first; "More…" shows the rest', async () => {
+  for (let i = 0; i < 6; i++) {
+    const id = createFolder(db, `F${i}`, T0).id;
+    addCards(i + 1, id, `F${i}-`);
+  }
+  await openCoach();
+  // 食べ物 (40 new), 駅 (30), then F5…F3; Inbox and F2…F0 wait behind "More…".
+  expect(screen.getByRole('checkbox', { name: 'F3 · 4' })).toBeOnTheScreen();
+  expect(screen.queryByRole('checkbox', { name: 'F2 · 3' })).toBeNull();
+  await tap('More…');
+  expect(screen.getByRole('checkbox', { name: 'F2 · 3' })).toBeOnTheScreen();
+  expect(screen.getByRole('checkbox', { name: 'Inbox · 2' })).toBeOnTheScreen();
+});
+
+test('an empty library: the coach asks for cards first', async () => {
+  db = (await createTestDrizzle()).db;
+  mockDb.current = db;
+  setLearningLanguage(db, 'ja');
+  // Today offers no goal without cards; the coach can still be open when the cards are gone.
+  await renderRouter(
+    { _layout: () => <Stack />, coach: CoachRoute, 'card/new': () => <Text>new card</Text> },
+    { initialUrl: '/coach' },
+  );
+  await act(async () => {});
+  coachSaid(
+    "Hi! Let's make your study plan together. First, add a few cards: then I can plan them for you.",
+  );
+  await tap('Add a card');
+  expect(screen).toHavePathname('/card/new');
+});
+
+/** All text inside an element. */
+function textOf(element: { props: { children?: unknown } }): string {
+  const walk = (node: unknown): string =>
+    typeof node === 'string' || typeof node === 'number'
+      ? String(node)
+      : Array.isArray(node)
+        ? node.map(walk).join('')
+        : node && typeof node === 'object' && 'props' in node
+          ? walk((node as { props: { children?: unknown } }).props.children)
+          : '';
+  return walk(element.props.children);
+}

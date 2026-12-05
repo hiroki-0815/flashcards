@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 
+import { Chip } from '@/components/ui/Chip';
 import { flattenTree } from '@/features/library/folderTree';
 import { useLibraryOverview } from '@/features/library/useFolders';
 import type { StudyScope } from '@/features/study/studyScope';
@@ -13,23 +14,12 @@ import { goBackOr } from '@/lib/navigation';
 import { showToast } from '@/lib/toast';
 import colors from '@/theme/colors';
 
+import { DEADLINE_PRESETS, MINUTE_CHOICES, TIME_CHOICES } from '../goalChoices';
 import { addDays, daysBetween, toDayKey, type DayKey } from '../goalPlan';
 import { MAX_REMINDER_TIMES } from '../reminders';
 import { useGoalActions, useGoalPreview, useSavedGoal } from '../useGoals';
 import { useNotificationPermission } from '../useReminders';
 import { useFormatDay } from './useFormatDay';
-
-const PRESETS = [
-  { days: 7, label: 'goals.oneWeek' },
-  { days: 14, label: 'goals.twoWeeks' },
-  { days: 30, label: 'goals.oneMonth' },
-] as const;
-
-/** Reminder times the learner can pick (local time). */
-const TIME_CHOICES = ['07:00', '07:30', '08:00', '12:00', '18:00', '18:30', '21:00'];
-
-/** Minutes a day the learner can pick (null = no limit). */
-const MINUTE_CHOICES = [null, 5, 10, 15, 20, 30, 45, 60] as const;
 
 const sameScope = (a: StudyScope, b: StudyScope) =>
   a.kind === b.kind && (a.kind === 'library' || a.folderId === (b as typeof a).folderId);
@@ -54,29 +44,6 @@ function SectionTitle({ children }: { children: string }) {
     <Text accessibilityRole="header" className="px-1 text-sm font-semibold uppercase text-inkMuted">
       {children}
     </Text>
-  );
-}
-
-function Chip({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      className={`items-center rounded-full px-4 py-2.5 active:opacity-70 ${selected ? 'bg-ink' : 'bg-surface'}`}
-    >
-      <Text className={`text-base ${selected ? 'font-semibold text-surface' : 'text-ink'}`}>
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -236,7 +203,7 @@ export function GoalFormScreen() {
         <View className="gap-3">
           <SectionTitle>{t('goals.byWhenLabel')}</SectionTitle>
           <View className="flex-row gap-2">
-            {PRESETS.map((preset) => {
+            {DEADLINE_PRESETS.map((preset) => {
               const key = addDays(today, preset.days - 1);
               return (
                 <View key={preset.days} className="flex-1">

@@ -28,6 +28,10 @@ const SLOT_FIELD = {
   reminders: 'reminderTimes',
 } as const satisfies Record<CoachSlot, keyof CoachChange>;
 
+/** The slots an answer gives, in asking order. */
+export const slotsOf = (change: CoachChange): CoachSlot[] =>
+  SLOT_ORDER.filter((slot) => change[SLOT_FIELD[slot]] !== undefined);
+
 export const isAnswered = (answers: CoachAnswers, slot: CoachSlot) =>
   answers[SLOT_FIELD[slot]] !== undefined;
 

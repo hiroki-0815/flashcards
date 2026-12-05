@@ -17,9 +17,14 @@ export function openStudy(folderId?: string | null) {
   router.push(sessionLink(folderId));
 }
 
+/** Opens a study session in place of the current screen (it isn't kept to go back to). */
+export function studyInstead(scope: StudyScope) {
+  router.replace(sessionLink(scope.kind === 'library' ? undefined : scope.folderId));
+}
+
 /** After finishing: another round of the same cards, in a fresh order. */
 export function studyAgain(scope: StudyScope) {
-  router.replace(sessionLink(scope.kind === 'library' ? undefined : scope.folderId));
+  studyInstead(scope);
 }
 
 /** Starts a goal's final check: one pass through its cards (Phase 7B P7). */

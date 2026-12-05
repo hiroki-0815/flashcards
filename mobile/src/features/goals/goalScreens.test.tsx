@@ -2,7 +2,7 @@
 // remove it. Real router and SQLite database; time is controlled through '@/lib/clock'.
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import { Stack } from 'expo-router';
-import { renderRouter } from 'expo-router/testing-library';
+import { renderRouter, testRouter } from 'expo-router/testing-library';
 
 import TodayTab from '@/app/(tabs)/index';
 import GoalRoute from '@/app/goal';
@@ -65,6 +65,14 @@ async function openToday() {
   await act(async () => {});
 }
 
+/**
+ * The goal form, opened directly: "Set a study goal" on Today now opens the Study Coach (its
+ * own tests); the form is how a goal is changed, and its rules are tested here.
+ */
+const openForm = async () => {
+  await testRouter.push('/goal');
+};
+
 const press = async (name: string | RegExp) => {
   await fireEvent.press(screen.getByRole('button', { name }));
   await act(async () => {});
@@ -82,7 +90,7 @@ test('setting a goal: pick a folder, 2 weeks, see the daily number, save', async
   addCards(50, station.id);
   addCards(3, null);
   await openToday();
-  await fireEvent.press(screen.getByTestId('set-goal'));
+  await openForm();
   await act(async () => {});
   expect(screen).toHavePathname('/goal');
 
@@ -114,7 +122,7 @@ test('setting a goal: pick a folder, 2 weeks, see the daily number, save', async
 test('changing the deadline by a day updates the daily number', async () => {
   addCards(10, null);
   await openToday();
-  await fireEvent.press(screen.getByTestId('set-goal'));
+  await openForm();
   await act(async () => {});
   await fireEvent.press(screen.getByRole('radio', { name: '1 week' }));
   expect(screen.getByTestId('goal-preview')).toHaveTextContent(
@@ -131,7 +139,7 @@ test('changing the deadline by a day updates the daily number', async () => {
 test('the deadline cannot go before today', async () => {
   addCards(2, null);
   await openToday();
-  await fireEvent.press(screen.getByTestId('set-goal'));
+  await openForm();
   await act(async () => {});
   for (let i = 0; i < 20; i++)
     await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
@@ -143,7 +151,7 @@ test('a place without cards shows a message and saves nothing', async () => {
   createFolder(db, '空', T0);
   addCards(2, null);
   await openToday();
-  await fireEvent.press(screen.getByTestId('set-goal'));
+  await openForm();
   await act(async () => {});
   await fireEvent.press(screen.getByRole('checkbox', { name: '空' }));
   await press('Save');
@@ -264,9 +272,10 @@ test('a goal whose folder was deleted says so and can be ended', async () => {
 describe('goal form v2 (P6)', () => {
   async function openForm() {
     await openToday();
-    await fireEvent.press(
-      getGoal(db, 'ja') ? screen.getByText(/^Goal: /) : screen.getByTestId('set-goal'),
-    );
+    // Editing goes through the goal card; a new goal opens the form directly (Today's button
+    // opens the Study Coach now).
+    if (getGoal(db, 'ja')) await fireEvent.press(screen.getByText(/^Goal: /));
+    else await testRouter.push('/goal');
     await act(async () => {});
   }
   const radio = (name: string) => screen.getByRole('radio', { name });
@@ -428,7 +437,7 @@ describe('final check (P7)', () => {
   test('turned on in the form, it is offered on the last day; one pass; the result shows', async () => {
     addCards(3, null);
     await openToday();
-    await fireEvent.press(screen.getByTestId('set-goal'));
+    await openForm();
     await act(async () => {});
     for (let i = 0; i < 11; i++)
       await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
@@ -526,7 +535,7 @@ describe('reminders (P8)', () => {
   test('choosing a time asks for notifications once; after saving, the reminders are scheduled', async () => {
     addCards(10, null);
     await openWithReminders();
-    await fireEvent.press(screen.getByTestId('set-goal'));
+    await openForm();
     await act(async () => {});
     await fireEvent.press(time('18:00'));
     await act(async () => {});
@@ -548,7 +557,7 @@ describe('reminders (P8)', () => {
     addCards(10, null);
     fakeNotifications.answerWhenAsked = 1;
     await openWithReminders();
-    await fireEvent.press(screen.getByTestId('set-goal'));
+    await openForm();
     await act(async () => {});
     await fireEvent.press(time('18:00'));
     await act(async () => {});
@@ -563,7 +572,7 @@ describe('reminders (P8)', () => {
     addCards(10, null);
     fakeNotifications.status = 2;
     await openWithReminders();
-    await fireEvent.press(screen.getByTestId('set-goal'));
+    await openForm();
     await act(async () => {});
     for (const label of ['07:00', '12:00', '18:00', '21:00']) {
       await fireEvent.press(time(label));
