@@ -14,11 +14,11 @@ Deno.serve(
     } catch {
       throw new ApiError('request/invalid');
     }
-    const draft = await interpretGoal(caller, body, {
+    const result = await interpretGoal(caller, body, {
       apiKey: Deno.env.get('GEMINI_API_KEY'),
       consume: consumeWithDatabase,
       generate: (request) => generateJson(request),
     });
-    return Response.json(draft);
+    return Response.json(result);
   }),
 );

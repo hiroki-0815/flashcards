@@ -1,6 +1,6 @@
-// interpret-goal rules (docs/api/interpret-goal.md). Gemini and the rate-limit counter are fakes;
-// expectations come from the spec: only known places, no guessed or out-of-range dates, what is
-// missing decided by the server, at most 3 questions.
+// interpret-goal v2 rules (docs/api/interpret-goal.md). Gemini and the rate-limit counter are
+// fakes; expectations come from the spec: only what the text gives, only known places, no
+// guessed or out-of-range dates, "no limit" and "no reminders" kept apart from "not mentioned".
 import { assertEquals, assertRejects, assertStringIncludes } from 'jsr:@std/assert@1';
 
 import { ApiError } from '../_shared/errors.ts';
@@ -17,23 +17,26 @@ const STATION = '0f8c-station';
 const FOOD = '77aa-food';
 const request = (overrides: Record<string, unknown> = {}) => ({
   language: 'ja',
-  replyLanguage: 'en',
   today: TODAY,
   places: [
     { id: 'library', name: 'All cards', cards: 240 },
     { id: 'inbox', name: 'Inbox', cards: 12 },
-    { id: STATION, name: '駅', cards: 30 },
+    { id: STATION, name: 'Travel / 駅', cards: 30 },
     { id: FOOD, name: 'Travel / 食べ物', cards: 40 },
   ],
-  messages: [{ role: 'learner', text: 'the station words by the 20th, 15 minutes a day' }],
+  asking: 'deadline',
+  known: { placeIds: [STATION] },
+  text: 'before my trip next Friday',
   ...overrides,
 });
+/** Gemini's answer: nothing mentioned unless overridden. */
 const answer = (overrides: Record<string, unknown> = {}) => ({
-  placeIds: [STATION],
-  deadline: '2026-12-20',
-  minutesPerDay: 15,
+  placeIds: [],
+  deadline: '',
+  minutes: -1,
+  remindersMentioned: false,
   reminderTimes: [],
-  question: '',
+  understood: true,
   ...overrides,
 });
 
@@ -57,133 +60,111 @@ async function codeOf(promise: Promise<unknown>) {
   return (await assertRejects(() => promise, ApiError)).code;
 }
 
-Deno.test('a complete goal becomes a draft with nothing missing', async () => {
-  assertEquals(await run(answer()), {
-    placeIds: [STATION],
-    deadline: '2026-12-20',
-    minutesPerDay: 15,
-    reminderTimes: [],
-    missing: [],
-    question: null,
-  });
+Deno.test('only what the text gives comes back', async () => {
+  assertEquals(await run(answer({ deadline: '2026-12-11' })), { change: { deadline: '2026-12-11' }, understood: true });
 });
 
-Deno.test('invented place ids are dropped; if none is left, places are missing', async () => {
-  assertEquals((await run(answer({ placeIds: ['made-up', STATION] }))).placeIds, [STATION]);
-  const draft = await run(answer({ placeIds: ['made-up'] }));
-  assertEquals(draft.placeIds, []);
-  assertEquals(draft.missing, ['places']);
+Deno.test('several answers and corrections at once', async () => {
+  const result = await run(answer({ placeIds: [FOOD], deadline: '2026-12-25', minutes: 20 }));
+  assertEquals(result.change, { placeIds: [FOOD], deadline: '2026-12-25', minutes: 20 });
 });
 
-Deno.test('places come once each, in the app\'s order, and all cards stands alone', async () => {
-  assertEquals((await run(answer({ placeIds: [FOOD, STATION, FOOD, ' inbox '] }))).placeIds, ['inbox', STATION, FOOD]);
-  assertEquals((await run(answer({ placeIds: [STATION, 'library'] }))).placeIds, ['library']);
+Deno.test('places: known ids only, each once, in the app\'s order; all cards alone', async () => {
+  assertEquals((await run(answer({ placeIds: [FOOD, 'made-up', STATION, FOOD] }))).change, { placeIds: [STATION, FOOD] });
+  assertEquals((await run(answer({ placeIds: [STATION, ' library '] }))).change, { placeIds: ['library'] });
+  assertEquals(await run(answer({ placeIds: ['made-up'] })), { change: {}, understood: false });
 });
 
-Deno.test('no date given means the deadline is missing, and the question is passed on', async () => {
-  const draft = await run(answer({ deadline: '', question: ' By when do you want to learn them? ' }));
-  assertEquals(draft.deadline, null);
-  assertEquals(draft.missing, ['deadline']);
-  assertEquals(draft.question, 'By when do you want to learn them?');
-});
-
-Deno.test('a deadline before today, more than 365 days ahead, or not a real date is dropped', async () => {
-  for (const deadline of ['2026-12-04', addDays(TODAY, 366), '2027-02-30', '20th', '2026-12-20T00:00']) {
-    assertEquals((await run(answer({ deadline }))).deadline, null, deadline);
+Deno.test('a deadline before today, over 365 days ahead or not a real date is left out', async () => {
+  for (const deadline of ['2026-12-04', addDays(TODAY, 366), '2027-02-30', 'Friday', '2026-12-20T00:00']) {
+    assertEquals((await run(answer({ deadline, minutes: 10 }))).change, { minutes: 10 }, deadline);
   }
-  assertEquals((await run(answer({ deadline: TODAY }))).deadline, TODAY);
-  assertEquals((await run(answer({ deadline: addDays(TODAY, 365) }))).deadline, '2027-12-05');
+  assertEquals((await run(answer({ deadline: TODAY }))).change, { deadline: TODAY });
+  assertEquals((await run(answer({ deadline: addDays(TODAY, 365) }))).change, { deadline: '2027-12-05' });
 });
 
-Deno.test('both missing are both listed', async () => {
-  assertEquals((await run(answer({ placeIds: [], deadline: '' }))).missing, ['places', 'deadline']);
-});
-
-Deno.test('minutes: whole numbers 1–240 only; 0 means not given', async () => {
-  for (const [given, kept] of [[0, null], [1, 1], [240, 240], [241, null], [-5, null], [12.5, null]]) {
-    assertEquals((await run(answer({ minutesPerDay: given }))).minutesPerDay, kept, String(given));
+Deno.test('minutes: 1–240 whole numbers; 0 means no limit (null); -1 or anything else is not mentioned', async () => {
+  const cases: [number, number | null | undefined][] = [[0, null], [1, 1], [240, 240], [241, undefined], [-1, undefined], [-5, undefined], [12.5, undefined]];
+  for (const [given, kept] of cases) {
+    const { change } = await run(answer({ minutes: given, deadline: TODAY }));
+    assertEquals(change.minutes, kept, String(given));
+    assertEquals('minutes' in change, kept !== undefined, String(given));
   }
 });
 
-Deno.test('reminder times: valid HH:MM only, each once, sorted, at most 3', async () => {
-  const draft = await run(answer({ reminderTimes: ['21:00', '7:30', '07:30', '24:00', 'evening', '07:30', '12:00', '18:00'] }));
-  assertEquals(draft.reminderTimes, ['07:30', '12:00', '18:00']);
+Deno.test('reminders: only when mentioned; valid times sorted, once each, at most 3', async () => {
+  assertEquals((await run(answer({ remindersMentioned: false, reminderTimes: ['07:30'], deadline: TODAY }))).change, { deadline: TODAY });
+  assertEquals(
+    (await run(answer({ remindersMentioned: true, reminderTimes: ['21:00', '7:30', '07:30', '24:00', '12:00', '18:00'] }))).change,
+    { reminderTimes: ['07:30', '12:00', '18:00'] },
+  );
 });
 
-Deno.test('after 3 questions there is no fourth, even if the AI asks one', async () => {
-  const messages = [
-    { role: 'learner', text: 'I want to study' },
-    { role: 'assistant', text: 'Which words?' },
-    { role: 'learner', text: 'station' },
-    { role: 'assistant', text: 'By when?' },
-    { role: 'learner', text: 'soon' },
-    { role: 'assistant', text: 'Which day exactly?' },
-    { role: 'learner', text: 'not sure' },
-  ];
-  const draft = await run(answer({ deadline: '', question: 'Could you pick a day?' }), request({ messages }));
-  assertEquals(draft.question, null);
-  assertEquals(draft.missing, ['deadline']);
+Deno.test('"no reminders" is an empty list, not "not mentioned"; invalid times alone are not understood', async () => {
+  assertEquals(await run(answer({ remindersMentioned: true, reminderTimes: [] })), { change: { reminderTimes: [] }, understood: true });
+  assertEquals(await run(answer({ remindersMentioned: true, reminderTimes: ['evening'] })), { change: {}, understood: false });
 });
 
-Deno.test('the prompt gives today with its weekday, the range, the questions asked, and the data apart', async () => {
-  const { deps: d, sent } = deps();
-  const messages = [
-    { role: 'learner', text: 'station words' },
-    { role: 'assistant', text: 'By when?' },
-    { role: 'learner', text: ' Friday ' },
-  ];
-  await interpretGoal(caller, request({ messages }), d);
+Deno.test('nothing usable, or the AI says it did not understand: understood false and no change', async () => {
+  assertEquals(await run(answer()), { change: {}, understood: false });
+  assertEquals(await run(answer({ deadline: '2026-12-11', understood: false })), { change: {}, understood: false });
+});
+
+Deno.test('the prompt gives today with its weekday, the range, the open question; the data apart', async () => {
+  const { deps: d, sent } = deps(answer({ deadline: TODAY }));
+  await interpretGoal(caller, request({ text: '  before the Osaka trip  ', asking: 'minutes', known: { placeIds: [STATION], minutes: null } }), d);
   assertEquals(sent[0].model, MODEL);
   assertStringIncludes(sent[0].system, 'Today is Saturday 2026-12-05');
   assertStringIncludes(sent[0].system, 'between 2026-12-05 and 2027-12-05');
-  assertStringIncludes(sent[0].system, 'You have asked 1 of at most 3 questions');
-  assertStringIncludes(sent[0].system, 'question in English');
+  assertStringIncludes(sent[0].system, 'The coach just asked about: minutes.');
   const data = JSON.parse(sent[0].prompt);
-  assertEquals(data.conversation.at(-1), { role: 'learner', text: 'Friday' });
+  assertEquals(data.text, 'before the Osaka trip');
+  assertEquals(data.known, { placeIds: [STATION], minutes: null });
   assertEquals(data.places.length, 4);
-  assertEquals(sent[0].system.includes('Friday'), true); // the rules mention Friday as an example only
-  assertEquals(sent[0].system.includes('station words'), false); // the learner's text is never in the instructions
+  assertEquals(sent[0].system.includes('Osaka'), false); // the learner's text is never in the instructions
 });
 
-Deno.test('a Japanese app gets its question in Japanese', async () => {
-  const { deps: d, sent } = deps();
-  await interpretGoal(caller, request({ replyLanguage: 'ja' }), d);
-  assertStringIncludes(sent[0].system, 'question in Japanese');
+Deno.test('with the plan on screen, the AI is told any answer may change', async () => {
+  const { deps: d, sent } = deps(answer({ minutes: 20 }));
+  await interpretGoal(caller, request({ asking: 'plan' }), d);
+  assertStringIncludes(sent[0].system, 'the plan is shown; the learner may change anything');
 });
 
 Deno.test('invalid requests are refused before any AI call or rate count', async () => {
   const bad = [
     null,
     request({ language: 'fr' }),
-    request({ replyLanguage: 'de' }),
     request({ today: '2026-02-30' }),
-    request({ today: '5 Dec' }),
     request({ places: [] }),
     request({ places: [{ id: 'a', name: 'A', cards: 1 }, { id: 'a', name: 'B', cards: 2 }] }),
-    request({ places: [{ id: 'a', name: '  ', cards: 1 }] }),
+    request({ places: [{ id: 'a', name: ' ', cards: 1 }] }),
     request({ places: [{ id: 'a', name: 'A', cards: -1 }] }),
     request({ places: Array.from({ length: 201 }, (_, i) => ({ id: `f${i}`, name: 'x', cards: 1 })) }),
-    request({ messages: [] }),
-    request({ messages: [{ role: 'assistant', text: 'Hi' }, { role: 'learner', text: 'x' }] }),
-    request({ messages: [{ role: 'learner', text: 'a' }, { role: 'assistant', text: 'b' }] }),
-    request({ messages: [{ role: 'learner', text: 'a' }, { role: 'learner', text: 'b' }] }),
-    request({ messages: [{ role: 'learner', text: '   ' }] }),
-    request({ messages: [{ role: 'learner', text: 'あ'.repeat(501) }] }),
-    request({
-      messages: Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'learner', text: 'x' })),
-    }),
+    request({ asking: 'weather' }),
+    request({ known: { placeIds: ['not-in-places'] } }),
+    request({ known: { deadline: '2026-13-01' } }),
+    request({ known: { minutes: 0 } }),
+    request({ known: { minutes: 241 } }),
+    request({ known: { reminderTimes: ['7:30'] } }),
+    request({ known: { reminderTimes: ['07:00', '08:00', '09:00', '10:00'] } }),
+    request({ known: { finalCheck: true } }),
+    request({ text: '   ' }),
+    request({ text: 'あ'.repeat(501) }),
   ];
   for (const body of bad) {
     let counted = 0;
     const { deps: d, sent } = deps(answer(), { consume: () => (counted++, Promise.resolve(true)) });
-    assertEquals(await codeOf(interpretGoal(caller, body, d)), 'request/invalid', JSON.stringify(body)?.slice(0, 80));
+    assertEquals(await codeOf(interpretGoal(caller, body, d)), 'request/invalid', JSON.stringify(body)?.slice(0, 100));
     assertEquals([sent.length, counted], [0, 0]);
   }
 });
 
-Deno.test('500 characters and 7 messages are still fine', async () => {
-  const messages = Array.from({ length: 7 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'learner', text: 'あ'.repeat(500) }));
-  assertEquals((await run(answer(), request({ messages }))).placeIds, [STATION]);
+Deno.test('the edges that are allowed: 500 characters, all known answers, no limit, no reminders', async () => {
+  const body = request({
+    text: 'あ'.repeat(500),
+    known: { placeIds: [STATION], deadline: '2026-12-20', minutes: null, reminderTimes: [] },
+  });
+  assertEquals((await run(answer({ minutes: 15 }), body)).change, { minutes: 15 });
 });
 
 Deno.test('over the per-minute or per-day limit is rate/limited, without calling the AI', async () => {
@@ -205,4 +186,19 @@ Deno.test('an answer of the wrong shape is ai/failed; Gemini errors map to ai/fa
 Deno.test('dates: real calendar days only, leap years included', () => {
   assertEquals([isDay('2028-02-29'), isDay('2027-02-29'), isDay('2026-13-01'), isDay('2026-1-05')], [true, false, false, false]);
   assertEquals(addDays('2026-12-31', 1), '2027-01-01');
+});
+
+Deno.test('echoes of known answers are dropped, except for the question being asked', async () => {
+  // Live check: the AI repeated the known place; alone, that must not count as understood.
+  const known = { placeIds: [STATION], deadline: '2026-12-20', minutes: 10, reminderTimes: [] };
+  assertEquals(await run(answer({ placeIds: [STATION] }), request({ asking: 'plan', known })), { change: {}, understood: false });
+  assertEquals(
+    (await run(answer({ placeIds: [STATION], deadline: '2026-12-25', minutes: 10, remindersMentioned: true }), request({ asking: 'plan', known }))).change,
+    { deadline: '2026-12-25' },
+  );
+  // Asked about the deadline and the learner says the same day again: that is an answer.
+  assertEquals((await run(answer({ deadline: '2026-12-20' }), request({ asking: 'deadline', known }))).change, { deadline: '2026-12-20' });
+  // "No limit" and "no reminders" are known values too.
+  const none = { ...known, minutes: null };
+  assertEquals(await run(answer({ minutes: 0 }), request({ asking: 'plan', known: none })), { change: {}, understood: false });
 });
