@@ -3,6 +3,7 @@
 import type { JapaneseTranslation } from '../types';
 
 import { cardDetail } from './cardDetail';
+import { coach } from './coach';
 import { cardForm } from './cardForm';
 import { common } from './common';
 import { database } from './database';
@@ -32,4 +33,5 @@ export const ja: JapaneseTranslation = {
   welcome,
   study,
   goals,
+  coach,
 };

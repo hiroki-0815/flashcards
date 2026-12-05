@@ -1,0 +1,416 @@
+// Study Coach (C1): the conversation's state and rules. Pure. The coach leads: after each answer
+// it acknowledges what changed (with the learner's own numbers), then asks the next missing
+// thing, or shows the plan. Every coach message is a template key plus numbers from `facts`,
+// which the app reads from the planning engine (FSRS, workload forecast, fit check): never
+// from the AI. Answers can be changed at any time; only what they affect is recalculated.
+import type { DayKey } from '../goalPlan';
+
+export type CoachSlot = 'places' | 'deadline' | 'minutes' | 'reminders';
+/** The order the coach asks in; an answered slot is skipped. */
+export const SLOT_ORDER: readonly CoachSlot[] = ['places', 'deadline', 'minutes', 'reminders'];
+
+/** What the learner decided so far; undefined = not answered yet. */
+export type CoachAnswers = {
+  placeIds?: string[];
+  deadline?: DayKey;
+  /** null = no daily limit. */
+  minutes?: number | null;
+  /** [] = no reminders. */
+  reminderTimes?: string[];
+  finalCheck: boolean;
+};
+export type CoachChange = Partial<Omit<CoachAnswers, 'finalCheck'>>;
+
+const SLOT_FIELD = {
+  places: 'placeIds',
+  deadline: 'deadline',
+  minutes: 'minutes',
+  reminders: 'reminderTimes',
+} as const satisfies Record<CoachSlot, keyof CoachChange>;
+
+export const isAnswered = (answers: CoachAnswers, slot: CoachSlot) =>
+  answers[SLOT_FIELD[slot]] !== undefined;
+
+// ---- Facts: the learner's numbers, from the planning engine (read by the app) --------------
+
+export type LibraryFacts = { total: number; learned: number; dueToday: number };
+/** The chosen places together (cards counted once). */
+export type PlaceFacts = { name: string; total: number; notStarted: number; dueToday: number };
+/** The plan for the chosen places and deadline (and minutes, if answered). */
+export type PlanFacts = {
+  /** Days from today to the deadline, both included. */
+  days: number;
+  dailyNew: number;
+  busiestMinutes: number;
+  overdueReviews: number;
+  overdueMinutes: number;
+  /** Does the busiest day fit the minutes? (true without a limit) */
+  fits: boolean;
+  /** When it does not fit: minutes that would, and the earliest deadline that would (or null). */
+  minutesNeeded: number | null;
+  earliestDeadline: DayKey | null;
+  /** Today's share, for the message after saving. */
+  todayNew: number;
+  todayMinutes: number;
+};
+export type CoachFacts = {
+  library: LibraryFacts;
+  places: PlaceFacts | null;
+  plan: PlanFacts | null;
+};
+/** Reads the facts for a set of answers (the app passes the planning engine; tests a fake). */
+export type FactsOf = (answers: CoachAnswers) => CoachFacts;
+
+// ---- Messages -------------------------------------------------------------------------------
+
+/** A sentence: a key in the `coach` i18n page and its values (dates as DayKey, times as lists). */
+export type CoachLine = { key: CoachKey; params?: Record<string, string | number | string[]> };
+export type CoachKey =
+  | 'greet'
+  | 'greetDue'
+  | 'greetEmpty'
+  | 'askPlaces'
+  | 'askDeadline'
+  | 'askMinutes'
+  | 'askReminders'
+  | 'ackPlacesNew'
+  | 'ackPlacesMixed'
+  | 'ackPlacesAllStarted'
+  | 'ackPlacesEmpty'
+  | 'ackPlacesDue'
+  | 'ackDeadline'
+  | 'ackDeadlineToday'
+  | 'ackDeadlineReviewOnly'
+  | 'ackMinutesFit'
+  | 'ackNoLimit'
+  | 'ackMinutesTight'
+  | 'ackOverdue'
+  | 'ackReminders'
+  | 'ackNoReminders'
+  | 'tightAccepted'
+  | 'editPlaces'
+  | 'editDeadline'
+  | 'editMinutes'
+  | 'editReminders'
+  | 'planReady'
+  | 'planUpdated'
+  | 'notUnderstood'
+  | 'confirmed'
+  | 'confirmedReviews';
+
+/** What the coach's message lets the learner do (only the latest message is active). */
+export type CoachAsk =
+  | { kind: 'question'; slot: CoachSlot }
+  /** The goal does not fit: offer what would (either may be null), or keep it anyway. */
+  | { kind: 'fix'; minutes: number | null; deadline: DayKey | null }
+  | { kind: 'plan' }
+  /** After saving: start the first session (or later). */
+  | { kind: 'start' }
+  /** The library is empty: add cards first. */
+  | { kind: 'addCards' };
+
+export type CoachEntry =
+  | { id: number; from: 'coach'; lines: CoachLine[]; ask: CoachAsk | null }
+  /** `text`: what the learner typed; otherwise the answer is shown from `change`. */
+  | { id: number; from: 'learner'; change: CoachChange; text: string | null };
+
+export type CoachState = {
+  answers: CoachAnswers;
+  entries: CoachEntry[];
+  /** A slot the learner chose to change: asked again before anything else. */
+  editing: CoachSlot | null;
+  /** The learner chose to keep minutes that do not fit (until something changes). */
+  tightAccepted: boolean;
+  confirmed: boolean;
+};
+
+export type CoachEvent =
+  | { type: 'start' }
+  /** An answer: tapped (`text` null) or read from typed text (one or more slots). */
+  | { type: 'answer'; change: CoachChange; text: string | null }
+  | { type: 'notUnderstood'; text: string }
+  /** The learner tapped an earlier answer to change it. */
+  | { type: 'edit'; slot: CoachSlot }
+  | { type: 'keepTight' }
+  | { type: 'finalCheck'; on: boolean }
+  /** The plan was saved (the app saves first, then sends this). */
+  | { type: 'confirmed' };
+
+export const initialCoachState = (): CoachState => ({
+  answers: { finalCheck: false },
+  entries: [],
+  editing: null,
+  tightAccepted: false,
+  confirmed: false,
+});
+
+/** The next thing to ask: a slot being changed, else the first unanswered one, else the plan. */
+export function nextQuestion(state: Pick<CoachState, 'answers' | 'editing'>): CoachSlot | 'plan' {
+  if (state.editing) return state.editing;
+  return SLOT_ORDER.find((slot) => !isAnswered(state.answers, slot)) ?? 'plan';
+}
+
+const ASK_KEY: Record<CoachSlot, CoachKey> = {
+  places: 'askPlaces',
+  deadline: 'askDeadline',
+  minutes: 'askMinutes',
+  reminders: 'askReminders',
+};
+const EDIT_KEY: Record<CoachSlot, CoachKey> = {
+  places: 'editPlaces',
+  deadline: 'editDeadline',
+  minutes: 'editMinutes',
+  reminders: 'editReminders',
+};
+
+/** Slots whose value differs between two sets of answers, in asking order. */
+function changedSlots(before: CoachAnswers, after: CoachAnswers): CoachSlot[] {
+  return SLOT_ORDER.filter(
+    (slot) => JSON.stringify(before[SLOT_FIELD[slot]]) !== JSON.stringify(after[SLOT_FIELD[slot]]),
+  );
+}
+
+/** The acknowledgement of a changed slot, with the learner's numbers. */
+function acknowledge(
+  slot: CoachSlot,
+  answers: CoachAnswers,
+  facts: CoachFacts,
+  withOverdue = true,
+): CoachLine[] {
+  const { places, plan } = facts;
+  switch (slot) {
+    case 'places': {
+      if (!places) return [];
+      const name = places.name;
+      const lines: CoachLine[] = [];
+      if (places.notStarted === places.total) {
+        lines.push({ key: 'ackPlacesNew', params: { name, count: places.total } });
+      } else if (places.notStarted === 0) {
+        lines.push({ key: 'ackPlacesAllStarted', params: { name, count: places.total } });
+      } else {
+        lines.push({
+          key: 'ackPlacesMixed',
+          params: {
+            name,
+            count: places.total,
+            started: places.total - places.notStarted,
+            notStarted: places.notStarted,
+          },
+        });
+      }
+      if (places.dueToday > 0)
+        lines.push({ key: 'ackPlacesDue', params: { count: places.dueToday } });
+      return lines;
+    }
+    case 'deadline': {
+      if (!plan || !answers.deadline) return [];
+      const date = answers.deadline;
+      if (plan.dailyNew === 0) {
+        return [{ key: 'ackDeadlineReviewOnly', params: { date, days: plan.days } }];
+      }
+      if (plan.days === 1) return [{ key: 'ackDeadlineToday', params: { count: plan.dailyNew } }];
+      return [{ key: 'ackDeadline', params: { date, days: plan.days, count: plan.dailyNew } }];
+    }
+    case 'minutes': {
+      if (!plan || answers.minutes === undefined) return [];
+      const lines: CoachLine[] =
+        answers.minutes === null
+          ? [{ key: 'ackNoLimit', params: { busiest: plan.busiestMinutes } }]
+          : plan.fits
+            ? [
+                {
+                  key: 'ackMinutesFit',
+                  params: { minutes: answers.minutes, busiest: plan.busiestMinutes },
+                },
+              ]
+            : []; // a goal that does not fit gets its own message (see fitLines)
+      if (withOverdue && plan.overdueReviews > 0) {
+        lines.push({
+          key: 'ackOverdue',
+          params: { count: plan.overdueReviews, minutes: plan.overdueMinutes },
+        });
+      }
+      return lines;
+    }
+    case 'reminders': {
+      const times = answers.reminderTimes ?? [];
+      return times.length === 0
+        ? [{ key: 'ackNoReminders' }]
+        : [{ key: 'ackReminders', params: { times } }];
+    }
+  }
+}
+
+/** Minutes were given and the goal does not fit them (and the learner has not accepted that). */
+function doesNotFit(state: CoachState, facts: CoachFacts): boolean {
+  return (
+    !state.tightAccepted &&
+    typeof state.answers.minutes === 'number' &&
+    facts.plan !== null &&
+    !facts.plan.fits
+  );
+}
+
+/** The coach's reply once the answers are as in `state`: acknowledgements, then what is next. */
+function reply(
+  state: CoachState,
+  lines: CoachLine[],
+  facts: CoachFacts,
+  wasComplete: boolean,
+): CoachEntry {
+  const id = state.entries.length;
+  if (doesNotFit(state, facts)) {
+    const plan = facts.plan!;
+    return {
+      id,
+      from: 'coach',
+      lines: [
+        ...lines,
+        {
+          key: 'ackMinutesTight',
+          params: { minutes: state.answers.minutes!, needed: plan.busiestMinutes },
+        },
+      ],
+      ask: { kind: 'fix', minutes: plan.minutesNeeded, deadline: plan.earliestDeadline },
+    };
+  }
+  const next = nextQuestion(state);
+  if (next === 'plan') {
+    return {
+      id,
+      from: 'coach',
+      lines: [...lines, { key: wasComplete ? 'planUpdated' : 'planReady' }],
+      ask: { kind: 'plan' },
+    };
+  }
+  return {
+    id,
+    from: 'coach',
+    lines: [...lines, { key: state.editing === next ? EDIT_KEY[next] : ASK_KEY[next] }],
+    ask: { kind: 'question', slot: next },
+  };
+}
+
+/** An entry before it gets its id (Omit per variant: plain Omit would merge them). */
+type NewEntry = CoachEntry extends infer E ? (E extends CoachEntry ? Omit<E, 'id'> : never) : never;
+
+const withEntry = (state: CoachState, entry: NewEntry): CoachState => ({
+  ...state,
+  entries: [...state.entries, { ...entry, id: state.entries.length } as CoachEntry],
+});
+
+/** The latest coach message's ask (what the learner can do now). */
+export function currentAsk(state: CoachState): CoachAsk | null {
+  for (let i = state.entries.length - 1; i >= 0; i--) {
+    const entry = state.entries[i];
+    if (entry.from === 'coach') return entry.ask;
+  }
+  return null;
+}
+
+/** One step of the conversation. `factsOf` reads the planning engine for the new answers. */
+export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf): CoachState {
+  if (state.confirmed && event.type !== 'start') return state; // the plan is saved: the talk is over
+  switch (event.type) {
+    case 'start': {
+      const fresh = initialCoachState();
+      const { library } = factsOf(fresh.answers);
+      if (library.total === 0) {
+        return withEntry(fresh, {
+          from: 'coach',
+          lines: [{ key: 'greetEmpty' }],
+          ask: { kind: 'addCards' },
+        });
+      }
+      const lines: CoachLine[] = [
+        { key: 'greet', params: { count: library.total, learned: library.learned } },
+      ];
+      if (library.dueToday > 0)
+        lines.push({ key: 'greetDue', params: { count: library.dueToday } });
+      lines.push({ key: 'askPlaces' });
+      return withEntry(fresh, { from: 'coach', lines, ask: { kind: 'question', slot: 'places' } });
+    }
+
+    case 'answer': {
+      const wasComplete = nextQuestion({ answers: state.answers, editing: null }) === 'plan';
+      let answers: CoachAnswers = { ...state.answers, ...definedOnly(event.change) };
+      let facts = factsOf(answers);
+      const lines: CoachLine[] = [];
+      // Places without cards cannot be a goal: say so and ask again.
+      if (event.change.placeIds && facts.places?.total === 0) {
+        lines.push({ key: 'ackPlacesEmpty', params: { name: facts.places.name } });
+        answers = { ...answers, placeIds: state.answers.placeIds };
+        facts = factsOf(answers);
+      }
+      const changed = changedSlots(state.answers, answers);
+      const affectsFit = changed.some((slot) => slot !== 'reminders');
+      let next: CoachState = withEntry(state, {
+        from: 'learner',
+        change: event.change,
+        text: event.text,
+      });
+      next = {
+        ...next,
+        answers,
+        // Answering the slot being changed ends the change, even with the same value.
+        editing: next.editing && answersSlot(event.change, next.editing) ? null : next.editing,
+        tightAccepted: affectsFit ? false : next.tightAccepted,
+      };
+      for (const slot of changed) lines.push(...acknowledge(slot, answers, facts));
+      // A new deadline or new places change the daily share: say the new fit too.
+      if (!changed.includes('minutes') && changed.some((s) => s === 'places' || s === 'deadline')) {
+        if (answers.minutes !== undefined)
+          lines.push(...acknowledge('minutes', answers, facts, false));
+      }
+      return withEntry(next, reply(next, lines, facts, wasComplete));
+    }
+
+    case 'notUnderstood': {
+      const next = withEntry(state, { from: 'learner', change: {}, text: event.text });
+      const ask = currentAsk(state);
+      return withEntry(next, { from: 'coach', lines: [{ key: 'notUnderstood' }], ask });
+    }
+
+    case 'edit': {
+      const next = { ...state, editing: event.slot };
+      return withEntry(next, {
+        from: 'coach',
+        lines: [{ key: EDIT_KEY[event.slot] }],
+        ask: { kind: 'question', slot: event.slot },
+      });
+    }
+
+    case 'keepTight': {
+      const next = { ...state, tightAccepted: true };
+      const facts = factsOf(next.answers);
+      const lines: CoachLine[] = [
+        { key: 'tightAccepted', params: { minutes: next.answers.minutes ?? 0 } },
+      ];
+      return withEntry(next, reply(next, lines, facts, false));
+    }
+
+    case 'finalCheck':
+      return { ...state, answers: { ...state.answers, finalCheck: event.on } };
+
+    case 'confirmed': {
+      const plan = factsOf(state.answers).plan;
+      const next = { ...state, confirmed: true };
+      const minutes = Math.max(1, plan?.todayMinutes ?? 1);
+      const line: CoachLine =
+        plan && plan.todayNew > 0
+          ? { key: 'confirmed', params: { count: plan.todayNew, minutes } }
+          : { key: 'confirmedReviews', params: { minutes } };
+      return withEntry(next, { from: 'coach', lines: [line], ask: { kind: 'start' } });
+    }
+  }
+}
+
+const answersSlot = (change: CoachChange, slot: CoachSlot) =>
+  change[SLOT_FIELD[slot]] !== undefined;
+
+/** Drops keys whose value is undefined (so they never erase an answer). */
+function definedOnly(change: CoachChange): CoachChange {
+  return Object.fromEntries(
+    Object.entries(change).filter(([, v]) => v !== undefined),
+  ) as CoachChange;
+}

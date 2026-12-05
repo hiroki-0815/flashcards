@@ -28,6 +28,8 @@ const JAPANESE_CHARACTER = /[぀-ヿ㐀-鿿ｦ-ﾟ]/;
 const ALLOWED_WITHOUT_JAPANESE = new Set<string>([
   // "3 / 12": numbers only, written the same way in Japanese apps.
   'study.progress',
+  // "、": the Japanese list comma (punctuation, not kana or kanji).
+  'coach.listSeparator',
 ]);
 
 describe('translations', () => {

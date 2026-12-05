@@ -2,6 +2,7 @@
 // add a page here and in ../ja/index.ts. Keys are `<page>.<key>`, e.g. t('tabs.today').
 // Plurals use i18next suffixes: `_one` / `_other` (Japanese only needs `_other`).
 import { cardDetail } from './cardDetail';
+import { coach } from './coach';
 import { cardForm } from './cardForm';
 import { common } from './common';
 import { database } from './database';
@@ -31,4 +32,5 @@ export const en = {
   welcome,
   study,
   goals,
+  coach,
 };
