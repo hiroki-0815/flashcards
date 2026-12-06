@@ -13,6 +13,9 @@ export const coach = {
   askPlaces: 'What would you like to memorize? Pick one or more folders.',
   askDeadline: 'By when would you like to know them?',
   askMinutes: 'How much time can you study a day?',
+  recommendMinutes:
+    'Your plan needs about {{needed}} min on its busiest day, so I recommend {{minutes}} min a day.',
+  minutesRecommended: '{{minutes}} min · Recommended',
   askReminders: 'Should I remind you to study? Pick up to 3 times, or none.',
   ackPlacesNew_one: '{{name}}: {{count}} card, all new.',
   ackPlacesNew_other: '{{name}}: {{count}} cards, all new.',

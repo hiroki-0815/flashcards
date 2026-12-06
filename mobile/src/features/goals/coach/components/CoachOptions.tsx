@@ -178,15 +178,31 @@ export function DeadlinePicker({
   );
 }
 
-export function MinutesPicker({ onDone }: { onDone: (minutes: number | null) => void }) {
+export function MinutesPicker({
+  recommended,
+  onDone,
+}: {
+  /** The time the plan needs: marked, and added if it is not one of the usual choices. */
+  recommended?: number;
+  onDone: (minutes: number | null) => void;
+}) {
   const { t } = useTranslation();
+  const choices: number[] = MINUTE_CHOICES.filter((m) => m !== null);
+  if (recommended !== undefined && !choices.includes(recommended)) choices.push(recommended);
+  choices.sort((a, b) => a - b);
   return (
     <View className="flex-row flex-wrap gap-2">
-      {[...MINUTE_CHOICES.filter((m) => m !== null), null].map((m) => (
+      {[...choices, null].map((m) => (
         <Chip
           key={String(m)}
           role="button"
-          label={m === null ? t('goals.noLimit') : t('goals.minutesOption', { minutes: m })}
+          label={
+            m === null
+              ? t('goals.noLimit')
+              : m === recommended
+                ? t('coach.minutesRecommended', { minutes: m })
+                : t('goals.minutesOption', { minutes: m })
+          }
           selected={false}
           onPress={() => onDone(m)}
         />

@@ -124,8 +124,11 @@ describe('the coach leads', () => {
     state = coachStep(state, BY_DEC_20, factsOf);
     expect(last(state).lines).toEqual([
       { key: 'ackDeadline', params: { date: '2026-12-20', days: 16, count: 2 } },
+      // The busiest day needs 5 min: 5 min is recommended before the question.
+      { key: 'recommendMinutes', params: { needed: 5, minutes: 5 } },
       { key: 'askMinutes' },
     ]);
+    expect(last(state).ask).toEqual({ kind: 'question', slot: 'minutes', recommended: 5 });
     state = coachStep(state, TEN_MIN, factsOf);
     expect(last(state).lines).toEqual([
       { key: 'ackMinutesFit', params: { minutes: 10, busiest: 5 } },
@@ -347,7 +350,8 @@ describe('changing an earlier answer', () => {
   test('a change that no longer fits leads to the alternatives', () => {
     let state = coachStep(complete(), { type: 'edit', slot: 'deadline' }, factsOf);
     state = coachStep(state, answer({ deadline: TODAY }), factsOf); // 18 today: busiest 37
-    expect(currentAsk(state)).toEqual({ kind: 'fix', minutes: 37, deadline: '2026-12-12' });
+    // 37 min needed: the next choice that fits, 45, is offered (as recommended when asking).
+    expect(currentAsk(state)).toEqual({ kind: 'fix', minutes: 45, deadline: '2026-12-12' });
   });
 
   test('choosing the same value again ends the change', () => {
@@ -360,7 +364,7 @@ describe('changing an earlier answer', () => {
   test('changing mid-conversation goes back to the next missing question', () => {
     let state = run(START, STATION, BY_DEC_20, { type: 'edit', slot: 'places' });
     state = coachStep(state, answer({ placeIds: ['food'] }), factsOf);
-    expect(keys(state)).toEqual(['ackPlacesNew', 'askMinutes']);
+    expect(keys(state)).toEqual(['ackPlacesNew', 'recommendMinutes', 'askMinutes']);
   });
 });
 
@@ -468,5 +472,29 @@ describe('gaps found by breaking the rules on purpose', () => {
       { type: 'confirmed' } as CoachEvent,
     ].reduce((s, e) => coachStep(s, e, zeroEngine), initialCoachState());
     expect(last(state).lines).toEqual([{ key: 'confirmedReviews', params: { minutes: 1 } }]);
+  });
+});
+
+describe('recommending a daily time (before asking for minutes)', () => {
+  test('the recommendation is the smallest choice that fits the busiest day', () => {
+    // 18 new in 9 days: 2 a day, the busiest day 5 min → 5; in 3 days: 6 a day, 13 min → 15.
+    const short = run(START, STATION, answer({ deadline: '2026-12-07' }));
+    expect(last(short).lines).toContainEqual({
+      key: 'recommendMinutes',
+      params: { needed: 13, minutes: 15 },
+    });
+    expect(currentAsk(short)).toEqual({ kind: 'question', slot: 'minutes', recommended: 15 });
+  });
+
+  test('taking the recommendation fits: no alternatives needed', () => {
+    const state = run(START, STATION, answer({ deadline: '2026-12-07' }), answer({ minutes: 15 }));
+    expect(keys(state)).toEqual(['ackMinutesFit', 'askReminders']);
+  });
+
+  test('changing the minutes later recommends again, from the plan as it is now', () => {
+    const complete = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS);
+    const state = coachStep(complete, { type: 'edit', slot: 'minutes' }, factsOf);
+    expect(keys(state)).toEqual(['recommendMinutes', 'editMinutes']);
+    expect(currentAsk(state)).toMatchObject({ slot: 'minutes', recommended: 5 });
   });
 });

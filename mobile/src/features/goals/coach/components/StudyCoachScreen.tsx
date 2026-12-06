@@ -102,6 +102,7 @@ export function StudyCoachScreen() {
           case 'minutes':
             return (
               <MinutesPicker
+                recommended={ask.recommended}
                 onDone={(minutes) => send({ type: 'answer', change: { minutes }, text: null })}
               />
             );

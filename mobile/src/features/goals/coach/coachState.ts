@@ -4,6 +4,7 @@
 // which the app reads from the planning engine (FSRS, workload forecast, fit check): never
 // from the AI. Answers can be changed at any time; only what they affect is recalculated.
 import type { DayKey } from '../goalPlan';
+import { recommendedMinutes } from '../goalChoices';
 
 export type CoachSlot = 'places' | 'deadline' | 'minutes' | 'reminders';
 /** The order the coach asks in; an answered slot is skipped. */
@@ -76,6 +77,7 @@ export type CoachKey =
   | 'askPlaces'
   | 'askDeadline'
   | 'askMinutes'
+  | 'recommendMinutes'
   | 'askReminders'
   | 'ackPlacesNew'
   | 'ackPlacesMixed'
@@ -108,7 +110,8 @@ export type CoachKey =
 
 /** What the coach's message lets the learner do (only the latest message is active). */
 export type CoachAsk =
-  | { kind: 'question'; slot: CoachSlot }
+  /** `recommended`: for minutes, the daily time the plan needs (the coach says why). */
+  | { kind: 'question'; slot: CoachSlot; recommended?: number }
   /** The goal does not fit: offer what would (either may be null), or keep it anyway. */
   | { kind: 'fix'; minutes: number | null; deadline: DayKey | null }
   | { kind: 'plan' }
@@ -294,7 +297,11 @@ function reply(
           params: { minutes: state.answers.minutes!, needed: plan.busiestMinutes },
         },
       ],
-      ask: { kind: 'fix', minutes: plan.minutesNeeded, deadline: plan.earliestDeadline },
+      ask: {
+        kind: 'fix',
+        minutes: plan.minutesNeeded === null ? null : recommendedMinutes(plan.minutesNeeded),
+        deadline: plan.earliestDeadline,
+      },
     };
   }
   const next = nextQuestion(state);
@@ -306,12 +313,30 @@ function reply(
       ask: { kind: 'plan' },
     };
   }
-  return {
-    id,
-    from: 'coach',
-    lines: [...lines, { key: state.editing === next ? EDIT_KEY[next] : ASK_KEY[next] }],
-    ask: { kind: 'question', slot: next },
-  };
+  return { id, ...question(state, next, lines, facts) };
+}
+
+/**
+ * Asks for `slot` (again, if the learner is changing it). Before asking for minutes, the coach
+ * recommends a realistic daily time from the plan.
+ */
+function question(
+  state: Pick<CoachState, 'editing'>,
+  slot: CoachSlot,
+  lines: CoachLine[],
+  facts: CoachFacts,
+): Omit<Extract<CoachEntry, { from: 'coach' }>, 'id'> {
+  const ask: CoachLine = { key: state.editing === slot ? EDIT_KEY[slot] : ASK_KEY[slot] };
+  if (slot === 'minutes' && facts.plan && facts.plan.busiestMinutes > 0) {
+    const needed = facts.plan.busiestMinutes;
+    const recommended = recommendedMinutes(needed);
+    return {
+      from: 'coach',
+      lines: [...lines, { key: 'recommendMinutes', params: { needed, minutes: recommended } }, ask],
+      ask: { kind: 'question', slot, recommended },
+    };
+  }
+  return { from: 'coach', lines: [...lines, ask], ask: { kind: 'question', slot } };
 }
 
 /** An entry before it gets its id (Omit per variant: plain Omit would merge them). */
@@ -396,11 +421,7 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
 
     case 'edit': {
       const next = { ...state, editing: event.slot };
-      return withEntry(next, {
-        from: 'coach',
-        lines: [{ key: EDIT_KEY[event.slot] }],
-        ask: { kind: 'question', slot: event.slot },
-      });
+      return withEntry(next, question(next, event.slot, [], factsOf(next.answers)));
     }
 
     case 'keepTight': {

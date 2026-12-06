@@ -241,6 +241,21 @@ test('a goal that does not fit: explained, with alternatives that fit', async ()
   coachSaid('Should I remind you to study? Pick up to 3 times, or none.');
 });
 
+test('before asking for minutes, the coach recommends a time that fits the plan', async () => {
+  await openCoach();
+  await tap('All cards · 72', 'checkbox');
+  await tap('Use all cards');
+  await tap('1 week');
+  coachSaid(/^Your plan needs about \d+ min on its busiest day, so I recommend \d+ min a day\.$/);
+  // Exactly one choice is marked, and taking it fits (no alternatives offered).
+  const marked = screen.getAllByRole('button', { name: / · Recommended$/ });
+  expect(marked).toHaveLength(1);
+  await fireEvent.press(marked[0]);
+  await act(async () => {});
+  coachSaid(/^\d+ min a day works: even the busiest day needs only about \d+ min\.$/);
+  expect(screen.queryByRole('button', { name: /anyway$/ })).toBeNull();
+});
+
 test('keeping a tight goal anyway is allowed', async () => {
   await openCoach();
   await tap('All cards · 72', 'checkbox');
