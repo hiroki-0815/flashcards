@@ -16,6 +16,7 @@ export const errors = {
   'server/signed-out': "Couldn't confirm this device with the server. Please try again.",
   'server/rate-limited': 'Too many requests. Please wait a while and try again.',
   'server/failed': 'Something went wrong on the server. Please try again.',
+  'server/timeout': 'The server took too long to answer. Please try again.',
   'ai/failed': "AI couldn't fill in this card. Try other wording, or fill it in yourself.",
   'ai/unavailable': 'AI is busy right now. Please try again in a moment.',
 } satisfies Record<AppErrorCode, string>;

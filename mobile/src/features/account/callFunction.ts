@@ -32,13 +32,38 @@ async function appCodeFor(error: unknown): Promise<AppErrorCode> {
 
 /**
  * Calls `name` with `body` and returns its JSON. Throws AppError: `server/unreachable` when
- * the app has no Supabase settings, is offline or can't sign in; otherwise the code for the
- * server's answer.
+ * the app has no Supabase settings, is offline or can't sign in; `server/timeout` when
+ * `timeoutMs` passes first (sign-in included; the request is cancelled); otherwise the code
+ * for the server's answer.
  */
 export async function callFunction<T>(
   client: FunctionCaller | null,
   name: string,
   body?: Record<string, unknown>,
+  options: { timeoutMs?: number } = {},
+): Promise<T> {
+  const { timeoutMs } = options;
+  if (timeoutMs === undefined) return invoke<T>(client, name, body);
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new AppError('server/timeout'));
+      controller.abort();
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([invoke<T>(client, name, body, controller.signal), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function invoke<T>(
+  client: FunctionCaller | null,
+  name: string,
+  body: Record<string, unknown> | undefined,
+  signal?: AbortSignal,
 ): Promise<T> {
   if (!client) throw new AppError('server/unreachable');
   if ((await ensureCloudSession(client.auth)) === 'failed') {
@@ -46,7 +71,8 @@ export async function callFunction<T>(
   }
   let result: Awaited<ReturnType<FunctionCaller['functions']['invoke']>>;
   try {
-    result = await client.functions.invoke(name, body ? { body } : undefined);
+    const request = { ...(body ? { body } : {}), ...(signal ? { signal } : {}) };
+    result = await client.functions.invoke(name, body || signal ? request : undefined);
   } catch {
     throw new AppError('server/unreachable');
   }

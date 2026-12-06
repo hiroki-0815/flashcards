@@ -62,6 +62,9 @@ No other fields are accepted (`request/invalid`): in particular no folder names 
 | 502 | `ai/failed` | Gemini refused or blocked the request, or its answer did not have the expected shape. |
 | 503 | `ai/unavailable` | Gemini is overloaded or out of quota, or did not answer within 20 seconds. Try again later. |
 
+The app stops waiting after 15 seconds (`server/timeout`, the request is cancelled): the learner
+is told and the text goes back to the input box to send again.
+
 ## Sequence
 
 ```mermaid

@@ -18,6 +18,8 @@ export type AppErrorCode =
   | 'server/signed-out'
   | 'server/rate-limited'
   | 'server/failed'
+  /** The server did not answer in time (the app stopped waiting). */
+  | 'server/timeout'
   // AI suggestions (generate-card).
   | 'ai/failed'
   | 'ai/unavailable';

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { db } from '@/db/client';
 import { useLiveRead } from '@/db/useLiveRead';
+import { now } from '@/lib/clock';
 import { isAppError } from '@/lib/errors';
 import { showToast } from '@/lib/toast';
 
@@ -16,7 +17,7 @@ export function useGradeCard() {
   return useCallback(
     (cardId: string, grade: ReviewGrade, sessionId: string | null = null) => {
       try {
-        gradeCard(db, cardId, grade, new Date(), sessionId);
+        gradeCard(db, cardId, grade, now(), sessionId);
       } catch (e) {
         showToast(isAppError(e) ? t(`errors.${e.code}`) : t('common.unexpectedError'));
       }

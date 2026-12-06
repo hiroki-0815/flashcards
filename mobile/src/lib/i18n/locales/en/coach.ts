@@ -75,8 +75,12 @@ export const coach = {
   planReady: "Here's your plan. Check it, then start when you're ready.",
   planUpdated: "I've updated your plan.",
   notUnderstood: "Sorry, I didn't quite get that. You can also tap an option.",
-  notReadOffline: "I can't read typed answers while you're offline. Please tap an option.",
-  notReadBusy: "I can't read typed answers right now. Please tap an option.",
+  notReadOffline:
+    "I can't read typed answers while you're offline. Your message is still in the box: send it again when you're back online, or tap an option.",
+  notReadBusy:
+    "I can't read typed answers right now. Your message is still in the box: try again later, or tap an option.",
+  notReadTimeout:
+    'That took too long. Your message is still in the box: send it again, or tap an option.',
   notReadFolders:
     'Folders are picked by tapping, not typing. To change them, tap the folders you chose above.',
   notReadRemindersOff:

@@ -23,6 +23,12 @@ export function askingFor(ask: CoachAsk | null): Asking | null {
 
 export type TypedResult = { change: CoachChange } | { notRead: NotReadReason };
 
+/**
+ * How long the coach waits for the AI. The server gives Gemini 20 s, but a chat can't hang
+ * that long: after this the learner is told, keeps the text, and can send it again.
+ */
+export const READ_TIMEOUT_MS = 15_000;
+
 /** Words that mean the learner is talking about folders (compared without width or case). */
 const FOLDER_WORDS = ['folder', 'フォルダ', 'inbox', '未整理', '受信箱'];
 /** Shorter folder names (駅) are too likely to appear in other answers to count. */
@@ -83,19 +89,25 @@ export async function readTyped(
     ...(reminderTimes !== undefined ? { reminderTimes } : {}),
   };
   try {
-    const answer = await callFunction<ServerAnswer>(client, 'interpret-goal', {
-      language: input.language,
-      today: input.today,
-      asking: input.asking,
-      known,
-      text: text.slice(0, 500),
-    });
+    const answer = await callFunction<ServerAnswer>(
+      client,
+      'interpret-goal',
+      {
+        language: input.language,
+        today: input.today,
+        asking: input.asking,
+        known,
+        text: text.slice(0, 500),
+      },
+      { timeoutMs: READ_TIMEOUT_MS },
+    );
     const change = cleanChange(answer?.change);
     return answer?.understood && Object.keys(change).length > 0
       ? { change }
       : { notRead: 'unclear' };
   } catch (e) {
     if (!isAppError(e)) throw e;
-    return { notRead: e.code === 'server/unreachable' ? 'offline' : 'busy' };
+    if (e.code === 'server/unreachable') return { notRead: 'offline' };
+    return { notRead: e.code === 'server/timeout' ? 'timeout' : 'busy' };
   }
 }

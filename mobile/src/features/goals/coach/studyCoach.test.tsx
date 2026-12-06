@@ -5,6 +5,7 @@
 // earlier answers can be tapped and changed without starting over; the plan (with schedule
 // and "Why this plan works") is shown in the conversation and saved only with "Start this
 // plan"; then it leads to the first session. Leaving saves nothing.
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import { act, fireEvent } from '@testing-library/react-native';
 import { router, Stack } from 'expo-router';
 import { renderRouter, screen } from 'expo-router/testing-library';
@@ -31,6 +32,7 @@ import { getJourneyProgress, planJourney } from '../journeyService';
 import { previewGoal } from '../workloadService';
 
 import { MAX_TYPING_MS, typingDelay } from './coachPacing';
+import { READ_TIMEOUT_MS } from './interpretTyped';
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
   get db() {
@@ -629,15 +631,107 @@ describe('typed answers (C4)', () => {
     coachSaid(/^Fri, Dec 18: 14 days/);
   });
 
-  test('offline: it says typing needs a connection; tapping still works', async () => {
+  test('offline: it says so; the text goes back to the box, unsent; tapping still works', async () => {
     mockServer.answer = async () => {
       throw new TypeError('Network request failed');
     };
     await toDeadline();
     await type('来週の金曜');
-    coachSaid("I can't read typed answers while you're offline. Please tap an option.");
+    coachSaid(
+      "I can't read typed answers while you're offline. Your message is still in the box: send it again when you're back online, or tap an option.",
+    );
+    expect(screen.getByTestId('coach-input')).toHaveDisplayValue('来週の金曜');
+    expect(screen.queryByText('来週の金曜')).toBeNull(); // not shown as sent
     await tap('1 week');
     coachSaid(/^Fri, Dec 11: 7 days/);
+  });
+
+  test('back online, sending the same text again works; it is shown once', async () => {
+    mockServer.answer = async () => {
+      throw new TypeError('Network request failed');
+    };
+    await toDeadline();
+    await type('来週の金曜');
+    mockServer.answer = async () => ({
+      data: { change: { deadline: '2026-12-11' }, understood: true },
+      error: null,
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+    await act(async () => {});
+    coachSaid(/^Fri, Dec 11: 7 days/);
+    expect(screen.getAllByText('来週の金曜')).toHaveLength(1);
+    expect(screen.getByTestId('coach-input')).toHaveDisplayValue('');
+    expect(mockServer.calls).toHaveLength(2);
+  });
+
+  test('the AI in trouble (or the daily limit): same recovery, the text stays to send later', async () => {
+    mockServer.answer = async () => ({
+      data: null,
+      error: new FunctionsHttpError(
+        new Response(JSON.stringify({ error: { code: 'ai/unavailable' } }), { status: 503 }),
+      ),
+    });
+    await toDeadline();
+    await type('来週の金曜');
+    coachSaid(
+      "I can't read typed answers right now. Your message is still in the box: try again later, or tap an option.",
+    );
+    expect(screen.getByTestId('coach-input')).toHaveDisplayValue('来週の金曜');
+  });
+
+  test('no answer in 15 s: it says so, the text comes back, and a late answer changes nothing', async () => {
+    let reply: (v: { data: unknown; error: null }) => void = () => {};
+    mockServer.answer = () => new Promise((resolve) => (reply = resolve));
+    await toDeadline();
+    jest.useFakeTimers();
+    try {
+      await type('来週の金曜');
+      expect(screen.getByTestId('coach-reading')).toBeOnTheScreen();
+      expect(screen.getByTestId('coach-input')).not.toBeEnabled();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+      });
+      expect(screen.queryByTestId('coach-reading')).toBeNull();
+      coachSaid(
+        'That took too long. Your message is still in the box: send it again, or tap an option.',
+      );
+      expect(screen.getByTestId('coach-input')).toHaveDisplayValue('来週の金曜');
+      expect(screen.getByTestId('coach-input')).toBeEnabled();
+      await act(async () =>
+        reply({ data: { change: { deadline: '2026-12-11' }, understood: true }, error: null }),
+      );
+      expect(screen.queryByText(/^Fri, Dec 11/)).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+    await tap('2 weeks');
+    coachSaid(/^Fri, Dec 18: 14 days/);
+  });
+
+  test('sent twice at once (a double tap): read once', async () => {
+    mockServer.answer = () => new Promise(() => {});
+    await toDeadline();
+    const input = screen.getByTestId('coach-input');
+    await fireEvent.changeText(input, '来週の金曜');
+    await act(async () => {
+      input.props.onSubmitEditing();
+      input.props.onSubmitEditing();
+    });
+    expect(mockServer.calls).toHaveLength(1);
+  });
+
+  test('while the AI reads, earlier answers wait too; afterwards they can be changed', async () => {
+    let reply: (v: { data: unknown; error: null }) => void = () => {};
+    mockServer.answer = () => new Promise((resolve) => (reply = resolve));
+    await toDeadline();
+    await type('来週の金曜');
+    const placeAnswer = () => screen.getAllByTestId('coach-answer')[0];
+    expect(placeAnswer()).toBeDisabled();
+    await act(async () =>
+      reply({ data: { change: { deadline: '2026-12-11' }, understood: true }, error: null }),
+    );
+    coachSaid(/^Fri, Dec 11: 7 days/); // the answer went to the question it was typed for
+    expect(placeAnswer()).toBeEnabled();
   });
 
   test('while the AI reads, the options wait; then they come back', async () => {

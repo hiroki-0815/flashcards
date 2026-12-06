@@ -119,3 +119,51 @@ test.each([
   });
   expect(await codeOf(callFunction(client, 'ping'))).toBe(expected);
 });
+
+describe('with a time limit (timeoutMs)', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  const never = (() => new Promise(() => {})) as unknown as Invoke;
+
+  test('no answer in time: server/timeout, not before, and the request is cancelled', async () => {
+    const { client, calls } = fakeClient({ invoke: never });
+    let settled = false;
+    const code = codeOf(
+      callFunction(client, 'interpret-goal', { text: 'x' }, { timeoutMs: 15_000 }),
+    );
+    void code.then(() => (settled = true));
+    await jest.advanceTimersByTimeAsync(14_999);
+    expect(settled).toBe(false);
+    const { signal } = calls[0].options as { signal: AbortSignal };
+    expect(signal.aborted).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await code).toBe('server/timeout');
+    expect(signal.aborted).toBe(true);
+  });
+
+  test('an answer in time is returned; the body goes with the cancel signal', async () => {
+    const { client, calls } = fakeClient();
+    expect(
+      await callFunction(client, 'interpret-goal', { text: 'x' }, { timeoutMs: 15_000 }),
+    ).toEqual({ ok: true });
+    expect(calls[0].options).toEqual({ body: { text: 'x' }, signal: expect.any(AbortSignal) });
+    expect(jest.getTimerCount()).toBe(0); // the timer is cleared
+  });
+
+  test('a failure in time keeps its own code', async () => {
+    const { client } = fakeClient({
+      invoke: (async () => httpError(429, 'x')) as unknown as Invoke,
+    });
+    expect(await codeOf(callFunction(client, 'ping', undefined, { timeoutMs: 15_000 }))).toBe(
+      'server/rate-limited',
+    );
+  });
+
+  test('a sign-in that never finishes times out too', async () => {
+    const { client } = fakeClient({ saved: null });
+    client.auth.signInAnonymously = (() => new Promise(() => {})) as never;
+    const code = codeOf(callFunction(client, 'ping', undefined, { timeoutMs: 15_000 }));
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(await code).toBe('server/timeout');
+  });
+});

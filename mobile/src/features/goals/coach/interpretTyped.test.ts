@@ -5,7 +5,7 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 
 import type { FunctionCaller } from '@/features/account/callFunction';
 
-import { askingFor, mentionsFolders, readTyped } from './interpretTyped';
+import { askingFor, mentionsFolders, READ_TIMEOUT_MS, readTyped } from './interpretTyped';
 
 const TODAY = '2026-12-05';
 const calls: { name: string; body: Record<string, unknown> }[] = [];
@@ -172,4 +172,16 @@ test('folder names are matched by each part of a path, and "All cards" is not a 
   expect(mentionsFolders('駅前だけ', ['Travel / 駅前'])).toBe(true);
   expect(mentionsFolders('毎日20分', ['Travel / 駅前'])).toBe(false);
   expect(mentionsFolders('全部で20分', [])).toBe(false);
+});
+
+test('no answer within 15 s: said as a timeout (the text can be sent again), never thrown', async () => {
+  jest.useFakeTimers();
+  try {
+    respond = () => new Promise(() => {});
+    const result = read('plan', '20分にして');
+    await jest.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    expect(await result).toEqual({ notRead: 'timeout' });
+  } finally {
+    jest.useRealTimers();
+  }
 });

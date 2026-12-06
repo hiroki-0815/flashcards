@@ -1,6 +1,6 @@
 // Study Coach (C3): runs the conversation (coachState.ts) against the real planning engine, and
 // saves the plan only when the learner confirms it.
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { db } from '@/db/client';
@@ -13,7 +13,13 @@ import { useGoalActions } from '../useGoals';
 import { useNotificationPermission } from '../useReminders';
 import { createCoachEngine } from './coachEngine';
 import { draftScopes, LIBRARY_PLACE } from './coachPlaces';
-import { coachStep, currentAsk, initialCoachState, type CoachEvent } from './coachState';
+import {
+  coachStep,
+  currentAsk,
+  initialCoachState,
+  isSendFailure,
+  type CoachEvent,
+} from './coachState';
 import { askingFor, readTyped } from './interpretTyped';
 
 export function useStudyCoach() {
@@ -37,7 +43,8 @@ export function useStudyCoach() {
   const [saveError, setSaveError] = useState<AppErrorCode | null>(null);
   /** A typed answer is being read by the AI: the options wait until it is done. */
   const [reading, setReading] = useState(false);
-
+  /** The same, at once (state updates later): a second send in the same instant is ignored. */
+  const readingNow = useRef(false);
   const send = useCallback(
     (event: CoachEvent) => setState((current) => coachStep(current, event, engine.factsOf)),
     [engine],
@@ -61,11 +68,15 @@ export function useStudyCoach() {
   /**
    * A typed answer: read on the phone if it can, else by the AI. Reminder times need
    * notifications, as when tapped. Anything not read is said in the conversation; the
-   * options stay.
+   * options stay. Returns 'retry' when the text never got through (offline, no answer in
+   * time, AI trouble): the input box gets it back to send again. While it is read nothing
+   * else can change the conversation (options and earlier answers wait), so the answer
+   * always belongs to the question it was typed for.
    */
   const sendText = useCallback(
-    async (text: string) => {
-      if (!asking || reading || !text.trim()) return;
+    async (text: string): Promise<'done' | 'retry' | 'ignored'> => {
+      if (!asking || readingNow.current || !text.trim()) return 'ignored';
+      readingNow.current = true;
       setReading(true);
       try {
         const result = await readTyped(supabase, {
@@ -77,22 +88,29 @@ export function useStudyCoach() {
           placeNames: engine.places.filter((p) => p.id !== LIBRARY_PLACE).map((p) => p.name),
         });
         if ('notRead' in result) {
-          send({ type: 'notUnderstood', text: text.trim(), reason: result.notRead });
-          return;
+          const failed = isSendFailure(result.notRead);
+          send({
+            type: 'notUnderstood',
+            text: failed ? null : text.trim(),
+            reason: result.notRead,
+          });
+          return failed ? 'retry' : 'done';
         }
         const { change } = result;
         if (change.reminderTimes?.length && notifications.permission !== 'granted') {
           if ((await notifications.ask()) !== 'granted') {
             send({ type: 'notUnderstood', text: text.trim(), reason: 'remindersOff' });
-            return;
+            return 'done';
           }
         }
         send({ type: 'answer', change, text: text.trim() });
+        return 'done';
       } finally {
+        readingNow.current = false;
         setReading(false);
       }
     },
-    [asking, reading, language, engine, state.answers, notifications, send],
+    [asking, language, engine, state.answers, notifications, send],
   );
 
   /** Saves the plan (the only save), then the coach leads to the first session. */

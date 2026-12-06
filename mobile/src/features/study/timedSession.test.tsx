@@ -41,7 +41,9 @@ beforeEach(async () => {
   ({ db, sqlite } = await createTestDrizzle());
   mockDb.current = db;
   setLearningLanguage(db, 'ja');
-  mockClock.ms = Date.now();
+  // A fixed daytime clock: started from the real time, a run in the minutes before midnight
+  // crossed into the next day (a fresh list) and failed.
+  mockClock.ms = new Date(2026, 11, 4, 9, 0).getTime();
 });
 
 const later = (ms: number) => {

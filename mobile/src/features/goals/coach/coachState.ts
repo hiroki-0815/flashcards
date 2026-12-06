@@ -132,6 +132,7 @@ export type CoachKey =
   | 'notUnderstood'
   | 'notReadOffline'
   | 'notReadBusy'
+  | 'notReadTimeout'
   | 'notReadRemindersOff'
   | 'notReadFolders'
   | 'confirmed'
@@ -180,11 +181,16 @@ export type CoachState = {
  * reached), `busy` (the AI failed or the daily limit is used up), `remindersOff` (times typed,
  * but notifications are off), `folders` (text about folders: they are picked by tapping).
  */
-export type NotReadReason = 'unclear' | 'offline' | 'busy' | 'remindersOff' | 'folders';
+export type NotReadReason = 'unclear' | 'offline' | 'busy' | 'timeout' | 'remindersOff' | 'folders';
+
+/** The text never reached the AI (no connection, no answer in time, AI trouble): it can be sent again. */
+export const isSendFailure = (reason: NotReadReason) =>
+  reason === 'offline' || reason === 'busy' || reason === 'timeout';
 const NOT_READ_KEY: Record<NotReadReason, CoachKey> = {
   unclear: 'notUnderstood',
   offline: 'notReadOffline',
   busy: 'notReadBusy',
+  timeout: 'notReadTimeout',
   remindersOff: 'notReadRemindersOff',
   folders: 'notReadFolders',
 };
@@ -193,8 +199,11 @@ export type CoachEvent =
   | { type: 'start' }
   /** An answer: tapped (`text` null) or read from typed text (one or more slots). */
   | { type: 'answer'; change: CoachChange; text: string | null }
-  /** Typed text that gave no answer, and why: the coach says so and asks again. */
-  | { type: 'notUnderstood'; text: string; reason: NotReadReason }
+  /**
+   * Typed text that gave no answer, and why: the coach says so and asks again. `text` null:
+   * not shown as sent (it never reached the AI and goes back to the input box).
+   */
+  | { type: 'notUnderstood'; text: string | null; reason: NotReadReason }
   /** The learner tapped an earlier answer to change it. */
   | { type: 'edit'; slot: CoachSlot }
   | { type: 'keepTight' }
@@ -494,7 +503,10 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
     }
 
     case 'notUnderstood': {
-      const next = withEntry(state, { from: 'learner', change: {}, text: event.text });
+      const next =
+        event.text === null
+          ? state
+          : withEntry(state, { from: 'learner', change: {}, text: event.text });
       const ask = currentAsk(state);
       return withEntry(next, { from: 'coach', lines: [{ key: NOT_READ_KEY[event.reason] }], ask });
     }

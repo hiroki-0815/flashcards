@@ -206,7 +206,8 @@ export function StudyCoachScreen() {
     if (entry.from === 'learner') {
       const label = entry.text ?? answerLabel(entry.change, t, formatDay, placeName);
       const slot = slotsOf(entry.change)[0];
-      const editable = !state.confirmed && slot !== undefined;
+      // While a typed answer is read, earlier answers wait too (the reply is for this question).
+      const editable = !state.confirmed && !coach.reading && slot !== undefined;
       return (
         <SlideIn key={entry.id} className="items-end">
           <Pressable
@@ -302,7 +303,8 @@ function TypeBar({
 }: {
   asking: Asking;
   busy: boolean;
-  onSend: (text: string) => Promise<void>;
+  /** 'retry': the text did not get through; it comes back to the box to send again. */
+  onSend: (text: string) => Promise<'done' | 'retry' | 'ignored'>;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
@@ -311,7 +313,9 @@ function TypeBar({
     if (!canSend) return;
     const typed = text;
     setText('');
-    void onSend(typed);
+    void onSend(typed).then((result) => {
+      if (result === 'retry') setText((now) => now || typed);
+    });
   };
   return (
     <View className="flex-row items-center gap-2 border-t border-line bg-surface px-3 py-2">
