@@ -9,6 +9,9 @@ export type CardForBrowsing = {
   card: Card;
   state: number;
   due: Date;
+  /** FSRS memory stability (days) and the last answer (null: none). */
+  stability: number;
+  lastReview: Date | null;
   lapses: number;
 };
 
@@ -20,6 +23,8 @@ export function listCardsForBrowsing(db: DbOrTx, language: LearningLanguage): Ca
         state: reviewStates.state,
         due: reviewStates.due,
         lapses: reviewStates.lapses,
+        stability: reviewStates.stability,
+        lastReview: reviewStates.lastReview,
       })
       .from(cards)
       .leftJoin(reviewStates, eq(reviewStates.cardId, cards.id))
@@ -31,6 +36,8 @@ export function listCardsForBrowsing(db: DbOrTx, language: LearningLanguage): Ca
         state: row.state ?? 0,
         due: row.due ?? row.card.createdAt,
         lapses: row.lapses ?? 0,
+        stability: row.stability ?? 0,
+        lastReview: row.lastReview ?? null,
       }))
   );
 }

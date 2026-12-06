@@ -147,7 +147,8 @@ const scopeOf = (row: PlanRow): PlanScope => (row.scope === 'words' ? 'words' : 
 const dayOrNull = (value: string | null): DayKey | null =>
   value && fromDayKey(value) ? value : null;
 
-function toGoal(db: Db, row: PlanRow): StudyGoal | null {
+/** A plan row as a goal (also a finished one, for its words), or null when damaged. */
+export function toGoal(db: Db, row: PlanRow): StudyGoal | null {
   // Days were checked when saved; a damaged row (e.g. edited by hand) reads as no goal.
   if (!fromDayKey(row.startedOn)) return null;
   const deadline = dayOrNull(row.deadline);

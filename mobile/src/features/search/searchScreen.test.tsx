@@ -109,8 +109,9 @@ describe('filters and order (5.2)', () => {
     await openSearch();
     await choose('New');
     expect(resultTerms()).toEqual(['駅']);
-    await choose('Due today');
+    await choose('Learning');
     expect(resultTerms()).toEqual(['改札']);
+    expect(screen.queryByRole('radio', { name: 'Due today' })).toBeNull();
     await choose('All');
     expect(resultTerms()).toEqual([]); // back to the hint
     expect(screen.getByText(/pick a filter/)).toBeOnTheScreen();
@@ -154,7 +155,7 @@ describe('filters and order (5.2)', () => {
   test('when nothing fits the filters, it says so', async () => {
     createCard(db, { term: '傘' });
     await openSearch();
-    await choose('Learned');
+    await choose('Memory established');
     expect(screen.getByText('No words fit these filters.')).toBeOnTheScreen();
   });
 });

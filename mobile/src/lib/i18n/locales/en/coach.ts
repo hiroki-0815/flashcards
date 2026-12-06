@@ -3,9 +3,9 @@ export const coach = {
   title: 'Study Coach',
   listSeparator: ', ',
   greet_one:
-    "Hi! Let's make your study plan together. You have {{count}} card, and you've learned {{learned}} so far.",
+    "Hi! Let's make your study plan together. You have {{count}} card, and memory is established for {{learned}} so far.",
   greet_other:
-    "Hi! Let's make your study plan together. You have {{count}} cards, and you've learned {{learned}} so far.",
+    "Hi! Let's make your study plan together. You have {{count}} cards, and memory is established for {{learned}} so far.",
   greetDue_one: '{{count}} review is due today, too.',
   greetDue_other: '{{count}} reviews are due today, too.',
   greetEmpty:
@@ -19,13 +19,14 @@ export const coach = {
   askReminders: 'Should I remind you to study? Pick up to 3 times, or none.',
   ackPlacesNew_one: '{{name}}: {{count}} card, all new.',
   ackPlacesNew_other: '{{name}}: {{count}} cards, all new.',
-  ackPlacesMixed_one: '{{name}} has {{count}} card: {{started}} started, {{notStarted}} still new.',
+  ackPlacesMixed_one:
+    '{{name}} has {{count}} card: {{started}} first studied, {{notStarted}} still new.',
   ackPlacesMixed_other:
-    '{{name}} has {{count}} cards: {{started}} started, {{notStarted}} still new.',
+    '{{name}} has {{count}} cards: {{started}} first studied, {{notStarted}} still new.',
   ackPlacesAllStarted_one:
-    "You've already started the {{count}} card in {{name}}. The plan keeps it fresh with reviews.",
+    "You've first studied the {{count}} card in {{name}}. The plan's reviews establish your memory.",
   ackPlacesAllStarted_other:
-    "You've already started all {{count}} cards in {{name}}. The plan keeps them fresh with reviews.",
+    "You've first studied all {{count}} cards in {{name}}. The plan's reviews establish your memory.",
   ackPlacesEmpty: "{{name}} has no cards yet. Let's pick another one.",
   ackPlacesDue_one: '{{count}} of them is due for review today.',
   ackPlacesDue_other: '{{count}} of them are due for review today.',
@@ -36,7 +37,7 @@ export const coach = {
   ackDeadlineToday_one: 'Just today, then: about {{count}} new card.',
   ackDeadlineToday_other: 'Just today, then: about {{count}} new cards.',
   ackDeadlineReviewOnly:
-    "{{date}}: {{days}} days, including today. You've started every card, so this plan is about reviews.",
+    "{{date}}: {{days}} days, including today. You've first studied every card, so this plan is about reviews.",
   ackMinutesFit:
     '{{minutes}} min a day works: even the busiest day needs only about {{busiest}} min.',
   ackNoLimit: 'No time limit. The busiest day needs about {{busiest}} min.',
@@ -46,18 +47,18 @@ export const coach = {
     '{{minutes}} min a day is far from enough for this plan: the busiest day needs about {{needed}} min, about {{times}} times your time.',
   fixOffer: "Here's what would work:",
   noFitReviews:
-    "Reviews of words you've already started need more than {{minutes}} min on some days, so no deadline or folder choice fits that time yet.",
+    "Reviews of words you've already studied need more than {{minutes}} min on some days, so no deadline or folder choice fits that time yet.",
   noFitYear: 'Even spread over a year, some days would need more than {{minutes}} min.',
   recommendHigh:
     "This plan needs about {{needed}} min on its busiest day. Pick the time you really have, and I'll find a pace that fits.",
   ackJourney_one:
-    "Let's keep all {{count}} word and learn at your own pace, {{minutes}} min a day. About {{milestone}} will be started by {{date}}, and the rest by about {{finish}}. I'll adjust the dates as you go.",
+    "Let's keep all {{count}} word and learn at your own pace, {{minutes}} min a day. About {{milestone}} will be first studied by {{date}}, and the rest by about {{finish}}. I'll adjust the dates as you go.",
   ackJourney_other:
-    "Let's keep all {{count}} words and learn at your own pace, {{minutes}} min a day. About {{milestone}} will be started by {{date}}, and the rest by about {{finish}}. I'll adjust the dates as you go.",
+    "Let's keep all {{count}} words and learn at your own pace, {{minutes}} min a day. About {{milestone}} will be first studied by {{date}}, and the rest by about {{finish}}. I'll adjust the dates as you go.",
   ackJourneyOpen_one:
-    "Let's keep all {{count}} word at {{minutes}} min a day. Reviews come first, then new words as your time allows: about {{milestone}} started by {{date}}. I'll set a date for the rest once there's room, and adjust as you go.",
+    "Let's keep all {{count}} word at {{minutes}} min a day. Reviews come first, then new words as your time allows: about {{milestone}} first studied by {{date}}. I'll set a date for the rest once there's room, and adjust as you go.",
   ackJourneyOpen_other:
-    "Let's keep all {{count}} words at {{minutes}} min a day. Reviews come first, then new words as your time allows: about {{milestone}} started by {{date}}. I'll set a date for the rest once there's room, and adjust as you go.",
+    "Let's keep all {{count}} words at {{minutes}} min a day. Reviews come first, then new words as your time allows: about {{milestone}} first studied by {{date}}. I'll set a date for the rest once there's room, and adjust as you go.",
   ackOverdue_one:
     'Before the new cards, there is {{count}} overdue review to catch up on (about {{minutes}} min).',
   ackOverdue_other:
@@ -102,9 +103,9 @@ export const coach = {
   fixJourney_one: 'Keep all {{count}} word · learn at your own pace',
   fixJourney_other: 'Keep all {{count}} words · learn at your own pace',
   fixJourneyDetail:
-    'About {{milestone}} started by {{date}}, the rest by about {{finish}} · {{minutes}} min a day',
+    'About {{milestone}} first studied by {{date}}, the rest by about {{finish}} · {{minutes}} min a day',
   fixJourneyDetailOpen:
-    'Reviews first, then new words as your time allows: about {{milestone}} started by {{date}} · {{minutes}} min a day',
+    'Reviews first, then new words as your time allows: about {{milestone}} first studied by {{date}} · {{minutes}} min a day',
   fixMinutes: 'Study a bit longer each day',
   fixDetail_one: '{{count}} word · {{minutes}} min a day · by {{date}}',
   fixDetail_other: '{{count}} words · {{minutes}} min a day · by {{date}}',
@@ -120,23 +121,23 @@ export const coach = {
   planDeadline_other: 'By {{date}} · {{count}} days',
   planNoLimit: 'No daily time limit',
   planNotFit: "Doesn't fit {{minutes}} min a day: the busiest day needs about {{busiest}} min",
-  planStep1_one: 'Step 1 · by {{date}}: start about {{count}} word',
-  planStep1_other: 'Step 1 · by {{date}}: start about {{count}} words',
-  planStep2: 'Step 2 · by about {{date}}: start all {{total}} words',
-  planStep2Open: 'Step 2 · all {{total}} words: a date once your reviews leave room',
+  planStep1_one: 'Step 1 · by {{date}}: about {{count}} word first studied',
+  planStep1_other: 'Step 1 · by {{date}}: about {{count}} words first studied',
+  planStep2: 'Step 2 · by about {{date}}: all {{total}} words first studied',
+  planStep2Open: 'Step 2 · all {{total}} words first studied: a date once your reviews leave room',
   planWords_one: '{{count}} word in all',
   planWords_other: '{{count}} words in all',
   planAdaptive:
-    'Your plan adjusts itself as you study: reviews come first, and new words are added as your time allows. Dates are estimates. Starting a word is the first step; remembering it takes reviews.',
+    'Your plan adjusts itself as you study: reviews come first, and new words are added as your time allows. Dates are estimates. Studying a word for the first time is only the first step; reviews establish your memory.',
   planDetails: 'Plan details',
   planNewToday_one: '{{count}} new word today',
   planNewToday_other: '{{count}} new words today',
   planEstimate:
-    'Dates are estimates and update as you study. Starting a word is the first step; remembering it takes reviews.',
+    'Dates are estimates and update as you study. Studying a word for the first time is only the first step; reviews establish your memory.',
   planMinutes: 'Up to {{minutes}} min a day',
   planNew_one: 'About {{count}} new card a day ({{total}} in all)',
   planNew_other: 'About {{count}} new cards a day ({{total}} in all)',
-  planNoNew: 'No new cards: every card is already started',
+  planNoNew: 'No new cards: every card has been first studied',
   planReviews_one: 'About {{count}} review in all, as your memory needs it',
   planReviews_other: 'About {{count}} reviews in all, as your memory needs them',
   planBusiest: 'Busiest day: about {{minutes}} min',

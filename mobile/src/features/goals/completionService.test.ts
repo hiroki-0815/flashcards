@@ -333,7 +333,7 @@ describe('celebrations', () => {
     saveOrdinary(at);
     checkGoalCompletion(db, 'ja', at);
     markCelebrated(db, getCelebration(db, 'ja')!);
-    markCelebrated(db, { planId: planRow().id as string, milestone: 90 });
+    markCelebrated(db, { planId: planRow().id as string, milestone: 90, words: 20 });
     expect(planRow().celebrated_milestone).toBe(100);
   });
 });

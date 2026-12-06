@@ -17,6 +17,13 @@ import {
   saveGoal,
   type GoalInput,
 } from './goalService';
+import {
+  continueGoal,
+  getCelebration,
+  getLastAchievement,
+  markCelebrated,
+  type Celebration,
+} from './completionService';
 import { getFinalCheckResult } from './finalCheckService';
 import { getJourneyProgress } from './journeyService';
 import { getGoalWorkload, previewGoal } from './workloadService';
@@ -59,14 +66,35 @@ export function useGoalPreview(
   );
 }
 
-/** Save (may throw AppError), pause, resume and end the goal of the language being learned. */
+/**
+ * Save (may throw AppError), pause, resume, end or continue (after its deadline, at `minutes`)
+ * the goal of the language being learned.
+ */
 export function useGoalActions() {
   const language = useLearningLanguage();
   const save = useCallback((input: GoalInput) => saveGoal(db, language, input, now()), [language]);
   const end = useCallback(() => endGoal(db, language, now()), [language]);
   const pause = useCallback(() => pauseGoal(db, language, now()), [language]);
   const resume = useCallback(() => resumeGoal(db, language, now()), [language]);
-  return { save, end, pause, resume };
+  const continueLearning = useCallback(
+    (minutes: number) => continueGoal(db, language, minutes, now()),
+    [language],
+  );
+  return { save, end, pause, resume, continueLearning };
+}
+
+/** The memory milestone to celebrate (live), or null; `done` marks it shown (once). */
+export function useCelebration() {
+  const language = useLearningLanguage();
+  const celebration = useLiveRead(() => getCelebration(db, language), GOAL_TABLES, language);
+  const done = useCallback((c: Celebration) => markCelebrated(db, c), []);
+  return { celebration, done };
+}
+
+/** The last goal achieved (live), or null. */
+export function useLastAchievement() {
+  const language = useLearningLanguage();
+  return useLiveRead(() => getLastAchievement(db, language), ['study_plans'], language);
 }
 
 /** A goal's latest final check result (live), or null. */

@@ -10,6 +10,7 @@ import colors from '@/theme/colors';
 
 import { isAdaptive } from '../goalService';
 import { useGoalActions, useGoalProgress, useGoalWorkload, useJourneyProgress } from '../useGoals';
+import { ContinueLearning } from './ContinueLearning';
 import { FinalCheckSection } from './FinalCheckSection';
 import { ScheduleChart } from './ScheduleChart';
 import { useFormatDay } from './useFormatDay';
@@ -73,7 +74,7 @@ export function GoalDetailsScreen() {
         : adaptive
           ? plan.status === 'all-started'
             ? t('goals.adaptiveAllStarted')
-            : t('goals.startedOf', { started, total: counts.total })
+            : null
           : plan.status === 'all-started' && goal.deadline
             ? t('goals.allStarted', { date: formatDay(goal.deadline) })
             : plan.status === 'behind'
@@ -109,12 +110,14 @@ export function GoalDetailsScreen() {
                 ? t('goals.estimate', { date: formatDay(goal.estimatedFinish) })
                 : t('goals.estimateLater')}
           </Text>
-          <Text
-            testID="details-status"
-            className={`pt-1 text-base ${active && plan.status === 'behind' ? 'text-danger' : 'text-ink'}`}
-          >
-            {statusText}
-          </Text>
+          {statusText ? (
+            <Text
+              testID="details-status"
+              className={`pt-1 text-base ${active && plan.status === 'behind' ? 'text-danger' : 'text-ink'}`}
+            >
+              {statusText}
+            </Text>
+          ) : null}
         </View>
 
         {journey ? (
@@ -221,6 +224,9 @@ export function GoalDetailsScreen() {
 
         <FinalCheckSection progress={progress} />
 
+        {ended && !placesGone ? (
+          <ContinueLearning minutesPerDay={goal.minutesPerDay} primary />
+        ) : null}
         {paused ? (
           <Pressable
             onPress={resume}

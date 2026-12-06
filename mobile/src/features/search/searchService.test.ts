@@ -78,11 +78,25 @@ describe('browsing by status, folder and order (5.2)', () => {
   test('status comes from the real learning progress', () => {
     const a = createCard(db, { term: '改札' }, T0);
     createCard(db, { term: '駅' }, T0);
-    gradeCard(db, a.id, 'again', T1); // studied, back in minutes: learning and due today
+    gradeCard(db, a.id, 'again', T1); // studied, back in minutes: learning
     expect(listed({ status: 'new' })).toEqual(['駅']);
     expect(listed({ status: 'learning' })).toEqual(['改札']);
-    expect(listed({ status: 'due' })).toEqual(['改札']);
-    expect(listed({ status: 'learned' })).toEqual([]);
+    expect(listed({ status: 'established' })).toEqual([]);
+  });
+
+  test('memory established once the criteria hold: long-term, stability 21 days or more, recalled now', () => {
+    const a = createCard(db, { term: '改札' }, T0);
+    let now = T0;
+    while (getProgress(db, a.id, now).state !== 2 || getProgress(db, a.id, now).stability < 21) {
+      gradeCard(db, a.id, 'good', now);
+      now = new Date(Math.max(now.getTime() + 60_000, getProgress(db, a.id).due.getTime()));
+    }
+    expect(listed({ status: 'established' }, now)).toEqual(['改札']);
+    expect(listed({ status: 'learning' }, now)).toEqual([]);
+    // Long overdue: its recall falls below 85%, so it is learning again until reviewed.
+    const late = new Date(now.getTime() + 300 * 24 * 60 * 60 * 1000);
+    expect(listed({ status: 'established' }, late)).toEqual([]);
+    expect(listed({ status: 'learning' }, late)).toEqual(['改札']);
   });
 
   test('a folder lists only its own cards, and works with a query', () => {

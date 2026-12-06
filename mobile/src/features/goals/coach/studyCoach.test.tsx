@@ -13,12 +13,16 @@ import { Text } from 'react-native';
 import TodayTab from '@/app/(tabs)/index';
 import CoachRoute from '@/app/coach';
 import GoalRoute from '@/app/goal';
+import { newId } from '@/db/ids';
 import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
+import { insertCard } from '@/features/cards/cardRepository';
 import { createCard } from '@/features/cards/cardService';
 import { createFolder } from '@/features/library/folderService';
 import { setLearningLanguage } from '@/features/settings/settingsService';
+import { insertNewReviewState } from '@/features/study/reviewStateRepository';
 import '@/lib/i18n';
+import { normalizeTerm } from '@/lib/text';
 import { fakeNotifications } from '@/lib/testNotifications';
 
 import { addDays, toDayKey } from '../goalPlan';
@@ -77,8 +81,29 @@ let food: string;
 const T0 = new Date(mockClock.ms);
 const today = toDayKey(T0);
 
+/**
+ * Adds n new cards to a folder, each above the last, as createCard does one by one. The first
+ * goes through createCard itself (the folder checked); the rest are written by the same
+ * repository functions in one transaction, so a big library (1,200 words) is ready in a
+ * fraction of the time card-by-card creation takes.
+ */
 function addCards(n: number, folderId: string | null, prefix = '語') {
-  for (let i = 0; i < n; i++) createCard(db, { term: `${prefix}${i}`, folderId }, T0);
+  if (n <= 0) return;
+  const first = createCard(db, { term: `${prefix}0`, folderId }, T0);
+  db.transaction((tx) => {
+    for (let i = 1; i < n; i++) {
+      const id = newId();
+      const term = `${prefix}${i}`;
+      insertCard(tx, {
+        ...first,
+        id,
+        position: first.position - i,
+        term,
+        termNormalized: normalizeTerm(term),
+      });
+      insertNewReviewState(tx, id, T0);
+    }
+  });
 }
 
 beforeEach(async () => {
@@ -143,7 +168,7 @@ test('"Set a study goal" opens the Study Coach, which speaks first with the lear
   await openCoach();
   expect(screen).toHavePathname('/coach');
   coachSaid(
-    "Hi! Let's make your study plan together. You have 72 cards, and you've learned 0 so far.",
+    "Hi! Let's make your study plan together. You have 72 cards, and memory is established for 0 so far.",
   );
   coachSaid('What would you like to memorize? Pick one or more folders.');
   // Options right there: every place with cards, with its count.
@@ -238,7 +263,7 @@ test('a goal that does not fit: explained, with alternatives that fit', async ()
   expect(screen.queryByTestId('coach-plan')).toBeNull(); // nothing goes on until a choice
   // Every word at the learner's pace (first), or more time; each with words, time and dates.
   expect(screen.getByTestId('fix-journey')).toHaveTextContent(
-    /^Keep all 72 words · learn at your own paceAbout \d+ started by Fri, Dec 11, the rest by about \w{3}, \w{3} \d+ · 5 min a day$/,
+    /^Keep all 72 words · learn at your own paceAbout \d+ first studied by Fri, Dec 11, the rest by about \w{3}, \w{3} \d+ · 5 min a day$/,
   );
   expect(screen.getByTestId('fix-minutes')).toHaveTextContent(
     /^Study a bit longer each day72 words · \d+ min a day · by Fri, Dec 11$/,
@@ -271,26 +296,26 @@ test('a learning journey: every word kept, both steps shown, approved once, save
     });
   const offer = screen.getByTestId('fix-journey');
   expect(offer).toHaveTextContent(
-    `Keep all 72 words · learn at your own paceAbout ${expected.milestoneWords} started by Fri, Dec 11, the rest by about ${finish(expected.finishOn!)} · 5 min a day`,
+    `Keep all 72 words · learn at your own paceAbout ${expected.milestoneWords} first studied by Fri, Dec 11, the rest by about ${finish(expected.finishOn!)} · 5 min a day`,
   );
   await fireEvent.press(offer);
   await act(async () => {});
   coachSaid('Keep all 72 words'); // the learner's answer
   coachSaid(
-    `Let's keep all 72 words and learn at your own pace, 5 min a day. About ${expected.milestoneWords} will be started by Fri, Dec 11, and the rest by about ${finish(expected.finishOn!)}. I'll adjust the dates as you go.`,
+    `Let's keep all 72 words and learn at your own pace, 5 min a day. About ${expected.milestoneWords} will be first studied by Fri, Dec 11, and the rest by about ${finish(expected.finishOn!)}. I'll adjust the dates as you go.`,
   );
   expect(screen.queryByTestId('fix-journey')).toBeNull(); // it fits now: the conversation goes on
   await tap('No reminders');
   expect(screen.getByTestId('plan-step1')).toHaveTextContent(
-    `Step 1 · by Fri, Dec 11: start about ${expected.milestoneWords} words`,
+    `Step 1 · by Fri, Dec 11: about ${expected.milestoneWords} words first studied`,
   );
   expect(screen.getByTestId('plan-step2')).toHaveTextContent(
-    `Step 2 · by about ${finish(expected.finishOn!)}: start all 72 words`,
+    `Step 2 · by about ${finish(expected.finishOn!)}: all 72 words first studied`,
   );
   expect(screen.getByTestId('plan-words')).toHaveTextContent('72 words in all');
   expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 5 min a day');
   expect(screen.getByTestId('plan-adaptive')).toHaveTextContent(
-    /^Your plan adjusts itself as you study: reviews come first, and new words are added as your time allows\. Dates are estimates\. Starting a word is the first step; remembering it takes reviews\.$/,
+    /^Your plan adjusts itself as you study: reviews come first, and new words are added as your time allows\. Dates are estimates\. Studying a word for the first time is only the first step; reviews establish your memory\.$/,
   );
   expect(screen.queryByTestId('plan-deadline')).toBeNull();
   // No last day, so no final check; the workload waits behind "Plan details".
@@ -684,7 +709,7 @@ describe('chat pacing', () => {
     for (let i = 0; i < 20 && screen.queryByTestId('coach-typing'); i++) await later(MAX_TYPING_MS);
   };
   const GREETING =
-    "Hi! Let's make your study plan together. You have 72 cards, and you've learned 0 so far.";
+    "Hi! Let's make your study plan together. You have 72 cards, and memory is established for 0 so far.";
   beforeEach(() => {
     mockPacing.real = true;
     jest.useFakeTimers();

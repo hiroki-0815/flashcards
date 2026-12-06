@@ -15,6 +15,8 @@ const item = (term: string, over: Partial<BrowseItem> = {}): BrowseItem => ({
   state: 0,
   due: at(1),
   lapses: 0,
+  stability: 0,
+  lastReview: null,
   ...over,
 });
 const terms = (items: BrowseItem[]) => items.map((i) => i.term);
@@ -29,37 +31,38 @@ const opts = (o: Partial<BrowseOptions>): BrowseOptions => ({
 });
 
 const fresh = item('新規', { state: 0 });
-const learning = item('学習中', { state: 1, due: at(4, 9) });
-const relearning = item('再学習', { state: 3, due: at(4, 10), lapses: 1 });
-const learned = item('覚えた', { state: 2, due: at(10) });
-const learnedDue = item('今日復習', { state: 2, due: at(4, 23) });
-const overdue = item('期限切れ', { state: 2, due: at(1) });
-const all = [fresh, learning, relearning, learned, learnedDue, overdue];
+const learning = item('学習中', { state: 1, due: at(4, 9), stability: 1, lastReview: at(4, 8) });
+const relearning = item('再学習', { state: 3, stability: 30, lastReview: at(4, 8), lapses: 1 });
+// Long-term review, but stability under 21 days: still learning.
+const young = item('若い', { state: 2, stability: 10, lastReview: at(3) });
+// Memory established: long-term, stability ≥ 21 days, recall now ≥ 85%.
+const established = item('定着', { state: 2, stability: 30, lastReview: at(1) });
+// Was established, but long overdue (recall now below 85%): learning again.
+const overdue = item('期限切れ', { state: 2, stability: 21, lastReview: new Date(2026, 8, 1) });
+const all = [fresh, learning, relearning, young, established, overdue];
 
-describe('status', () => {
+describe('status: every word in exactly one of new, learning and memory established', () => {
   test('New: never studied', () => {
     expect(terms(browse(all, opts({ status: 'new' }), NOW))).toEqual(['新規']);
   });
 
-  test('Learning: being learned, or relearned after forgetting', () => {
-    expect(termSet(browse(all, opts({ status: 'learning' }), NOW))).toEqual(['再学習', '学習中']);
+  test('Learning: studied, memory not established (yet, or any more)', () => {
+    expect(termSet(browse(all, opts({ status: 'learning' }), NOW))).toEqual(
+      ['再学習', '学習中', '期限切れ', '若い'].sort(),
+    );
   });
 
-  test('Learned: in long-term review, whether due or not', () => {
-    expect(termSet(browse(all, opts({ status: 'learned' }), NOW))).toEqual([
-      '今日復習',
-      '期限切れ',
-      '覚えた',
-    ]);
+  test('Memory established: the memory criteria (long-term, 21 days, 85% recall now)', () => {
+    expect(terms(browse(all, opts({ status: 'established' }), NOW))).toEqual(['定着']);
   });
 
-  test('Due today: studied cards due before midnight, overdue included; never new cards', () => {
-    expect(termSet(browse(all, opts({ status: 'due' }), NOW))).toEqual([
-      '今日復習',
-      '再学習',
-      '学習中',
-      '期限切れ',
-    ]);
+  test('the three never overlap and together list every word', () => {
+    const lists = (['new', 'learning', 'established'] as const).map((status) =>
+      termSet(browse(all, opts({ status }), NOW)),
+    );
+    const listed = lists.flat();
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(listed.sort()).toEqual(termSet(all));
   });
 });
 
@@ -77,9 +80,9 @@ describe('folder', () => {
   });
 
   test('folder and status combine', () => {
-    const d = item('駅', { folderId: 'station', state: 2, due: at(9) });
+    const d = item('駅', { folderId: 'station', state: 2, stability: 40, lastReview: at(2) });
     expect(
-      terms(browse([a, b, c, d], opts({ folder: 'station', status: 'learned' }), NOW)),
+      terms(browse([a, b, c, d], opts({ folder: 'station', status: 'established' }), NOW)),
     ).toEqual(['駅']);
   });
 });

@@ -168,3 +168,14 @@ export function markPlanCelebrated(db: DbOrTx, planId: string, milestone: number
     .where(eq(studyPlans.id, planId))
     .run();
 }
+
+/** The language's most recently completed plan, if any. */
+export function findLastCompletedPlan(db: DbOrTx, language: LearningLanguage): PlanRow | undefined {
+  return db
+    .select()
+    .from(studyPlans)
+    .where(and(eq(studyPlans.language, language), eq(studyPlans.status, 'completed')))
+    .orderBy(desc(studyPlans.endedAt))
+    .limit(1)
+    .get();
+}

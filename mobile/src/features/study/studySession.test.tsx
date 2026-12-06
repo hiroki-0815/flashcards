@@ -565,7 +565,7 @@ describe('Today: streak and progress (4.7)', () => {
     await openToday();
     expect(screen.getByTestId('streak')).toHaveTextContent(/Study today to start a streak$/);
     expect(screen.getByTestId('today-progress')).toHaveTextContent('0/2');
-    expect(screen.getByTestId('library-learned')).toHaveTextContent('0 of 2 words learned');
+    expect(screen.getByTestId('library-learned')).toHaveTextContent('Memory established: 0 of 2');
     expect(screen.getByTestId('today-left')).toHaveTextContent('2 words left today');
   });
 

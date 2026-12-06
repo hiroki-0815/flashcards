@@ -4,8 +4,8 @@ export const coach: JapaneseTranslation['coach'] = {
   title: '学習コーチ',
   listSeparator: '、',
   greet_other:
-    'こんにちは！一緒に学習プランを作りましょう。カードは{{count}}枚あり、これまでに{{learned}}枚を覚えています。',
-  greetDue_other: '今日は復習が{{count}}枚あります。',
+    'こんにちは！一緒に学習プランを作りましょう。単語は{{count}}語あり、そのうち{{learned}}語の記憶が定着しています。',
+  greetDue_other: '今日は復習が{{count}}語あります。',
   greetEmpty:
     'こんにちは！一緒に学習プランを作りましょう。まずはカードをいくつか追加してください。そうしたらプランを立てます。',
   askPlaces: '何を覚えたいですか？フォルダを1つ以上選んでください。',
@@ -16,18 +16,18 @@ export const coach: JapaneseTranslation['coach'] = {
   minutesRecommended: '{{minutes}}分（おすすめ）',
   askReminders:
     '学習のリマインダーを送りましょうか？時刻を3つまで選ぶか、「なし」を選んでください。',
-  ackPlacesNew_other: '{{name}}：{{count}}枚、すべて新しいカードです。',
+  ackPlacesNew_other: '{{name}}：{{count}}語、すべて新しい単語です。',
   ackPlacesMixed_other:
-    '{{name}}には{{count}}枚あります。{{started}}枚は学習を始めていて、{{notStarted}}枚はまだ新しいカードです。',
+    '{{name}}には{{count}}語あります。{{started}}語は初回学習が済んでいて、{{notStarted}}語はまだ新しい単語です。',
   ackPlacesAllStarted_other:
-    '{{name}}の{{count}}枚は、すべて学習を始めています。プランでは復習で記憶を保ちます。',
+    '{{name}}の{{count}}語は、すべて初回学習が済んでいます。プランの復習で記憶を定着させます。',
   ackPlacesEmpty: '{{name}}にはまだカードがありません。別のフォルダを選びましょう。',
-  ackPlacesDue_other: 'そのうち{{count}}枚は、今日が復習日です。',
+  ackPlacesDue_other: 'そのうち{{count}}語は、今日が復習日です。',
   ackDeadline_other:
-    '{{date}}まで、今日を含めて{{days}}日です。1日あたり新しいカード約{{count}}枚のペースです。',
-  ackDeadlineToday_other: '今日だけですね。新しいカードは約{{count}}枚です。',
+    '{{date}}まで、今日を含めて{{days}}日です。新しい単語は1日約{{count}}語のペースです。',
+  ackDeadlineToday_other: '今日だけですね。新しい単語は約{{count}}語です。',
   ackDeadlineReviewOnly:
-    '{{date}}まで、今日を含めて{{days}}日です。すべて学習を始めているので、復習中心のプランです。',
+    '{{date}}まで、今日を含めて{{days}}日です。すべて初回学習が済んでいるので、復習中心のプランです。',
   ackMinutesFit: '1日{{minutes}}分で大丈夫です。いちばん多い日でも約{{busiest}}分です。',
   ackNoLimit: '時間の制限はなしですね。いちばん多い日は約{{busiest}}分です。',
   ackMinutesTight: '1日{{minutes}}分だと少し厳しいです。いちばん多い日は約{{needed}}分かかります。',
@@ -35,17 +35,16 @@ export const coach: JapaneseTranslation['coach'] = {
     '1日{{minutes}}分では、このプランにはかなり足りません。いちばん多い日は約{{needed}}分で、使える時間の約{{times}}倍です。',
   fixOffer: 'こんな方法があります：',
   noFitReviews:
-    'すでに学び始めた単語の復習だけで{{minutes}}分を超える日があるため、期限やフォルダを変えても今はこの時間に収まりません。',
+    'すでに初回学習を終えた単語の復習だけで{{minutes}}分を超える日があるため、期限やフォルダを変えても今はこの時間に収まりません。',
   noFitYear: '1年かけても、{{minutes}}分を超える日があります。',
   recommendHigh:
     'このプランは、いちばん多い日で約{{needed}}分かかります。実際に使える時間を選んでください。その時間に合うペースを提案します。',
   ackJourney_other:
-    'では{{count}}語すべてを、1日{{minutes}}分の自分のペースで学びましょう。{{date}}までに約{{milestone}}語を学び始め、残りは{{finish}}ごろまでに始める見込みです。日付は学習の進み具合に合わせて調整します。',
+    'では{{count}}語すべてを、1日{{minutes}}分の自分のペースで学びましょう。{{date}}までに約{{milestone}}語の初回学習を終え、残りは{{finish}}ごろまでに終える見込みです。日付は学習の進み具合に合わせて調整します。',
   ackJourneyOpen_other:
-    '1日{{minutes}}分で{{count}}語すべてを学びましょう。復習を優先し、時間に合わせて新しい単語を追加します。{{date}}までに約{{milestone}}語を学び始める見込みです。残りの日付は余裕ができたら決めて、進み具合に合わせて調整します。',
-  ackOverdue_other:
-    '新しいカードの前に、たまっている復習が{{count}}枚あります（約{{minutes}}分）。',
-  ackReminders: '学習するカードがある日の{{times}}にお知らせします。',
+    '1日{{minutes}}分で{{count}}語すべてを学びましょう。復習を優先し、時間に合わせて新しい単語を追加します。{{date}}までに約{{milestone}}語の初回学習を終える見込みです。残りの日付は余裕ができたら決めて、進み具合に合わせて調整します。',
+  ackOverdue_other: '新しい単語の前に、たまっている復習が{{count}}語あります（約{{minutes}}分）。',
+  ackReminders: '学習する単語がある日の{{times}}にお知らせします。',
   ackNoReminders: 'リマインダーはなしにします。あとからでも設定できます。',
   tightAccepted: 'では1日{{minutes}}分のままにします。少し超える日があるかもしれません。',
   tightAcceptedSevere:
@@ -64,7 +63,7 @@ export const coach: JapaneseTranslation['coach'] = {
   notReadRemindersOff:
     'このアプリの通知がオフなので、リマインダーを送れません。設定アプリでオンにするか、選択肢をタップしてください。',
   confirmed_other:
-    'プランを設定しました！今日は新しいカード{{count}}枚、約{{minutes}}分です。最初のセッションを始めましょうか？',
+    'プランを設定しました！今日は新しい単語{{count}}語、約{{minutes}}分です。最初のセッションを始めましょうか？',
   confirmedReviews: 'プランを設定しました！今日は復習の日です（約{{minutes}}分）。始めましょうか？',
   more: 'もっと見る…',
   pickPlace: '上からフォルダを選んでください',
@@ -80,9 +79,10 @@ export const coach: JapaneseTranslation['coach'] = {
   remindersOff:
     'このアプリの通知がオフなので、リマインダーを送れません。設定アプリでオンにできます。',
   fixJourney_other: '{{count}}語すべてを、自分のペースで学ぶ',
-  fixJourneyDetail: '{{date}}までに約{{milestone}}語、残りは{{finish}}ごろまで・1日{{minutes}}分',
+  fixJourneyDetail:
+    '{{date}}までに約{{milestone}}語、残りは{{finish}}ごろまでに初回学習・1日{{minutes}}分',
   fixJourneyDetailOpen:
-    '復習を優先し、時間に合わせて新しい単語を追加：{{date}}までに約{{milestone}}語・1日{{minutes}}分',
+    '復習を優先し、時間に合わせて新しい単語を追加：{{date}}までに約{{milestone}}語の初回学習・1日{{minutes}}分',
   fixMinutes: '1日の学習時間を増やす',
   fixDetail_other: '{{count}}語・1日{{minutes}}分・{{date}}まで',
   keepAnyway: '1日{{minutes}}分のままにする',
@@ -95,27 +95,27 @@ export const coach: JapaneseTranslation['coach'] = {
   planDeadline_other: '{{date}}まで・{{count}}日間',
   planNoLimit: '1日の時間の制限なし',
   planNotFit: '1日{{minutes}}分には収まりません：いちばん多い日は約{{busiest}}分です',
-  planStep1_other: 'ステップ1・{{date}}まで：約{{count}}語を学び始める',
-  planStep2: 'ステップ2・{{date}}ごろまで：{{total}}語すべてを学び始める',
-  planStep2Open: 'ステップ2・{{total}}語すべて：復習に余裕ができたら日付を決めます',
+  planStep1_other: 'ステップ1・{{date}}まで：約{{count}}語の初回学習',
+  planStep2: 'ステップ2・{{date}}ごろまで：{{total}}語すべての初回学習',
+  planStep2Open: 'ステップ2・{{total}}語すべての初回学習：復習に余裕ができたら日付を決めます',
   planWords_other: '全部で{{count}}語',
   planAdaptive:
-    '学習に合わせてプランは自動で調整されます。復習を優先し、時間に合わせて新しい単語を追加します。日付は目安です。単語を学び始めるのは最初の一歩で、覚えるには復習が必要です。',
+    '学習に合わせてプランは自動で調整されます。復習を優先し、時間に合わせて新しい単語を追加します。日付は目安です。初回学習は最初の一歩で、復習を重ねることで記憶が定着します。',
   planDetails: 'プランの詳細',
   planNewToday_other: '今日の新しい単語：{{count}}語',
   planEstimate:
-    '日付は目安で、学習の進み具合に合わせて更新されます。学び始めた単語は、復習を重ねることで記憶に定着していきます。',
+    '日付は目安で、学習の進み具合に合わせて更新されます。初回学習を終えた単語は、復習を重ねることで記憶が定着していきます。',
   planMinutes: '1日{{minutes}}分まで',
-  planNew_other: '1日あたり新しいカード約{{count}}枚（全{{total}}枚）',
-  planNoNew: '新しいカードはありません（すべて学習を始めています）',
+  planNew_other: '新しい単語：1日約{{count}}語（全{{total}}語）',
+  planNoNew: '新しい単語はありません（すべて初回学習が済んでいます）',
   planReviews_other: '復習は全部で約{{count}}回（記憶に合わせて出題）',
   planBusiest: 'いちばん多い日：約{{minutes}}分',
-  planOverdue_other: 'まず、たまっている復習が{{count}}枚（約{{minutes}}分）',
+  planOverdue_other: 'まず、たまっている復習が{{count}}語（約{{minutes}}分）',
   planReviewOnly_other: '最後の{{count}}日間は復習だけ',
   planReminders: 'リマインダー：{{times}}',
   planNoReminders: 'リマインダーなし',
   scheduleTitle: '1日の学習時間（目安）',
-  scheduleNew: '新しいカードあり',
+  scheduleNew: '新しい単語あり',
   scheduleReview: '復習だけ',
   scheduleWeeks: '1本が1週間（いちばん多い日）です。',
   whyTitle: 'このプランが効果的な理由',
@@ -126,7 +126,7 @@ export const coach: JapaneseTranslation['coach'] = {
   whyAdaptive:
     '適応的な間隔：答えるたび（もう一度・難しい・正解・簡単）に、次にカードが出る日が決まります。難しければ早めに、簡単なら後で。実際の覚え具合に合わせて予定が変わります。',
   whyPlan:
-    'このプランは、新しいカードを期限までの日に分けて、最後の数日を復習にあてます。時間はあなたのペースからの目安なので、実際には少し軽い日や重い日もあります。',
+    'このプランは、新しい単語を期限までの日に分けて、最後の数日を復習にあてます。時間はあなたのペースからの目安なので、実際には少し軽い日や重い日もあります。',
   whyHonest:
     'どんな方法でも、すべての単語を覚えられると約束はできません。でも、短い学習を毎日続けることが、いちばんの近道です。',
   startPlan: 'このプランで始める',

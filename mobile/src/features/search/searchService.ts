@@ -22,6 +22,8 @@ export function browseLibrary(
     state: row.state,
     due: row.due,
     lapses: row.lapses,
+    stability: row.stability,
+    lastReview: row.lastReview,
     card: row.card,
   }));
   const folderNames = listActiveFolderNames(db, language);

@@ -1,13 +1,17 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
+import { showToast } from '@/lib/toast';
 import colors from '@/theme/colors';
 
 import { isAdaptive } from '../goalService';
-import { useGoalActions, useGoalProgress } from '../useGoals';
+import { useCelebration, useGoalActions, useGoalProgress, useLastAchievement } from '../useGoals';
+import { ContinueLearning } from './ContinueLearning';
 import { FinalCheckSection } from './FinalCheckSection';
+import { GoalAchieved } from './GoalAchieved';
 import { useFormatDay } from './useFormatDay';
 import { usePlaceName } from './usePlaceName';
 
@@ -46,6 +50,31 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
   const progress = useGoalProgress();
   const { end, resume } = useGoalActions();
   const place = usePlaceName(progress);
+  const { celebration, done } = useCelebration();
+  const achievement = useLastAchievement();
+
+  // 90% and 95%: a short note, once; the card stays as it is.
+  useEffect(() => {
+    if (celebration && celebration.milestone < 100) {
+      showToast(t(celebration.milestone === 90 ? 'goals.milestone90' : 'goals.milestone95'));
+      done(celebration);
+    }
+  }, [celebration, done, t]);
+
+  // 100%: the goal was achieved (it is no longer current). Shown until closed, also after a
+  // restart; then a new goal is one tap away.
+  if (celebration?.milestone === 100) {
+    return (
+      <GoalAchieved
+        words={celebration.words}
+        onNext={() => {
+          done(celebration);
+          openCoach();
+        }}
+        onClose={() => done(celebration)}
+      />
+    );
+  }
 
   if (!progress) {
     return (
@@ -72,6 +101,14 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
             </Text>
           </View>
         ) : null}
+        {achievement ? (
+          <View className="flex-row items-center gap-2">
+            <Ionicons name="trophy-outline" size={16} color={colors.inkMuted} />
+            <Text testID="last-achieved" className="text-sm text-inkMuted">
+              {t('goals.lastAchieved', { date: formatDay(achievement.completedOn) })}
+            </Text>
+          </View>
+        ) : null}
       </Pressable>
     );
   }
@@ -91,23 +128,21 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
         : adaptive
           ? plan.status === 'all-started'
             ? t('goals.adaptiveAllStarted')
-            : t('goals.startedOf', {
-                started: counts.total - counts.notStarted,
-                total: counts.total,
-              })
+            : null
           : plan.status === 'all-started' && goal.deadline
             ? t('goals.allStarted', { date: formatDay(goal.deadline) })
             : behind
               ? t('goals.behindShort')
               : t('goals.onTrack');
-  // Only what can't wait for the goal's screen: a deleted place, a pause, an ended goal.
-  const action = placesGone
-    ? { label: t('goals.end'), onPress: end }
+  // Only what can't wait for the goal's screen: a deleted place, a pause, a deadline passed
+  // without the goal achieved (keep going with the same words and daily time, or a new goal).
+  const actions = placesGone
+    ? [{ label: t('goals.end'), onPress: end }]
     : paused
-      ? { label: t('goals.resume'), onPress: resume }
+      ? [{ label: t('goals.resume'), onPress: resume }]
       : ended
-        ? { label: t('goals.newGoal'), onPress: openCoach }
-        : null;
+        ? [{ label: t('goals.newGoal'), onPress: openCoach }]
+        : [];
 
   return (
     <View testID="goal-card" className="gap-3 rounded-2xl bg-surface p-4">
@@ -144,30 +179,40 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
         <View className="gap-1.5">
           <LearnedBar learned={counts.established} total={counts.total} />
           <View className="flex-row items-start justify-between gap-3">
-            <Text testID="goal-learned" className="text-sm text-inkMuted">
+            <Text testID="goal-learned" className="text-sm text-ink">
               {t('goals.learnedOf', { learned: counts.established, total: counts.total })}
             </Text>
-            <Text
-              testID="goal-status"
-              className={`shrink text-right text-sm ${behind ? 'text-danger' : 'text-inkMuted'}`}
-            >
-              {statusText}
-            </Text>
+            {statusText ? (
+              <Text
+                testID="goal-status"
+                className={`shrink text-right text-sm ${behind ? 'text-danger' : 'text-inkMuted'}`}
+              >
+                {statusText}
+              </Text>
+            ) : null}
           </View>
+          <Text testID="goal-started" className="text-sm text-inkMuted">
+            {t('goals.startedOf', {
+              started: counts.total - counts.notStarted,
+              total: counts.total,
+            })}
+          </Text>
         </View>
       </Pressable>
 
       <FinalCheckSection progress={progress} />
 
-      {action ? (
+      {ended && !placesGone ? <ContinueLearning minutesPerDay={goal.minutesPerDay} /> : null}
+      {actions.map((action) => (
         <Pressable
+          key={action.label}
           onPress={action.onPress}
           accessibilityRole="button"
-          className="items-center rounded-xl bg-field py-3 active:opacity-70"
+          className="items-center gap-0.5 rounded-xl bg-field px-3 py-3 active:opacity-70"
         >
           <Text className="text-base font-semibold text-ink">{action.label}</Text>
         </Pressable>
-      ) : null}
+      ))}
     </View>
   );
 }

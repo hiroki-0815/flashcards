@@ -123,7 +123,7 @@ test('the Inbox has its own link; Japanese texts follow the app language', async
   expect(only).toHaveLength(1);
   expect(only[0].content).toEqual({
     title: '学習の時間です',
-    body: '新しいカード10枚・復習0枚・約4分',
+    body: '新しい単語10語・復習0語・約4分',
     data: { url: '/study/session?folder=inbox' },
   });
 });

@@ -10,3 +10,6 @@ export const answerFeedback = () => quietly(Haptics.impactAsync(Haptics.ImpactFe
 /** The session is over (done or time up). */
 export const sessionEndFeedback = () =>
   quietly(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
+/** A goal achieved. */
+export const achievementFeedback = () =>
+  quietly(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));

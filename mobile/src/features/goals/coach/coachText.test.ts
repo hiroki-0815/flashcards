@@ -78,7 +78,7 @@ test("dates use the app's format; times are joined in the app's language", () =>
     "I'll remind you at 07:30, 18:00 on days with cards to study.",
   );
   expect(coachText(times, i18n.getFixedT('ja'), formatDay)).toBe(
-    '学習するカードがある日の07:30、18:00にお知らせします。',
+    '学習する単語がある日の07:30、18:00にお知らせします。',
   );
 });
 

@@ -1,6 +1,6 @@
 // Task 7B.1 on the real screens: set a goal from Today, see today's plan, study it, edit and
 // remove it. Real router and SQLite database; time is controlled through '@/lib/clock'.
-import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react-native';
 import { sql } from 'drizzle-orm';
 import { Stack } from 'expo-router';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
@@ -16,11 +16,11 @@ import type { Db } from '@/db/types';
 import { createCard, getCard } from '@/features/cards/cardService';
 import { createFolder, deleteFolder } from '@/features/library/folderService';
 import { setLearningLanguage, setSessionMinutes } from '@/features/settings/settingsService';
-import { gradeCard } from '@/features/study/reviewService';
+import { getProgress, gradeCard } from '@/features/study/reviewService';
 import { endSession, saveSessionProgress } from '@/features/study/studySessionService';
 import { listCardsWithProgress } from '@/features/study/studyQueueRepository';
 import '@/lib/i18n';
-import { getToastMessage } from '@/lib/toast';
+import { getToastMessage, showToast } from '@/lib/toast';
 
 import { addDays, toDayKey } from './goalPlan';
 import { getGoal, pauseGoal, saveGoal } from './goalService';
@@ -129,7 +129,7 @@ test('setting a goal: pick a folder, 2 weeks, see the daily number, save', async
   });
   const card = within(screen.getByTestId('goal-card'));
   expect(card.getByTestId('goal-place')).toHaveTextContent('駅');
-  expect(card.getByTestId('goal-learned')).toHaveTextContent('0 of 50 words learned');
+  expect(card.getByTestId('goal-learned')).toHaveTextContent('Memory established: 0 of 50');
   expect(card.getByTestId('goal-status')).toHaveTextContent('On track');
   // The goal's 5 new words a day are today's list.
   expect(screen.getByTestId('today-left')).toHaveTextContent('5 words left today');
@@ -192,7 +192,7 @@ test("today's list carries the goal's share; there is one study button, not one 
   expect(screen.getByTestId('today-left')).toHaveTextContent('2 words left today');
   expect(screen.queryByRole('button', { name: 'Study goal' })).toBeNull();
   // Started once is not learned yet.
-  expect(screen.getByTestId('goal-learned')).toHaveTextContent('0 of 10 words learned');
+  expect(screen.getByTestId('goal-learned')).toHaveTextContent('Memory established: 0 of 10');
 
   await press('Continue studying');
   expect(screen).toHavePathname('/study/session');
@@ -223,13 +223,16 @@ test('falling behind shows the new daily number', async () => {
   expect(screen.getByTestId('today-left')).toHaveTextContent('6 words left today');
 });
 
-test('after the deadline the card shows the result and offers a new goal', async () => {
+test('after the deadline the card shows the result and offers to continue or set a new goal', async () => {
   const cards = addCards(3, null);
   saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: today }, T0);
   gradeCard(db, cards[0].id, 'easy', T0);
   mockClock.ms = new Date(2026, 11, 5, 9).getTime();
   await openToday();
-  expect(screen.getByTestId('goal-status')).toHaveTextContent(/Goal ended: you learned \d of 3\./);
+  expect(screen.getByTestId('goal-status')).toHaveTextContent(
+    'Goal period over: memory established for 0 of 3 words.',
+  );
+  expect(screen.getByRole('button', { name: /^Continue learning/ })).toBeOnTheScreen();
   await press('New goal');
   expect(screen).toHavePathname('/coach'); // new goals are made with the Study Coach
 });
@@ -711,8 +714,8 @@ describe('goal details (unified study, U4)', () => {
     expect(screen.getByTestId('details-minutes')).toHaveTextContent(
       /^About \d+ minutes? remaining$/,
     );
-    expect(screen.getByTestId('details-learned')).toHaveTextContent('0 of 10 words learned');
-    expect(screen.getByTestId('details-started')).toHaveTextContent('Started 1 of 10');
+    expect(screen.getByTestId('details-learned')).toHaveTextContent('Memory established: 0 of 10');
+    expect(screen.getByTestId('details-started')).toHaveTextContent('First studied: 1 of 10');
     // One bar a day from today to the deadline.
     expect(screen.getAllByTestId('schedule-bar', { includeHiddenElements: true })).toHaveLength(5);
   });
@@ -753,7 +756,7 @@ describe('goal details (unified study, U4)', () => {
     await openDetails();
     expect(screen.getByTestId('details-deadline')).toHaveTextContent('by Fri, Dec 4');
     expect(screen.getByTestId('details-status')).toHaveTextContent(
-      /Goal ended: you learned \d of 3\./,
+      /Goal period over: memory established for \d of 3 words\./,
     );
     expect(screen.queryByTestId('details-schedule')).toBeNull();
     expect(screen.queryByTestId('details-new')).toBeNull();
@@ -781,7 +784,7 @@ describe('a goal with fewer words (C8)', () => {
   test('the goal card and its details say how many of the words it covers', async () => {
     await openToday();
     expect(screen.getByTestId('goal-words')).toHaveTextContent('Focusing on 4 of 10 words');
-    expect(screen.getByTestId('goal-learned')).toHaveTextContent('0 of 4 words learned');
+    expect(screen.getByTestId('goal-learned')).toHaveTextContent('Memory established: 0 of 4');
     await fireEvent.press(screen.getByTestId('goal-place'));
     await act(async () => {});
     expect(screen.getByTestId('details-words')).toHaveTextContent('Focusing on 4 of 10 words');
@@ -868,14 +871,14 @@ describe('an adaptive goal (C9)', () => {
     addCards(120, station);
   });
 
-  test('Today: the estimate, not a deadline; words started and learned; one study button', async () => {
+  test('Today: the estimate, not a deadline; first studied and memory established; one study button', async () => {
     const journey = saveJourney();
     await openToday();
     expect(screen.getByTestId('goal-date')).toHaveTextContent(
-      `Every word started by about ${fmt(journey.finishOn!)}`,
+      `Every word first studied by about ${fmt(journey.finishOn!)}`,
     );
-    expect(screen.getByTestId('goal-status')).toHaveTextContent('Started 0 of 120');
-    expect(screen.getByTestId('goal-learned')).toHaveTextContent('0 of 120 words learned');
+    expect(screen.getByTestId('goal-started')).toHaveTextContent('First studied: 0 of 120');
+    expect(screen.getByTestId('goal-learned')).toHaveTextContent('Memory established: 0 of 120');
     expect(screen.queryByText(/On track|behind/i)).toBeNull();
     expect(screen.getAllByRole('button', { name: /^(Start|Continue) studying$/ })).toHaveLength(1);
   });
@@ -886,13 +889,13 @@ describe('an adaptive goal (C9)', () => {
     await fireEvent.press(screen.getByTestId('goal-place'));
     await act(async () => {});
     expect(screen.getByTestId('details-deadline')).toHaveTextContent(
-      `Every word started by about ${fmt(journey.finishOn!)}`,
+      `Every word first studied by about ${fmt(journey.finishOn!)}`,
     );
     expect(screen.getByTestId('details-step1')).toHaveTextContent(
-      `Step 1 · by Thu, Dec 10: about ${journey.milestoneWords} words started`,
+      `Step 1 · by Thu, Dec 10: about ${journey.milestoneWords} words first studied`,
     );
     expect(screen.getByTestId('details-step2')).toHaveTextContent(
-      `Step 2 · about ${fmt(journey.finishOn!)}: all 120 words started`,
+      `Step 2 · about ${fmt(journey.finishOn!)}: all 120 words first studied`,
     );
     expect(screen.queryByText(/days? left/)).toBeNull();
     expect(screen.queryByText(/final check/i)).toBeNull();
@@ -906,7 +909,7 @@ describe('an adaptive goal (C9)', () => {
     );
     await openToday();
     expect(screen.getByTestId('goal-date')).toHaveTextContent(
-      'A date for every word will follow as you study',
+      'A date for first studying every word will follow as you study',
     );
     await fireEvent.press(screen.getByTestId('goal-place'));
     await act(async () => {});
@@ -920,7 +923,7 @@ describe('an adaptive goal (C9)', () => {
     await openToday();
     await openSavedGoalForm();
     expect(screen.getByTestId('goal-adaptive')).toHaveTextContent(
-      `Every word started by about ${fmt(journey.finishOn!)}` +
+      `Every word first studied by about ${fmt(journey.finishOn!)}` +
         'Your plan adjusts itself as you study: reviews come first, and new words are added as your daily time allows.',
     );
     expect(screen.queryByTestId('goal-deadline')).toBeNull();
@@ -956,5 +959,211 @@ describe('an adaptive goal (C9)', () => {
     expect(screen.queryByTestId('goal-adaptive')).toBeNull();
     expect(screen.getByTestId('goal-deadline')).toBeTruthy();
     expect(screen.getByRole('switch')).toBeTruthy();
+  });
+});
+
+describe('goal completion on Today (C10)', () => {
+  let station: string;
+  /** Words whose memory is established (answered "good" whenever due, from early autumn). */
+  function established(n: number, prefix = '駅') {
+    const start = new Date(2026, 8, 1, 9);
+    const ids = Array.from(
+      { length: n },
+      (_, i) => createCard(db, { term: `${prefix}${i}`, folderId: station }, start).id,
+    );
+    let at = start;
+    for (let i = 0; i < 20; i++) {
+      for (const id of ids) gradeCard(db, id, 'good', at);
+      const p = getProgress(db, ids[0], at);
+      if (p.state === 2 && p.stability >= 21) return { ids, at };
+      at = new Date(Math.max(p.due.getTime(), at.getTime() + 60_000));
+    }
+    throw new Error('memory never established');
+  }
+  const goalOn = (at: Date) => {
+    mockClock.ms = at.getTime();
+    saveGoal(
+      db,
+      'ja',
+      { scopes: [{ kind: 'folder', folderId: station }], deadline: addDays(toDayKey(at), 30) },
+      at,
+    );
+  };
+  /**
+   * Today, opened: reading today's list may complete the goal; the test database does not
+   * announce its own writes, so the change is announced here (as the app's database does).
+   */
+  const showToday = async () => {
+    await openToday();
+    await databaseChanged('study_plans');
+  };
+  /** A restart: everything unmounted, then Today opened again on the same database. */
+  const reopenToday = async () => {
+    await cleanup();
+    await showToday();
+  };
+  beforeEach(() => {
+    station = createFolder(db, '駅', new Date(2026, 8, 1)).id;
+  });
+
+  test('every word established: Today celebrates once, still with one study button', async () => {
+    const { at } = established(4);
+    goalOn(at);
+    await showToday();
+    expect(screen.getByText('Goal achieved!')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Memory established for all 4 words. Your reviews will keep them fresh.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByTestId('goal-card')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /studying$|Extra practice/ })).toHaveLength(1);
+    await press('Close');
+    await databaseChanged('study_plans');
+    expect(screen.queryByTestId('goal-achieved')).toBeNull();
+    // A new goal is one tap away, and the achievement stays.
+    expect(screen.getByTestId('set-goal')).toBeOnTheScreen();
+    expect(screen.getByTestId('last-achieved')).toHaveTextContent(/^Last goal achieved on /);
+    await reopenToday();
+    expect(screen.queryByTestId('goal-achieved')).toBeNull();
+  });
+
+  test('"Set your next goal" opens the Study Coach and ends the celebration', async () => {
+    const { at } = established(3);
+    goalOn(at);
+    await showToday();
+    await press('Set your next goal');
+    expect(screen).toHavePathname('/coach');
+    expect(getGoal(db, 'ja')).toBeNull();
+    await reopenToday();
+    expect(screen.queryByTestId('goal-achieved')).toBeNull();
+  });
+
+  test('not closed yet: the celebration is still there after a restart', async () => {
+    const { at } = established(3);
+    goalOn(at);
+    await showToday();
+    expect(screen.getByTestId('goal-achieved')).toBeOnTheScreen();
+    await reopenToday();
+    expect(screen.getByTestId('goal-achieved')).toBeOnTheScreen();
+  });
+
+  test('completed while Today is open: the celebration appears after the answer', async () => {
+    const { ids, at } = established(3);
+    const late = new Date(at.getTime() + 120 * DAY); // recall below 85%: not established now
+    for (const id of ids.slice(1)) gradeCard(db, id, 'good', late);
+    goalOn(late);
+    await showToday();
+    expect(screen.getByTestId('goal-card')).toBeOnTheScreen();
+    expect(screen.queryByTestId('goal-achieved')).toBeNull();
+    gradeCard(db, ids[0], 'good', late);
+    await databaseChanged('review_states', 'review_logs');
+    await databaseChanged('study_plans');
+    expect(screen.getByTestId('goal-achieved')).toBeOnTheScreen();
+  });
+
+  test('90%: a short note once, the goal card stays; not again after a restart', async () => {
+    const { at } = established(9);
+    const extra = createCard(db, { term: '新', folderId: station }, at);
+    gradeCard(db, extra.id, 'good', at);
+    goalOn(at);
+    await showToday();
+    await databaseChanged('study_plans');
+    expect(getToastMessage()).toBe("90% of your goal's words: memory established.");
+    expect(screen.getByTestId('goal-card')).toBeOnTheScreen();
+    expect(screen.getByTestId('goal-learned')).toHaveTextContent('Memory established: 9 of 10');
+    expect(screen.getByTestId('goal-started')).toHaveTextContent('First studied: 10 of 10');
+    // Shown and recorded: after a restart there is nothing left to celebrate.
+    showToast('-');
+    await reopenToday();
+    await databaseChanged('study_plans');
+    expect(getToastMessage()).toBe('-');
+    expect(
+      db.get<{ celebrated: number }>(
+        sql`SELECT celebrated_milestone AS celebrated FROM study_plans WHERE status = 'active'`,
+      ),
+    ).toEqual({ celebrated: 90 });
+  });
+
+  test('the achievement stays when memory weakens later; the words keep coming back for review', async () => {
+    const { ids, at } = established(3);
+    goalOn(at);
+    await showToday();
+    await press('Close');
+    const later = new Date(at.getTime() + DAY);
+    mockClock.ms = later.getTime();
+    for (const id of ids) gradeCard(db, id, 'again', later);
+    mockClock.ms = later.getTime() + DAY; // the forgotten words come back the next day
+    await reopenToday();
+    expect(screen.getByTestId('last-achieved')).toBeOnTheScreen();
+    expect(screen.queryByTestId('goal-achieved')).toBeNull();
+    expect(screen.getByTestId('today-left')).toHaveTextContent('3 words left today');
+  });
+});
+
+describe('continue learning after the deadline (C10)', () => {
+  test('keeps the words, the original date and the daily time; no new deadline', async () => {
+    const station = createFolder(db, '駅', T0);
+    addCards(30, station.id);
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: [{ kind: 'folder', folderId: station.id }],
+        deadline: addDays(today, 2),
+        minutesPerDay: 10,
+      },
+      T0,
+    );
+    mockClock.ms = T0.getTime() + 5 * DAY;
+    await openToday();
+    await press(/^Continue learning/);
+    await databaseChanged('study_plans'); // the goal saved
+    await databaseChanged('study_plans'); // its day worked out by today's list (the estimate)
+    expect(getToastMessage()).toBe('Continuing at 10 min a day.');
+    expect(getGoal(db, 'ja')).toMatchObject({
+      deadline: null,
+      milestoneOn: addDays(today, 2),
+      minutesPerDay: 10,
+      status: 'active',
+    });
+    expect(getGoal(db, 'ja')!.words).toHaveLength(30);
+    expect(screen.getByTestId('goal-date')).toHaveTextContent(
+      /^Every word first studied by about /,
+    );
+    expect(screen.queryByRole('button', { name: /^Continue learning/ })).toBeNull();
+  });
+
+  test('a goal without a daily time asks how much time there is; nothing changes until picked', async () => {
+    addCards(5, null);
+    saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: today }, T0);
+    mockClock.ms = T0.getTime() + 3 * DAY;
+    await openToday();
+    expect(screen.getByRole('button', { name: /^Continue learning/ })).toHaveTextContent(
+      "Continue learningKeep going with the words left at your own daily time. There's no new deadline.",
+    );
+    await press(/^Continue learning/);
+    expect(screen.getByTestId('continue-minutes')).toHaveTextContent(
+      /^How much time can you study a day\?5 min10 min15 min20 min30 min45 min60 min$/,
+    );
+    expect(getGoal(db, 'ja')).toMatchObject({ deadline: today, minutesPerDay: null });
+    await press('20 min');
+    expect(getGoal(db, 'ja')).toMatchObject({
+      deadline: null,
+      milestoneOn: today,
+      minutesPerDay: 20,
+    });
+    expect(getToastMessage()).toBe('Continuing at 20 min a day.');
+  });
+
+  test('on the goal screen too: the saved daily time is used in one tap', async () => {
+    addCards(5, null);
+    saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: today, minutesPerDay: 30 }, T0);
+    mockClock.ms = T0.getTime() + 3 * DAY;
+    await openToday();
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    expect(screen.getByTestId('details-place')).toBeOnTheScreen();
+    await press(/^Continue learning/);
+    expect(screen.queryByTestId('continue-minutes')).toBeNull();
+    expect(getGoal(db, 'ja')).toMatchObject({ deadline: null, minutesPerDay: 30 });
   });
 });

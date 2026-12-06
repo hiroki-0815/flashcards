@@ -7,8 +7,13 @@ import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 
 import { toDayKey, type DayKey } from './goalPlan';
-import { findUncelebratedPlan, markPlanCelebrated, raisePlanMilestone } from './goalRepository';
-import { countsForGoal, getGoal, saveGoal, goalCards } from './goalService';
+import {
+  findLastCompletedPlan,
+  findUncelebratedPlan,
+  markPlanCelebrated,
+  raisePlanMilestone,
+} from './goalRepository';
+import { countsForGoal, getGoal, goalCards, saveGoal, toGoal } from './goalService';
 
 /** Shares of the goal's words with memory established that are celebrated, in %. */
 export const MEMORY_MILESTONES = [90, 95, 100] as const;
@@ -44,15 +49,29 @@ export function checkGoalCompletion(
   return milestone;
 }
 
-/** A milestone to celebrate: the highest reached and not yet celebrated. */
-export type Celebration = { planId: string; milestone: MemoryMilestone };
+/** A milestone to celebrate: the highest reached and not yet celebrated, and the goal's words. */
+export type Celebration = { planId: string; milestone: MemoryMilestone; words: number };
 
 /** The milestone to celebrate now, or null. Skipped ones (a jump from 0 to 100) are not shown. */
 export function getCelebration(db: Db, language: LearningLanguage): Celebration | null {
   const row = findUncelebratedPlan(db, language);
   if (!row) return null;
   const milestone = MEMORY_MILESTONES.find((m) => m === row.memoryMilestone);
-  return milestone ? { planId: row.id, milestone } : null;
+  const goal = toGoal(db, row);
+  if (!milestone || !goal) return null;
+  return { planId: row.id, milestone, words: goalCards(db, language, goal).length };
+}
+
+/**
+ * The last goal achieved: the day it was completed. Stored when it happened, so it stays even
+ * if the words' memory weakens later.
+ */
+export function getLastAchievement(
+  db: Db,
+  language: LearningLanguage,
+): { completedOn: DayKey } | null {
+  const row = findLastCompletedPlan(db, language);
+  return row?.endedAt ? { completedOn: toDayKey(row.endedAt) } : null;
 }
 
 /** After showing a celebration: it (and every lower milestone) is never shown again. */

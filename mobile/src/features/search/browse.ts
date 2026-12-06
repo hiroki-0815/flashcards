@@ -1,10 +1,14 @@
 // Filtering and sorting the library for the Search tab. Pure: no database or React.
-import { startOfNextLocalDay } from '@/features/study/queue';
+import { isMemoryEstablished } from '@/features/study/memory';
 import { searchKey } from '@/lib/text';
 
 import { matchCards, type Searchable } from './matchCards';
 
-export const STATUS_FILTERS = ['all', 'new', 'learning', 'learned', 'due'] as const;
+/**
+ * Status filters: every word is in exactly one of new (never studied), learning (studied, memory
+ * not established yet, or no longer) and established ("memory established", study/memory.ts).
+ */
+export const STATUS_FILTERS = ['all', 'new', 'learning', 'established'] as const;
 export type StatusFilter = (typeof STATUS_FILTERS)[number];
 
 /** 'relevance' only applies while there is a query. */
@@ -16,8 +20,11 @@ export type FolderFilter = 'all' | string | null;
 
 export type BrowseItem = Searchable & {
   folderId: string | null;
-  /** ts-fsrs state: 0 New, 1 Learning, 2 Review (learned), 3 Relearning. */
+  /** ts-fsrs state: 0 New, 1 Learning, 2 Review (long-term), 3 Relearning. */
   state: number;
+  /** FSRS memory stability (days) and the last answer, for "memory established". */
+  stability: number;
+  lastReview: Date | null;
   due: Date;
   /** Times forgotten after being learned. */
   lapses: number;
@@ -44,18 +51,16 @@ export function isBrowsing({ query, status, folder }: BrowseOptions): boolean {
   return query.trim() !== '' || status !== 'all' || folder !== 'all';
 }
 
-function matchesStatus(item: BrowseItem, status: StatusFilter, endOfToday: number): boolean {
+function matchesStatus(item: BrowseItem, status: StatusFilter, now: Date): boolean {
   switch (status) {
     case 'all':
       return true;
     case 'new':
       return item.state === 0;
     case 'learning':
-      return item.state === 1 || item.state === 3;
-    case 'learned':
-      return item.state === 2;
-    case 'due':
-      return item.state !== 0 && item.due.getTime() < endOfToday;
+      return item.state !== 0 && !isMemoryEstablished(item, now);
+    case 'established':
+      return isMemoryEstablished(item, now);
   }
 }
 
@@ -83,10 +88,9 @@ export function browse<T extends BrowseItem>(
   ),
 ): T[] {
   if (!isBrowsing(options)) return [];
-  const endOfToday = startOfNextLocalDay(now).getTime();
   const filtered = items.filter(
     (item) =>
-      matchesStatus(item, options.status, endOfToday) &&
+      matchesStatus(item, options.status, now) &&
       (options.folder === 'all' ||
         (options.folder === null
           ? item.folderId === null
