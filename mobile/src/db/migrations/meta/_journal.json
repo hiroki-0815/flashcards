@@ -78,6 +78,13 @@
       "when": 1796393393129,
       "tag": "0010_session_purpose",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796534037476,
+      "tag": "0011_hot_la_nuit",
+      "breakpoints": true
     }
   ]
 }

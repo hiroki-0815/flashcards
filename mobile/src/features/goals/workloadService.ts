@@ -7,7 +7,8 @@ import type { StudyScope } from '@/features/study/studyScope';
 
 import { toDayKey, type DayKey } from './goalPlan';
 import { listAnswersSince, listStartedProgress } from './goalRepository';
-import { countsFor, getGoal, previewDailyNew } from './goalService';
+import { cardsOf, countsForGoal, getGoal, previewDailyNew, type GoalCards } from './goalService';
+import { pickGoalWords } from './goalWords';
 import { checkFeasibility, type Feasibility } from './feasibility';
 import {
   estimatePace,
@@ -21,7 +22,7 @@ import {
 /** How far back answers tell the learner's pace. */
 const PACE_DAYS = 30;
 
-type GoalShape = { scopes: StudyScope[]; deadline: DayKey; startedOn?: DayKey };
+type GoalShape = GoalCards & { deadline: DayKey; startedOn?: DayKey };
 
 /** How fast this learner studies, from the last 30 days of answers. */
 export function learnerPace(db: Db, language: LearningLanguage, now: Date): Pace {
@@ -36,7 +37,7 @@ export function workloadInput(
   goal: GoalShape,
   now: Date,
 ): WorkloadInput {
-  const counts = countsFor(db, language, goal.scopes, now);
+  const counts = countsForGoal(db, language, goal, now);
   const started = listStartedProgress(db, language).map(
     ({ cardId: _cardId, updatedAt: _updatedAt, ...progress }) => progress,
   );
@@ -104,7 +105,7 @@ export type GoalPreview = {
 export function previewGoal(
   db: Db,
   language: LearningLanguage,
-  goal: { scopes: StudyScope[]; deadline: DayKey; minutesPerDay: number | null },
+  goal: GoalCards & { deadline: DayKey; minutesPerDay: number | null },
   now: Date = new Date(),
 ): GoalPreview {
   const { total, dailyNew } = previewDailyNew(db, language, goal, now);
@@ -118,4 +119,48 @@ export function previewGoal(
     feasibility: checkFeasibility(input, goal.minutesPerDay),
     days: forecast.days,
   };
+}
+
+/** A smaller goal that fits the learner's time: its words, and what the plan then looks like. */
+export type FewerWords = {
+  /** The goal's words (every started word of the places, then the new words that fit). */
+  words: string[];
+  /** Of them, never studied yet: the new words the plan brings. */
+  newWords: number;
+  /** Words in the places ("40 of 100": the 100). */
+  wordsInPlaces: number;
+  /** The plan with these exact words. */
+  preview: GoalPreview;
+};
+
+/**
+ * A smaller goal for the same places, deadline and minutes, or null when fewer words would not
+ * help (the goal already fits, there is no time even for one new word, or every word is
+ * already started). The words are picked, then checked with the same forecast as any goal, so
+ * what is offered is what will be saved, and it fits.
+ */
+export function fewerWordsThatFit(
+  db: Db,
+  language: LearningLanguage,
+  goal: { scopes: StudyScope[]; deadline: DayKey; minutesPerDay: number | null },
+  now: Date = new Date(),
+): FewerWords | null {
+  if (goal.minutesPerDay === null) return null;
+  const full = checkGoal(db, language, { ...goal, words: null }, now);
+  if (full.fits) return null;
+  const rows = cardsOf(db, language, goal.scopes).map((row) => ({
+    id: row.card.id,
+    state: row.state,
+    createdAt: row.card.createdAt,
+  }));
+  const notStarted = rows.filter((row) => row.state === 0).length;
+  // The forecast's estimate, confirmed below with the actual words (a few steps at most).
+  for (let n = Math.min(full.cardsThatFit, notStarted - 1); n > 0; n--) {
+    const words = pickGoalWords(rows, n);
+    const preview = previewGoal(db, language, { ...goal, words }, now);
+    if (preview.feasibility.fits) {
+      return { words, newWords: n, wordsInPlaces: rows.length, preview };
+    }
+  }
+  return null;
 }

@@ -1,8 +1,10 @@
 // Study goals (core layer, Phase 7B): one current plan per learning language, e.g. "the
 // station folder by Dec 18". Stored in study_plans / study_plan_targets. A goal never changes
-// cards or their progress (FSRS); it only paces new cards and, later, reminders.
+// cards or their progress (FSRS); it only paces new cards and, later, reminders. A goal covers
+// whole folders, or (C8) only some of their words, listed in study_plan_cards: a goal that fits
+// the learner's time when the folders hold more than that.
 import { newId } from '@/db/ids';
-import type { LearningLanguage, PlanStatus } from '@/db/schema';
+import type { LearningLanguage, PlanScope, PlanStatus } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { getFolder } from '@/features/library/folderService';
 import { NEW_WORDS_PER_DAY } from '@/features/study/dailyPlan';
@@ -10,6 +12,7 @@ import { startOfLocalDay } from '@/features/study/queue';
 import {
   listCardsFirstStudiedSince,
   listCardsWithProgress,
+  listCardsWithProgressByIds,
   type CardWithProgress,
 } from '@/features/study/studyQueueRepository';
 import { scopeFolders, type StudyScope } from '@/features/study/studyScope';
@@ -26,7 +29,9 @@ import {
 import {
   findCurrentPlan,
   insertPlan,
+  listPlanCardIds,
   listPlanTargets,
+  replacePlanCards,
   replacePlanTargets,
   updatePlan,
   type PlanRow,
@@ -38,6 +43,11 @@ export type StudyGoal = {
   status: Extract<PlanStatus, 'active' | 'paused'>;
   /** What the goal covers (one or more places; overlapping cards count once). */
   scopes: StudyScope[];
+  /**
+   * Only these words of the places (a goal with fewer words), or null: every word of them.
+   * A listed word stays in the goal wherever it moves; a deleted one drops out.
+   */
+  words: string[] | null;
   /** The last day of the goal (included). */
   deadline: DayKey;
   /** The plan's first day: when it was set, changed or resumed. */
@@ -49,6 +59,11 @@ export type StudyGoal = {
 
 export type GoalInput = {
   scopes: StudyScope[];
+  /**
+   * Only these words (from fewerWordsThatFit), or null for every word of the places.
+   * Left out: a goal already covering some words keeps them while its places stay the same.
+   */
+  words?: string[] | null;
   deadline: DayKey;
   minutesPerDay?: number | null;
   reminderTimes?: string[];
@@ -65,7 +80,12 @@ export type GoalProgress = {
   placesGone: boolean;
   counts: GoalCounts;
   plan: GoalPlan;
+  /** Words in the goal's places now ("40 of 100 words": the 100). Equals counts.total for a whole-folder goal. */
+  wordsInPlaces: number;
 };
+
+/** A goal's shape, saved or not: its places and, for a smaller goal, its words. */
+export type GoalCards = { scopes: StudyScope[]; words?: string[] | null };
 
 /** Review state 2 = Review (the long-term stage; same as "learned" on Today). */
 const LEARNED_STATE = 2;
@@ -89,6 +109,9 @@ const toTarget = (planId: string, scope: StudyScope, now: Date) => ({
   updatedAt: now,
 });
 
+/** The database has no CHECK on `scope`: anything but 'words' (e.g. edited by hand) is a whole-folder goal. */
+const scopeOf = (row: PlanRow): PlanScope => (row.scope === 'words' ? 'words' : 'folders');
+
 function toGoal(db: Db, row: PlanRow): StudyGoal | null {
   // Days were checked when saved; a damaged row (e.g. edited by hand) reads as no goal.
   if (!fromDayKey(row.deadline) || !fromDayKey(row.startedOn)) return null;
@@ -96,6 +119,7 @@ function toGoal(db: Db, row: PlanRow): StudyGoal | null {
     id: row.id,
     status: row.status as StudyGoal['status'],
     scopes: listPlanTargets(db, row.id).map(toScope),
+    words: scopeOf(row) === 'words' ? listPlanCardIds(db, row.id) : null,
     deadline: row.deadline,
     startedOn: row.startedOn,
     minutesPerDay: row.minutesPerDay,
@@ -133,13 +157,41 @@ export function cardsOf(
   return [...byId.values()];
 }
 
+/**
+ * A goal's words with progress: the listed words (active cards of the language) for a smaller
+ * goal, else every card of its places. Every reader of a goal's words goes through here.
+ */
+export function goalCards(db: Db, language: LearningLanguage, goal: GoalCards): CardWithProgress[] {
+  return goal.words
+    ? listCardsWithProgressByIds(db, language, goal.words)
+    : cardsOf(db, language, goal.scopes);
+}
+
 export function countsFor(
   db: Db,
   language: LearningLanguage,
   scopes: StudyScope[],
   now: Date,
 ): GoalCounts {
-  const rows = cardsOf(db, language, scopes);
+  return countsOfRows(db, language, cardsOf(db, language, scopes), now);
+}
+
+/** The counts of a goal's words (see goalCards). */
+export function countsForGoal(
+  db: Db,
+  language: LearningLanguage,
+  goal: GoalCards,
+  now: Date,
+): GoalCounts {
+  return countsOfRows(db, language, goalCards(db, language, goal), now);
+}
+
+function countsOfRows(
+  db: Db,
+  language: LearningLanguage,
+  rows: CardWithProgress[],
+  now: Date,
+): GoalCounts {
   const firstToday = listCardsFirstStudiedSince(db, language, startOfLocalDay(now));
   return {
     total: rows.length,
@@ -171,6 +223,9 @@ export function saveGoal(
     throw new AppError('folder/not-found');
   }
   if (countsFor(db, language, input.scopes, now).total === 0) throw new AppError('goal/no-cards');
+  const current = findCurrentPlan(db, language);
+  const words = wordsToSave(db, language, input, current ? toGoal(db, current) : null);
+  if (words && words.length === 0) throw new AppError('goal/no-cards');
   // Programming errors, not learner input: the form only offers valid values.
   const minutes = input.minutesPerDay ?? null;
   if (minutes !== null && (!Number.isInteger(minutes) || minutes <= 0)) {
@@ -183,6 +238,7 @@ export function saveGoal(
 
   const fields = {
     status: 'active' as const,
+    scope: (words ? 'words' : 'folders') as PlanScope,
     deadline: input.deadline,
     startedOn: today,
     minutesPerDay: minutes,
@@ -200,9 +256,50 @@ export function saveGoal(
       planId,
       input.scopes.map((scope) => toTarget(planId, scope, now)),
     );
+    replacePlanCards(
+      tx,
+      planId,
+      (words ?? []).map((cardId) => ({
+        id: newId(),
+        planId,
+        cardId,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
     return planId;
   });
-  return toGoal(db, findCurrentPlan(db, language)!) ?? { ...fields, id, scopes: input.scopes };
+  return (
+    toGoal(db, findCurrentPlan(db, language)!) ?? { ...fields, id, scopes: input.scopes, words }
+  );
+}
+
+const sameScopes = (a: StudyScope[], b: StudyScope[]) => {
+  const key = (s: StudyScope) => (s.kind === 'library' ? 'library' : `folder:${s.folderId}`);
+  const keysA = new Set(a.map(key));
+  const keysB = new Set(b.map(key));
+  return keysA.size === keysB.size && [...keysA].every((k) => keysB.has(k));
+};
+
+/**
+ * The words a goal being saved covers, or null for whole folders. Given words are kept only if
+ * they are active cards of the language (each once); left out, a smaller goal keeps its words
+ * while its places stay the same (e.g. only the deadline changed).
+ */
+function wordsToSave(
+  db: Db,
+  language: LearningLanguage,
+  input: GoalInput,
+  current: StudyGoal | null,
+): string[] | null {
+  const given =
+    input.words !== undefined
+      ? input.words
+      : current?.words && sameScopes(current.scopes, input.scopes)
+        ? current.words
+        : null;
+  if (!given) return null;
+  return listCardsWithProgressByIds(db, language, given).map((row) => row.card.id);
 }
 
 /** Pauses the goal: no daily target or reminders; FSRS reviews go on as usual. */
@@ -237,13 +334,15 @@ export function getGoalProgress(
   const goal = getGoal(db, language);
   if (!goal) return null;
   const places = goal.scopes.map((scope) => placeOf(db, scope));
-  const counts = countsFor(db, language, goal.scopes, now);
+  const counts = countsForGoal(db, language, goal, now);
   return {
     goal,
     places,
-    placesGone: places.every((place) => place.missing),
+    // Nothing left to aim at: every folder deleted, or every listed word.
+    placesGone: goal.words ? counts.total === 0 : places.every((place) => place.missing),
     counts,
     plan: planGoal(counts, goal.startedOn, goal.deadline, toDayKey(now)),
+    wordsInPlaces: goal.words ? countsFor(db, language, goal.scopes, now).total : counts.total,
   };
 }
 
@@ -273,11 +372,11 @@ export function newCardsPerDay(db: Db, language: LearningLanguage, now: Date = n
 export function previewDailyNew(
   db: Db,
   language: LearningLanguage,
-  input: { scopes: StudyScope[]; deadline: DayKey },
+  input: GoalCards & { deadline: DayKey },
   now: Date = new Date(),
 ): { total: number; dailyNew: number } {
   const today = toDayKey(now);
-  const counts = countsFor(db, language, input.scopes, now);
+  const counts = countsForGoal(db, language, input, now);
   const plan = planGoal(counts, today, input.deadline, today);
   return { total: counts.total, dailyNew: plan.dailyNew };
 }

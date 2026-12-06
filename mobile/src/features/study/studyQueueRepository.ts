@@ -38,6 +38,19 @@ export function listCardsWithProgress(
   );
 }
 
+/** The language's active cards among `ids`, with progress (deleted or unknown ids are left out). */
+export function listCardsWithProgressByIds(
+  db: DbOrTx,
+  language: LearningLanguage,
+  ids: readonly string[],
+): CardWithProgress[] {
+  if (ids.length === 0) return [];
+  const wanted = new Set(ids);
+  // The whole language's active cards, filtered here: a goal's words can be thousands of ids,
+  // more than one SQL statement may list.
+  return listCardsWithProgress(db, language, undefined).filter((row) => wanted.has(row.card.id));
+}
+
 /** How many never-studied cards of a language got their first answer since `since`. */
 export function countCardsFirstStudiedSince(
   db: DbOrTx,

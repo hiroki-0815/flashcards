@@ -7,7 +7,7 @@ import type { Card } from '@/features/cards/cardRepository';
 
 import { daysBetween, toDayKey } from './goalPlan';
 import { findLatestFinalCheck, listSessionAnswers } from './goalRepository';
-import { cardsOf, getGoal, type StudyGoal } from './goalService';
+import { getGoal, goalCards, type StudyGoal } from './goalService';
 
 export type FinalCheckResult = {
   /** Cards in the check. */
@@ -21,14 +21,16 @@ export type FinalCheckResult = {
 
 /** The final check is offered from the goal's last day on (while the goal is current). */
 export function finalCheckOpen(goal: StudyGoal, now: Date): boolean {
-  return goal.finalCheck && goal.status === 'active' && daysBetween(toDayKey(now), goal.deadline) <= 0;
+  return (
+    goal.finalCheck && goal.status === 'active' && daysBetween(toDayKey(now), goal.deadline) <= 0
+  );
 }
 
 /** The goal's cards for its final check: each once, oldest added first. */
 export function getFinalCheckCards(db: Db, language: LearningLanguage, planId: string): Card[] {
   const goal = getGoal(db, language);
   if (!goal || goal.id !== planId) return [];
-  return cardsOf(db, language, goal.scopes)
+  return goalCards(db, language, goal)
     .map((row) => row.card)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
 }

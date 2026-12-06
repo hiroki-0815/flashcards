@@ -4,7 +4,7 @@ import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import type { Card } from '@/features/cards/cardRepository';
 import { listAnswersSince } from '@/features/goals/goalRepository';
-import { cardsOf, getGoalProgress, goalShapesToday } from '@/features/goals/goalService';
+import { getGoalProgress, goalCards, goalShapesToday } from '@/features/goals/goalService';
 import { getTopUpCardIds } from '@/features/goals/topUpService';
 import { learnerPace } from '@/features/goals/workloadService';
 
@@ -56,7 +56,7 @@ export function getTodayPlan(
       items,
       now,
       studiedToday,
-      newPool: new Set(cardsOf(db, language, goal.scopes).map((row) => row.card.id)),
+      newPool: new Set(goalCards(db, language, goal).map((row) => row.card.id)),
       newPerDay: plan.dailyNew,
       newStartedToday: counts.startedToday,
       early: new Set(getTopUpCardIds(db, language, now)),

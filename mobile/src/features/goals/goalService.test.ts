@@ -70,6 +70,7 @@ test('a saved goal is read back, starting today', () => {
     id: expect.any(String),
     status: 'active',
     scopes: [{ kind: 'folder', folderId: station.id }],
+    words: null, // every word of the folder
     deadline: inDays(13),
     startedOn: today,
     minutesPerDay: null,

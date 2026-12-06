@@ -6,19 +6,23 @@ import { startOfLocalDay } from '@/features/study/queue';
 
 import { daysBetween, fromDayKey, toDayKey } from './goalPlan';
 import { listAnswersSince, listStartedProgress } from './goalRepository';
-import { cardsOf, getGoal } from './goalService';
+import { getGoal, goalCards } from './goalService';
 import { pickTopUps, TOP_UP_DAYS } from './topUp';
 import { forecastWorkload } from './workload';
 import { workloadInput } from './workloadService';
 
 /** Ids of the active goal's cards to study early today (empty outside its last days). */
-export function getTopUpCardIds(db: Db, language: LearningLanguage, now: Date = new Date()): string[] {
+export function getTopUpCardIds(
+  db: Db,
+  language: LearningLanguage,
+  now: Date = new Date(),
+): string[] {
   const goal = getGoal(db, language);
   if (goal?.status !== 'active') return [];
   const daysLeft = daysBetween(toDayKey(now), goal.deadline) + 1;
   if (daysLeft < 1 || daysLeft > TOP_UP_DAYS) return [];
 
-  const goalIds = new Set(cardsOf(db, language, goal.scopes).map((row) => row.card.id));
+  const goalIds = new Set(goalCards(db, language, goal).map((row) => row.card.id));
   const cards = listStartedProgress(db, language)
     .filter((row) => goalIds.has(row.cardId))
     .map(({ cardId, updatedAt: _updatedAt, ...progress }) => ({ id: cardId, progress }));

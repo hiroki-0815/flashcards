@@ -406,35 +406,101 @@ describe('study plans (Phase 7B P1): goals saved by 7B.1 move into plans', () =>
       )
       .all();
 
-  test('each language\'s goal becomes an active plan with the same place and days', async () => {
+  test("each language's goal becomes an active plan with the same place and days", async () => {
     const { db, before } = await createPrePlansDb();
     insertFolder(db, 'f1');
-    setSetting(db, 'study_goal_ja', JSON.stringify({ scope: { kind: 'folder', folderId: 'f1' }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
-    setSetting(db, 'study_goal_en', JSON.stringify({ scope: { kind: 'library' }, deadline: '2026-12-31', startedOn: '2026-12-01' }));
+    setSetting(
+      db,
+      'study_goal_ja',
+      JSON.stringify({
+        scope: { kind: 'folder', folderId: 'f1' },
+        deadline: '2026-12-17',
+        startedOn: '2026-12-04',
+      }),
+    );
+    setSetting(
+      db,
+      'study_goal_en',
+      JSON.stringify({
+        scope: { kind: 'library' },
+        deadline: '2026-12-31',
+        startedOn: '2026-12-01',
+      }),
+    );
     await upgradeTestDb(db, before);
 
     expect(plans(db)).toEqual([
-      { language: 'en', status: 'active', deadline: '2026-12-31', started_on: '2026-12-01', minutes_per_day: null, reminder_times: '[]', final_check: 0, kind: 'library', folder_id: null },
-      { language: 'ja', status: 'active', deadline: '2026-12-17', started_on: '2026-12-04', minutes_per_day: null, reminder_times: '[]', final_check: 0, kind: 'folder', folder_id: 'f1' },
+      {
+        language: 'en',
+        status: 'active',
+        deadline: '2026-12-31',
+        started_on: '2026-12-01',
+        minutes_per_day: null,
+        reminder_times: '[]',
+        final_check: 0,
+        kind: 'library',
+        folder_id: null,
+      },
+      {
+        language: 'ja',
+        status: 'active',
+        deadline: '2026-12-17',
+        started_on: '2026-12-04',
+        minutes_per_day: null,
+        reminder_times: '[]',
+        final_check: 0,
+        kind: 'folder',
+        folder_id: 'f1',
+      },
     ]);
-    expect(db.prepare("SELECT count(*) AS n FROM app_settings WHERE key LIKE 'study_goal_%'").get()).toEqual({ n: 0 });
+    expect(
+      db.prepare("SELECT count(*) AS n FROM app_settings WHERE key LIKE 'study_goal_%'").get(),
+    ).toEqual({ n: 0 });
   });
 
   test('an Inbox goal becomes an inbox target', async () => {
     const { db, before } = await createPrePlansDb();
-    setSetting(db, 'study_goal_ja', JSON.stringify({ scope: { kind: 'folder', folderId: null }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
+    setSetting(
+      db,
+      'study_goal_ja',
+      JSON.stringify({
+        scope: { kind: 'folder', folderId: null },
+        deadline: '2026-12-17',
+        startedOn: '2026-12-04',
+      }),
+    );
     await upgradeTestDb(db, before);
     expect(plans(db)).toEqual([expect.objectContaining({ kind: 'inbox', folder_id: null })]);
   });
 
   test('the new plans have unique UUID-shaped ids', async () => {
     const { db, before } = await createPrePlansDb();
-    setSetting(db, 'study_goal_ja', JSON.stringify({ scope: { kind: 'library' }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
-    setSetting(db, 'study_goal_en', JSON.stringify({ scope: { kind: 'library' }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
+    setSetting(
+      db,
+      'study_goal_ja',
+      JSON.stringify({
+        scope: { kind: 'library' },
+        deadline: '2026-12-17',
+        startedOn: '2026-12-04',
+      }),
+    );
+    setSetting(
+      db,
+      'study_goal_en',
+      JSON.stringify({
+        scope: { kind: 'library' },
+        deadline: '2026-12-17',
+        startedOn: '2026-12-04',
+      }),
+    );
     await upgradeTestDb(db, before);
-    const ids = db.prepare('SELECT id FROM study_plans UNION ALL SELECT id FROM study_plan_targets').all().map((r) => r.id as string);
+    const ids = db
+      .prepare('SELECT id FROM study_plans UNION ALL SELECT id FROM study_plan_targets')
+      .all()
+      .map((r) => r.id as string);
     expect(new Set(ids).size).toBe(4);
-    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    for (const id of ids)
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 
   test('damaged goals are dropped without failing the update; other settings and all cards stay', async () => {
@@ -443,20 +509,37 @@ describe('study plans (Phase 7B P1): goals saved by 7B.1 move into plans', () =>
     insertCard(db, 'c1', 'f1', '乗り換え');
     insertReviewState(db, 'c1', { reps: 4 });
     setSetting(db, 'study_goal_ja', '{not json');
-    setSetting(db, 'study_goal_en', JSON.stringify({ scope: { kind: 'x' }, deadline: '2026-12-17', startedOn: '2026-12-04' }));
+    setSetting(
+      db,
+      'study_goal_en',
+      JSON.stringify({ scope: { kind: 'x' }, deadline: '2026-12-17', startedOn: '2026-12-04' }),
+    );
     setSetting(db, 'learning_language', 'ja');
     await upgradeTestDb(db, before);
 
     expect(countRows(db, 'study_plans')).toBe(0);
-    expect(db.prepare("SELECT value FROM app_settings WHERE key = 'learning_language'").get()).toEqual({ value: 'ja' });
-    expect(db.prepare('SELECT term, folder_id FROM cards WHERE id = ?').get('c1')).toEqual({ term: '乗り換え', folder_id: 'f1' });
-    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 4 });
+    expect(
+      db.prepare("SELECT value FROM app_settings WHERE key = 'learning_language'").get(),
+    ).toEqual({ value: 'ja' });
+    expect(db.prepare('SELECT term, folder_id FROM cards WHERE id = ?').get('c1')).toEqual({
+      term: '乗り換え',
+      folder_id: 'f1',
+    });
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({
+      reps: 4,
+    });
   });
 
   test.each([
-    ['a date that is not a day', { scope: { kind: 'library' }, deadline: 'soon', startedOn: '2026-12-04' }],
+    [
+      'a date that is not a day',
+      { scope: { kind: 'library' }, deadline: 'soon', startedOn: '2026-12-04' },
+    ],
     ['a missing start day', { scope: { kind: 'library' }, deadline: '2026-12-17' }],
-    ['a folder id that is a number', { scope: { kind: 'folder', folderId: 5 }, deadline: '2026-12-17', startedOn: '2026-12-04' }],
+    [
+      'a folder id that is a number',
+      { scope: { kind: 'folder', folderId: 5 }, deadline: '2026-12-17', startedOn: '2026-12-04' },
+    ],
   ])('a goal with %s is dropped', async (_name, goal) => {
     const { db, before } = await createPrePlansDb();
     setSetting(db, 'study_goal_ja', JSON.stringify(goal));
@@ -495,14 +578,20 @@ describe('study plan rules', () => {
     const db = await createTestDb();
     expect(() => insertPlan(db, 'p1', 'ja', 'done')).toThrow(/CHECK/);
     insertPlan(db, 'p2', 'ja', 'active');
-    expect(() => db.prepare('UPDATE study_plans SET minutes_per_day = 0 WHERE id = ?').run('p2')).toThrow(/CHECK/);
+    expect(() =>
+      db.prepare('UPDATE study_plans SET minutes_per_day = 0 WHERE id = ?').run('p2'),
+    ).toThrow(/CHECK/);
   });
 
   test('a folder target needs a folder id; library and inbox targets have none', async () => {
     const db = await createTestDb();
     insertPlan(db, 'p1', 'ja', 'active');
     const target = (id: string, kind: string, folderId: string | null) =>
-      db.prepare('INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, 'p1', kind, folderId, NOW, NOW);
+      db
+        .prepare(
+          'INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run(id, 'p1', kind, folderId, NOW, NOW);
     expect(() => target('t1', 'folder', null)).toThrow(/CHECK/);
     expect(() => target('t2', 'inbox', 'f1')).toThrow(/CHECK/);
     target('t3', 'folder', 'gone-folder'); // no foreign key: a deleted folder never breaks a plan
@@ -514,7 +603,9 @@ describe('study plan rules', () => {
     const db = await createTestDb();
     insertFolder(db, 'f1');
     insertPlan(db, 'p1', 'ja', 'active');
-    db.prepare("INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at) VALUES ('t1', 'p1', 'folder', 'f1', ?, ?)").run(NOW, NOW);
+    db.prepare(
+      "INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at) VALUES ('t1', 'p1', 'folder', 'f1', ?, ?)",
+    ).run(NOW, NOW);
     db.prepare("DELETE FROM folders WHERE id = 'f1'").run();
     expect(countRows(db, 'study_plan_targets')).toBe(1);
   });
@@ -539,7 +630,11 @@ describe('session purpose and answer sessions (Phase 7B P7)', () => {
     ).run(NOW, NOW);
     await upgradeTestDb(db, before);
 
-    expect(db.prepare('SELECT purpose, plan_id, card_ids, position, elapsed_ms FROM study_sessions').get()).toEqual({
+    expect(
+      db
+        .prepare('SELECT purpose, plan_id, card_ids, position, elapsed_ms FROM study_sessions')
+        .get(),
+    ).toEqual({
       purpose: 'study',
       plan_id: null,
       card_ids: '["c1"]',
@@ -551,6 +646,91 @@ describe('session purpose and answer sessions (Phase 7B P7)', () => {
       stability: 5,
       session_id: null,
     });
-    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({ reps: 2 });
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({
+      reps: 2,
+    });
+  });
+});
+
+describe('goals with fewer words (C8): plan scope and plan words', () => {
+  const insertPlan = (db: DatabaseSync, id: string, status = 'active') =>
+    db
+      .prepare(
+        `INSERT INTO study_plans (id, language, status, deadline, started_on, minutes_per_day,
+           reminder_times, final_check, created_at, updated_at)
+         VALUES (?, 'ja', ?, '2026-12-17', '2026-12-04', 15, '["07:30"]', 1, ?, ?)`,
+      )
+      .run(id, status, NOW, NOW);
+
+  test('existing goals become whole-folder goals and keep everything; cards and progress stay', async () => {
+    const before = readJournal().findIndex((e) => e.tag.startsWith('0011_'));
+    expect(before).toBeGreaterThan(0);
+    const db = await createTestDb(before);
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1');
+    insertReviewState(db, 'c1', { reps: 4 });
+    insertPlan(db, 'p1');
+    insertPlan(db, 'p0', 'ended');
+    db.prepare(
+      `INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at)
+       VALUES ('t1', 'p1', 'folder', 'f1', ?, ?)`,
+    ).run(NOW, NOW);
+    await upgradeTestDb(db, before);
+
+    expect(
+      db
+        .prepare(
+          `SELECT id, status, scope, deadline, minutes_per_day, reminder_times, final_check
+           FROM study_plans ORDER BY id`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: 'p0',
+        status: 'ended',
+        scope: 'folders',
+        deadline: '2026-12-17',
+        minutes_per_day: 15,
+        reminder_times: '["07:30"]',
+        final_check: 1,
+      },
+      {
+        id: 'p1',
+        status: 'active',
+        scope: 'folders',
+        deadline: '2026-12-17',
+        minutes_per_day: 15,
+        reminder_times: '["07:30"]',
+        final_check: 1,
+      },
+    ]);
+    expect(db.prepare('SELECT plan_id, kind, folder_id FROM study_plan_targets').all()).toEqual([
+      { plan_id: 'p1', kind: 'folder', folder_id: 'f1' },
+    ]);
+    expect(countRows(db, 'study_plan_cards')).toBe(0);
+    expect(countRows(db, 'cards')).toBe(1);
+    expect(countRows(db, 'folders')).toBe(1);
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({
+      reps: 4,
+    });
+  });
+
+  test('a plan lists each word once; its words go with it; removing a card row does not touch the plan', async () => {
+    const db = await createTestDb();
+    insertCard(db, 'c1');
+    insertPlan(db, 'p1');
+    const addWord = (id: string, cardId: string) =>
+      db
+        .prepare(
+          `INSERT INTO study_plan_cards (id, plan_id, card_id, created_at, updated_at)
+           VALUES (?, 'p1', ?, ?, ?)`,
+        )
+        .run(id, cardId, NOW, NOW);
+    addWord('w1', 'c1');
+    expect(() => addWord('w2', 'c1')).toThrow(/UNIQUE/);
+    db.prepare('DELETE FROM cards WHERE id = ?').run('c1');
+    expect(countRows(db, 'study_plan_cards')).toBe(1);
+    db.prepare('DELETE FROM study_plans WHERE id = ?').run('p1');
+    expect(countRows(db, 'study_plan_cards')).toBe(0);
   });
 });

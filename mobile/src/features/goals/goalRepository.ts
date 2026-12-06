@@ -5,6 +5,7 @@ import {
   cards,
   reviewLogs,
   reviewStates,
+  studyPlanCards,
   studyPlans,
   studyPlanTargets,
   studySessions,
@@ -48,6 +49,31 @@ export function replacePlanTargets(
 ) {
   db.delete(studyPlanTargets).where(eq(studyPlanTargets.planId, planId)).run();
   if (targets.length > 0) db.insert(studyPlanTargets).values(targets).run();
+}
+
+/** The card ids a 'words' plan lists (deleted cards included: they are filtered when read). */
+export function listPlanCardIds(db: DbOrTx, planId: string): string[] {
+  return db
+    .select({ cardId: studyPlanCards.cardId })
+    .from(studyPlanCards)
+    .where(eq(studyPlanCards.planId, planId))
+    .all()
+    .map((row) => row.cardId);
+}
+
+/** Replaces a plan's listed words (none for a whole-folder plan). */
+export function replacePlanCards(
+  db: DbOrTx,
+  planId: string,
+  rows: (typeof studyPlanCards.$inferInsert)[],
+) {
+  db.delete(studyPlanCards).where(eq(studyPlanCards.planId, planId)).run();
+  // In chunks: SQLite limits the number of values in one statement.
+  for (let i = 0; i < rows.length; i += 200) {
+    db.insert(studyPlanCards)
+      .values(rows.slice(i, i + 200))
+      .run();
+  }
 }
 
 /** Progress rows of the language's active cards that were studied at least once. */

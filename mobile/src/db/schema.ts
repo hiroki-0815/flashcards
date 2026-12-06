@@ -220,6 +220,13 @@ export const PLAN_STATUSES = ['active', 'paused', 'ended', 'cancelled'] as const
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 const planStatusList = sql.raw(PLAN_STATUSES.map((s) => `'${s}'`).join(', '));
 
+/**
+ * What a plan covers: every word of its folders ('folders'), or only the words listed in
+ * study_plan_cards ('words', a goal with fewer words than its folders hold).
+ */
+export const PLAN_SCOPES = ['folders', 'words'] as const;
+export type PlanScope = (typeof PLAN_SCOPES)[number];
+
 // A study goal ("the station folder by Dec 18"). Days are local calendar days as
 // 'YYYY-MM-DD' text, so a time zone or clock change never moves them. The plan never changes
 // cards or their progress; it only decides how many new cards a day and when to remind.
@@ -229,6 +236,9 @@ export const studyPlans = sqliteTable(
     id: id(),
     language: text('language', { enum: LEARNING_LANGUAGES }).notNull(),
     status: text('status', { enum: PLAN_STATUSES }).notNull(),
+    // Whole folders, or the listed words (study_plan_cards). Plans made before were 'folders'.
+    // No CHECK: adding one would rebuild the table; the goal service checks the value.
+    scope: text('scope', { enum: PLAN_SCOPES }).notNull().default('folders'),
     // The last day of the goal (included).
     deadline: text('deadline').notNull(),
     // The plan's first day: when it was set, changed or resumed.
@@ -275,4 +285,20 @@ export const studyPlanTargets = sqliteTable(
       sql`(${t.kind} = 'folder') = (${t.folderId} IS NOT NULL)`,
     ),
   ],
+);
+
+// The words of a 'words' plan (a goal with fewer words than its folders hold). The plan keeps
+// a word wherever it moves; a deleted card simply drops out (it is filtered when read). No
+// foreign key to cards, like the targets: removing a card must never change plan history.
+export const studyPlanCards = sqliteTable(
+  'study_plan_cards',
+  {
+    id: id(),
+    planId: text('plan_id')
+      .notNull()
+      .references(() => studyPlans.id, { onDelete: 'cascade' }),
+    cardId: text('card_id').notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('study_plan_cards_plan_card_idx').on(t.planId, t.cardId)],
 );
