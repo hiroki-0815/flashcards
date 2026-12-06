@@ -1,0 +1,145 @@
+// Study Coach C4: typed answers. Requirements (approved): simple answers are read on the phone
+// with no AI call; only other text goes to interpret-goal; folders are tap-only and their names
+// never leave the phone; offline or AI trouble is reported (taps keep working), never thrown.
+import { FunctionsHttpError } from '@supabase/supabase-js';
+
+import type { FunctionCaller } from '@/features/account/callFunction';
+
+import { askingFor, readTyped } from './interpretTyped';
+
+const TODAY = '2026-12-05';
+const calls: { name: string; body: Record<string, unknown> }[] = [];
+let respond: () => Promise<{ data: unknown; error: unknown }>;
+
+const client = {
+  auth: {
+    getSession: async () => ({ data: { session: { user: { id: 'u1' } } }, error: null }),
+    signInAnonymously: async () => ({ data: { session: null }, error: new Error('unused') }),
+  },
+  functions: {
+    invoke: (name: string, options?: { body?: Record<string, unknown> }) => {
+      calls.push({ name, body: options?.body ?? {} });
+      return respond();
+    },
+  },
+} as unknown as FunctionCaller;
+
+const httpError = (status: number, code: string) => async () => ({
+  data: null,
+  error: new FunctionsHttpError(new Response(JSON.stringify({ error: { code } }), { status })),
+});
+
+beforeEach(() => {
+  calls.length = 0;
+  respond = async () => ({ data: { change: {}, understood: false }, error: null });
+});
+
+const read = (asking: Parameters<typeof readTyped>[1]['asking'], text: string, answers = {}) =>
+  readTyped(client, {
+    language: 'ja',
+    today: TODAY,
+    asking,
+    answers: { finalCheck: false, ...answers },
+    text,
+  });
+
+test('a simple answer to the open question is read on the phone: no AI call', async () => {
+  expect(await read('deadline', '12月20日')).toEqual({ change: { deadline: '2026-12-20' } });
+  expect(await read('minutes', '１５分')).toEqual({ change: { minutes: 15 } });
+  expect(await read('reminders', '7時半と21時')).toEqual({
+    change: { reminderTimes: ['07:30', '21:00'] },
+  });
+  expect(calls).toHaveLength(0);
+});
+
+test('other text goes to the AI with the answers so far, but never the folders', async () => {
+  respond = async () => ({
+    data: { change: { deadline: '2026-12-11' }, understood: true },
+    error: null,
+  });
+  const result = await read('deadline', '  来週の金曜まで ', {
+    placeIds: ['secret-folder-id'],
+    minutes: null,
+    reminderTimes: [],
+  });
+  expect(result).toEqual({ change: { deadline: '2026-12-11' } });
+  expect(calls).toEqual([
+    {
+      name: 'interpret-goal',
+      body: {
+        language: 'ja',
+        today: TODAY,
+        asking: 'deadline',
+        known: { minutes: null, reminderTimes: [] },
+        text: '来週の金曜まで',
+      },
+    },
+  ]);
+});
+
+test('with the plan on screen, every typed change goes to the AI (no question to read it by)', async () => {
+  await read('plan', '15');
+  expect(calls[0].body.asking).toBe('plan');
+});
+
+test('folders in an answer are dropped, whatever the server says', async () => {
+  respond = async () => ({
+    data: { change: { placeIds: ['library'], minutes: 20 }, understood: true },
+    error: null,
+  });
+  expect(await read('plan', '全部、20分')).toEqual({ change: { minutes: 20 } });
+  respond = async () => ({
+    data: { change: { placeIds: ['library'] }, understood: true },
+    error: null,
+  });
+  expect(await read('plan', '全部')).toEqual({ notRead: 'unclear' });
+});
+
+test('not understood, or an empty answer: unclear', async () => {
+  expect(await read('plan', 'hmm')).toEqual({ notRead: 'unclear' });
+  respond = async () => ({ data: null, error: null });
+  expect(await read('plan', 'hmm')).toEqual({ notRead: 'unclear' });
+});
+
+test('blank text is not sent', async () => {
+  expect(await read('plan', '   ')).toEqual({ notRead: 'unclear' });
+  expect(calls).toHaveLength(0);
+});
+
+test('offline: said as offline; the limit or AI trouble: said as busy; never thrown', async () => {
+  respond = async () => {
+    throw new TypeError('Network request failed');
+  };
+  expect(await read('plan', '20分にして')).toEqual({ notRead: 'offline' });
+  for (const [status, code] of [
+    [429, 'rate/limited'],
+    [503, 'ai/unavailable'],
+    [502, 'ai/failed'],
+    [401, 'auth/required'],
+  ] as const) {
+    respond = httpError(status, code);
+    expect(await read('plan', '20分にして')).toEqual({ notRead: 'busy' });
+  }
+});
+
+test('no Supabase settings at all: offline', async () => {
+  const result = await readTyped(null, {
+    language: 'ja',
+    today: TODAY,
+    asking: 'plan',
+    answers: { finalCheck: false },
+    text: '20分',
+  });
+  expect(result).toEqual({ notRead: 'offline' });
+});
+
+test('typing is offered for dates, minutes, times and the plan; not for folders or after saving', () => {
+  expect(askingFor({ kind: 'question', slot: 'places' })).toBeNull();
+  expect(askingFor({ kind: 'question', slot: 'deadline' })).toBe('deadline');
+  expect(askingFor({ kind: 'question', slot: 'reminders' })).toBe('reminders');
+  expect(askingFor({ kind: 'plan' })).toBe('plan');
+  expect(askingFor({ kind: 'fix', minutes: 20, deadline: null })).toBe('plan');
+  expect(askingFor({ kind: 'start' })).toBeNull();
+  expect(askingFor({ kind: 'addCards' })).toBeNull();
+  expect(askingFor(null)).toBeNull();
+});

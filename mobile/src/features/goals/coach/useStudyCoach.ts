@@ -7,12 +7,14 @@ import { db } from '@/db/client';
 import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 import { now } from '@/lib/clock';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
+import { supabase } from '@/lib/supabase';
 
 import { useGoalActions } from '../useGoals';
 import { useNotificationPermission } from '../useReminders';
 import { createCoachEngine } from './coachEngine';
 import { draftScopes } from './coachPlaces';
-import { coachStep, initialCoachState, type CoachEvent } from './coachState';
+import { coachStep, currentAsk, initialCoachState, type CoachEvent } from './coachState';
+import { askingFor, readTyped } from './interpretTyped';
 
 export function useStudyCoach() {
   const language = useLearningLanguage();
@@ -33,6 +35,8 @@ export function useStudyCoach() {
     coachStep(initialCoachState(), { type: 'start' }, engine.factsOf),
   );
   const [saveError, setSaveError] = useState<AppErrorCode | null>(null);
+  /** A typed answer is being read by the AI: the options wait until it is done. */
+  const [reading, setReading] = useState(false);
 
   const send = useCallback(
     (event: CoachEvent) => setState((current) => coachStep(current, event, engine.factsOf)),
@@ -49,6 +53,45 @@ export function useStudyCoach() {
       return true;
     },
     [notifications, send],
+  );
+
+  /** What typing answers now, or null when typing is not offered (folders, after saving). */
+  const asking = state.confirmed ? null : askingFor(currentAsk(state));
+
+  /**
+   * A typed answer: read on the phone if it can, else by the AI. Reminder times need
+   * notifications, as when tapped. Anything not read is said in the conversation; the
+   * options stay.
+   */
+  const sendText = useCallback(
+    async (text: string) => {
+      if (!asking || reading || !text.trim()) return;
+      setReading(true);
+      try {
+        const result = await readTyped(supabase, {
+          language,
+          today: engine.today,
+          asking,
+          answers: state.answers,
+          text,
+        });
+        if ('notRead' in result) {
+          send({ type: 'notUnderstood', text: text.trim(), reason: result.notRead });
+          return;
+        }
+        const { change } = result;
+        if (change.reminderTimes?.length && notifications.permission !== 'granted') {
+          if ((await notifications.ask()) !== 'granted') {
+            send({ type: 'notUnderstood', text: text.trim(), reason: 'remindersOff' });
+            return;
+          }
+        }
+        send({ type: 'answer', change, text: text.trim() });
+      } finally {
+        setReading(false);
+      }
+    },
+    [asking, reading, language, engine, state.answers, notifications, send],
   );
 
   /** Saves the plan (the only save), then the coach leads to the first session. */
@@ -76,6 +119,9 @@ export function useStudyCoach() {
     engine,
     plan: engine.planOf(state.answers),
     send,
+    sendText,
+    asking,
+    reading,
     chooseTimes,
     confirm,
     saveError,

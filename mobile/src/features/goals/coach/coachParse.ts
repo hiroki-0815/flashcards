@@ -1,26 +1,18 @@
-// Study Coach (C1): reads simple typed answers on the phone, so they need no AI call: a folder
-// name, a date, a number of minutes, times, "none". Anything else returns null, and only then
-// does the app ask the AI (C4). Japanese and English, full-width or half-width.
+// Study Coach: reads simple typed answers on the phone, so they need no AI call: a date, a
+// number of minutes, times, "none". Anything else returns null, and only then does the app ask
+// the AI (C4). Folders are never read from text: they are picked with buttons. Japanese and
+// English, full-width or half-width.
 import { addDays, fromDayKey, toDayKey, type DayKey } from '../goalPlan';
-import { LIBRARY_PLACE, type GoalPlaceInput } from './coachPlaces';
 import type { CoachChange, CoachSlot } from './coachState';
+
+/** The questions that can be answered by typing (folders are tap-only). */
+export type TypedSlot = Exclude<CoachSlot, 'places'>;
 
 /** As in the goal form: at most a year ahead, at most 3 reminder times, minutes 1–240. */
 const MAX_GOAL_DAYS = 365;
 const MAX_TIMES = 3;
 const MAX_MINUTES = 240;
 
-const ALL_WORDS = [
-  'all',
-  'all cards',
-  'everything',
-  '全部',
-  'ぜんぶ',
-  'すべて',
-  '全て',
-  '全部のカード',
-  'すべてのカード',
-];
 // Not "none" or なし: for minutes they could mean "no time" (the AI reads those).
 const NO_LIMIT_WORDS = ['no limit', 'unlimited', '制限なし', '指定なし', '無制限'];
 const NO_REMINDER_WORDS = [
@@ -52,24 +44,6 @@ export function normalize(text: string): string {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const parts = (text: string) => text.split(/\s*[,、]\s*|\s+and\s+/u).filter(Boolean);
-
-function parsePlaces(text: string, places: readonly GoalPlaceInput[]): string[] | null {
-  if (ALL_WORDS.includes(text)) return [LIBRARY_PLACE];
-  const ids: string[] = [];
-  for (const part of parts(text)) {
-    // The full name ("travel / 駅"), or the folder's own name if only one folder has it.
-    const full = places.filter((p) => normalize(p.name) === part);
-    const own = places.filter((p) => normalize(p.name.split(' / ').at(-1) ?? '') === part);
-    const match = full.length === 1 ? full[0] : own.length === 1 ? own[0] : null;
-    if (!match) return null;
-    ids.push(match.id);
-  }
-  if (ids.length === 0) return null;
-  if (ids.includes(LIBRARY_PLACE)) return [LIBRARY_PLACE];
-  // Each once, in the list's order.
-  return places.map((p) => p.id).filter((id) => ids.includes(id));
-}
 
 function parseDeadline(text: string, today: DayKey): DayKey | null {
   let day: DayKey | null = null;
@@ -122,20 +96,12 @@ function parseReminders(text: string): string[] | null {
 }
 
 /** The answer to the question about `slot`, if the text is simple enough; else null. */
-export function parseAnswer(
-  slot: CoachSlot,
-  text: string,
-  context: { places: readonly GoalPlaceInput[]; today: DayKey },
-): CoachChange | null {
+export function parseAnswer(slot: TypedSlot, text: string, today: DayKey): CoachChange | null {
   const clean = normalize(text);
   if (!clean) return null;
   switch (slot) {
-    case 'places': {
-      const placeIds = parsePlaces(clean, context.places);
-      return placeIds ? { placeIds } : null;
-    }
     case 'deadline': {
-      const deadline = parseDeadline(clean, context.today);
+      const deadline = parseDeadline(clean, today);
       return deadline ? { deadline } : null;
     }
     case 'minutes': {

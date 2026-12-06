@@ -366,12 +366,37 @@ describe('changing an earlier answer', () => {
 
 describe('the end', () => {
   test('a message it could not read: it says so and asks the same thing again', () => {
-    const state = run(START, STATION, { type: 'notUnderstood', text: 'hmm' });
+    const state = run(START, STATION, { type: 'notUnderstood', text: 'hmm', reason: 'unclear' });
     expect(state.entries.at(-2)).toMatchObject({ from: 'learner', text: 'hmm', change: {} });
     expect(last(state)).toMatchObject({
       lines: [{ key: 'notUnderstood' }],
       ask: { kind: 'question', slot: 'deadline' },
     });
+  });
+
+  test('it says why typed text was not read: offline, busy, notifications off', () => {
+    const cases = [
+      ['offline', 'notReadOffline'],
+      ['busy', 'notReadBusy'],
+      ['remindersOff', 'notReadRemindersOff'],
+    ] as const;
+    for (const [reason, key] of cases) {
+      const state = run(START, STATION, { type: 'notUnderstood', text: '来週', reason });
+      expect(last(state)).toMatchObject({
+        lines: [{ key }],
+        ask: { kind: 'question', slot: 'deadline' },
+      });
+      expect(state.answers.deadline).toBeUndefined();
+    }
+  });
+
+  test('text not read with the plan on screen keeps the plan open', () => {
+    const state = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS, {
+      type: 'notUnderstood',
+      text: '?',
+      reason: 'unclear',
+    });
+    expect(last(state).ask).toEqual({ kind: 'plan' });
   });
 
   test('the final check is a switch on the plan, not a question', () => {

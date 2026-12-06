@@ -1,16 +1,27 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack } from 'expo-router';
-import { useRef, type ComponentRef } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import { studyInstead } from '@/features/study/studyLinks';
+import { useHeaderHeight } from '@/lib/headerHeight';
 import colors from '@/theme/colors';
 
 import { useFormatDay } from '../../components/useFormatDay';
 import { draftScopes } from '../coachPlaces';
 import { slotsOf, type CoachAsk, type CoachEntry } from '../coachState';
 import { answerLabel, coachText } from '../coachText';
+import type { Asking } from '../interpretTyped';
 import { useStudyCoach } from '../useStudyCoach';
 import { CoachPlanCard } from './CoachPlanCard';
 import {
@@ -24,13 +35,15 @@ import {
 /**
  * The Study Coach: one continuous conversation that leads the learner to a study plan. The
  * coach speaks first and asks one thing at a time with tappable options; any earlier answer
- * can be tapped to change it; the plan is shown and explained here and saved only with
+ * can be tapped to change it; answers can also be typed (except folders, which are tap-only);
+ * the plan is shown and explained here and saved only with
  * "Start this plan"; then the coach leads to the first session.
  */
 export function StudyCoachScreen() {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
   const coach = useStudyCoach();
+  const headerHeight = useHeaderHeight();
   const { state, engine, plan, send } = coach;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const nameById = new Map(engine.places.map((p) => [p.id, p.name]));
@@ -157,7 +170,8 @@ export function StudyCoachScreen() {
         </View>
       );
     }
-    const active = entry === lastCoach && entry.ask !== null;
+    // While a typed answer is being read, the options wait (so two answers can't cross).
+    const active = entry === lastCoach && entry.ask !== null && !coach.reading;
     return (
       <View key={entry.id} className="gap-3">
         <View
@@ -178,20 +192,92 @@ export function StudyCoachScreen() {
   return (
     <>
       <Stack.Screen options={{ title: t('coach.title') }} />
-      <ScrollView
-        ref={scroll}
-        className="flex-1 bg-field"
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerClassName="gap-4 p-4 pb-12"
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        // The box stays above the keyboard, under the translucent header.
+        keyboardVerticalOffset={headerHeight}
       >
-        {state.entries.map(renderEntry)}
-        {coach.saveError ? (
-          <Text accessibilityRole="alert" className="text-base text-danger">
-            {t(`errors.${coach.saveError}`)}
-          </Text>
+        <ScrollView
+          ref={scroll}
+          keyboardShouldPersistTaps="handled"
+          className="flex-1 bg-field"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerClassName="gap-4 p-4 pb-12"
+          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+        >
+          {state.entries.map(renderEntry)}
+          {coach.reading ? (
+            <View testID="coach-reading" className="flex-row items-center gap-2 self-start px-2">
+              <ActivityIndicator color={colors.inkMuted} />
+              <Text className="text-sm text-inkMuted">{t('coach.reading')}</Text>
+            </View>
+          ) : null}
+          {coach.saveError ? (
+            <Text accessibilityRole="alert" className="text-base text-danger">
+              {t(`errors.${coach.saveError}`)}
+            </Text>
+          ) : null}
+        </ScrollView>
+        {coach.asking ? (
+          <TypeBar asking={coach.asking} busy={coach.reading} onSend={coach.sendText} />
         ) : null}
-      </ScrollView>
+      </KeyboardAvoidingView>
     </>
+  );
+}
+
+const PLACEHOLDER = {
+  deadline: 'coach.typeDeadline',
+  minutes: 'coach.typeMinutes',
+  reminders: 'coach.typeReminders',
+  plan: 'coach.typePlan',
+} as const;
+
+/** Type an answer instead of tapping: one line, sent with the button or the return key. */
+function TypeBar({
+  asking,
+  busy,
+  onSend,
+}: {
+  asking: Asking;
+  busy: boolean;
+  onSend: (text: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [text, setText] = useState('');
+  const canSend = !busy && text.trim().length > 0;
+  const send = () => {
+    if (!canSend) return;
+    const typed = text;
+    setText('');
+    void onSend(typed);
+  };
+  return (
+    <View className="flex-row items-center gap-2 border-t border-line bg-surface px-3 py-2">
+      <TextInput
+        testID="coach-input"
+        value={text}
+        onChangeText={setText}
+        onSubmitEditing={send}
+        placeholder={t(PLACEHOLDER[asking])}
+        placeholderTextColor={colors.subtle}
+        accessibilityLabel={t('coach.typeLabel')}
+        maxLength={500}
+        returnKeyType="send"
+        editable={!busy}
+        className="flex-1 rounded-full bg-field px-4 py-2.5 text-base text-ink"
+      />
+      <Pressable
+        onPress={send}
+        disabled={!canSend}
+        accessibilityRole="button"
+        accessibilityLabel={t('coach.send')}
+        accessibilityState={{ disabled: !canSend }}
+        className={`h-10 w-10 items-center justify-center rounded-full bg-ink active:opacity-70 ${canSend ? '' : 'opacity-30'}`}
+      >
+        <Ionicons name="arrow-up" size={20} color={colors.surface} />
+      </Pressable>
+    </View>
   );
 }

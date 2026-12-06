@@ -1,0 +1,76 @@
+// Study Coach C4: reads a typed answer. Simple answers are read on the phone (coachParse.ts);
+// only text it can't read goes to the `interpret-goal` Edge Function
+// (docs/api/interpret-goal.md). Folders are never sent: they are picked with buttons.
+import { callFunction, type FunctionCaller } from '@/features/account/callFunction';
+import { isAppError } from '@/lib/errors';
+import type { LearningLanguage } from '@/lib/languages';
+
+import type { DayKey } from '../goalPlan';
+import { parseAnswer, type TypedSlot } from './coachParse';
+import type { CoachAnswers, CoachAsk, CoachChange, NotReadReason } from './coachState';
+
+/** What the server's `asking` says: the open question, or the plan (also its fix options). */
+export type Asking = TypedSlot | 'plan';
+
+/** Typing is offered for these: not for folders (tap-only), nor once the plan is saved. */
+export function askingFor(ask: CoachAsk | null): Asking | null {
+  if (!ask) return null;
+  if (ask.kind === 'question') return ask.slot === 'places' ? null : ask.slot;
+  if (ask.kind === 'plan' || ask.kind === 'fix') return 'plan';
+  return null;
+}
+
+export type TypedResult = { change: CoachChange } | { notRead: NotReadReason };
+
+type ServerAnswer = { change?: CoachChange; understood?: boolean };
+
+/** Only the server's own fields, and never folders (even if a server sent some). */
+function cleanChange(change: CoachChange | undefined): CoachChange {
+  const clean: CoachChange = {};
+  if (!change) return clean;
+  if (typeof change.deadline === 'string') clean.deadline = change.deadline;
+  if (change.minutes === null || typeof change.minutes === 'number') clean.minutes = change.minutes;
+  if (Array.isArray(change.reminderTimes)) clean.reminderTimes = change.reminderTimes;
+  return clean;
+}
+
+export async function readTyped(
+  client: FunctionCaller | null,
+  input: {
+    language: LearningLanguage;
+    today: DayKey;
+    asking: Asking;
+    answers: CoachAnswers;
+    text: string;
+  },
+): Promise<TypedResult> {
+  const text = input.text.trim();
+  if (!text) return { notRead: 'unclear' };
+  // An answer to the open question that the phone can read: no AI call.
+  if (input.asking !== 'plan') {
+    const local = parseAnswer(input.asking, text, input.today);
+    if (local) return { change: local };
+  }
+  const { deadline, minutes, reminderTimes } = input.answers;
+  const known = {
+    ...(deadline !== undefined ? { deadline } : {}),
+    ...(minutes !== undefined ? { minutes } : {}),
+    ...(reminderTimes !== undefined ? { reminderTimes } : {}),
+  };
+  try {
+    const answer = await callFunction<ServerAnswer>(client, 'interpret-goal', {
+      language: input.language,
+      today: input.today,
+      asking: input.asking,
+      known,
+      text: text.slice(0, 500),
+    });
+    const change = cleanChange(answer?.change);
+    return answer?.understood && Object.keys(change).length > 0
+      ? { change }
+      : { notRead: 'unclear' };
+  } catch (e) {
+    if (!isAppError(e)) throw e;
+    return { notRead: e.code === 'server/unreachable' ? 'offline' : 'busy' };
+  }
+}

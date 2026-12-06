@@ -41,6 +41,10 @@ export const coach: JapaneseTranslation['coach'] = {
   planReady: 'プランができました。確認して、準備ができたら始めましょう。',
   planUpdated: 'プランを更新しました。',
   notUnderstood: 'すみません、うまく読み取れませんでした。選択肢をタップしても答えられます。',
+  notReadOffline: 'オフラインなので、入力された答えを読み取れません。選択肢をタップしてください。',
+  notReadBusy: 'いまは入力された答えを読み取れません。選択肢をタップしてください。',
+  notReadRemindersOff:
+    'このアプリの通知がオフなので、リマインダーを送れません。設定アプリでオンにするか、選択肢をタップしてください。',
   confirmed_other:
     'プランを設定しました！今日は新しいカード{{count}}枚、約{{minutes}}分です。最初のセッションを始めましょうか？',
   confirmedReviews: 'プランを設定しました！今日は復習の日です（約{{minutes}}分）。始めましょうか？',
@@ -90,4 +94,11 @@ export const coach: JapaneseTranslation['coach'] = {
   startStudying: '今すぐ学習を始める',
   later: 'あとで',
   addCard: 'カードを追加',
+  typeLabel: '答えを入力',
+  typeDeadline: '入力もできます：来週の金曜、12/20…',
+  typeMinutes: '入力もできます：15分、1時間…',
+  typeReminders: '入力もできます：7時半と21時…',
+  typePlan: '変更を入力：1日20分にして…',
+  send: '送信',
+  reading: '答えを読み取っています…',
 };

@@ -99,6 +99,9 @@ export type CoachKey =
   | 'planReady'
   | 'planUpdated'
   | 'notUnderstood'
+  | 'notReadOffline'
+  | 'notReadBusy'
+  | 'notReadRemindersOff'
   | 'confirmed'
   | 'confirmedReviews';
 
@@ -128,11 +131,25 @@ export type CoachState = {
   confirmed: boolean;
 };
 
+/**
+ * Why typed text gave no answer: `unclear` (nothing usable), `offline` (the AI can't be
+ * reached), `busy` (the AI failed or the daily limit is used up), `remindersOff` (times typed,
+ * but notifications are off).
+ */
+export type NotReadReason = 'unclear' | 'offline' | 'busy' | 'remindersOff';
+const NOT_READ_KEY: Record<NotReadReason, CoachKey> = {
+  unclear: 'notUnderstood',
+  offline: 'notReadOffline',
+  busy: 'notReadBusy',
+  remindersOff: 'notReadRemindersOff',
+};
+
 export type CoachEvent =
   | { type: 'start' }
   /** An answer: tapped (`text` null) or read from typed text (one or more slots). */
   | { type: 'answer'; change: CoachChange; text: string | null }
-  | { type: 'notUnderstood'; text: string }
+  /** Typed text that gave no answer, and why: the coach says so and asks again. */
+  | { type: 'notUnderstood'; text: string; reason: NotReadReason }
   /** The learner tapped an earlier answer to change it. */
   | { type: 'edit'; slot: CoachSlot }
   | { type: 'keepTight' }
@@ -372,7 +389,7 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
     case 'notUnderstood': {
       const next = withEntry(state, { from: 'learner', change: {}, text: event.text });
       const ask = currentAsk(state);
-      return withEntry(next, { from: 'coach', lines: [{ key: 'notUnderstood' }], ask });
+      return withEntry(next, { from: 'coach', lines: [{ key: NOT_READ_KEY[event.reason] }], ask });
     }
 
     case 'edit': {

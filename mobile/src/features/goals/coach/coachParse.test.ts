@@ -1,51 +1,15 @@
-// Study Coach C1: simple typed answers are read on the phone (no AI call). Requirement: only
+// Study Coach: simple typed answers are read on the phone (no AI call). Requirement: only
 // what is clear is taken; anything unclear returns null (the AI reads it later). Japanese and
-// English, full-width and half-width.
-import type { GoalPlaceInput } from './coachPlaces';
+// English, full-width and half-width. Folders are never read from text (tap-only, C4).
 import { normalize, parseAnswer } from './coachParse';
 
 const TODAY = '2026-12-05';
-const places: GoalPlaceInput[] = [
-  { id: 'library', name: 'All cards', cards: 100 },
-  { id: 'inbox', name: 'Inbox', cards: 4 },
-  { id: 't', name: 'Travel', cards: 70 },
-  { id: 's', name: 'Travel / 駅', cards: 30 },
-  { id: 'f', name: 'Travel / Food', cards: 40 },
-  { id: 'wf', name: 'Work / Food', cards: 10 },
-];
 const parse = (slot: Parameters<typeof parseAnswer>[0], text: string) =>
-  parseAnswer(slot, text, { places, today: TODAY });
+  parseAnswer(slot, text, TODAY);
 
 test('normalize: full-width to half-width, case, spaces and end punctuation', () => {
   expect(normalize('  ＴＲＡＶＥＬ　／　駅。 ')).toBe('travel / 駅');
   expect(normalize('１５分！')).toBe('15分');
-});
-
-describe('places', () => {
-  test('a folder by its own name or full path; case and width do not matter', () => {
-    expect(parse('places', '駅')).toEqual({ placeIds: ['s'] });
-    expect(parse('places', 'travel / food')).toEqual({ placeIds: ['f'] });
-    expect(parse('places', 'ＩＮＢＯＸ')).toEqual({ placeIds: ['inbox'] });
-  });
-
-  test("several, each once, in the list's order", () => {
-    expect(parse('places', 'travel / food、駅, 駅')).toEqual({ placeIds: ['s', 'f'] });
-    expect(parse('places', 'inbox and 駅')).toEqual({ placeIds: ['inbox', 's'] });
-  });
-
-  test('"all" in either language means all cards, alone', () => {
-    for (const text of ['all', 'All cards', '全部', 'すべて', 'everything']) {
-      expect(parse('places', text)).toEqual({ placeIds: ['library'] });
-    }
-    expect(parse('places', '駅, all cards')).toEqual({ placeIds: ['library'] });
-  });
-
-  test('an ambiguous name, an unknown one, or a sentence is left to the AI', () => {
-    expect(parse('places', 'food')).toBeNull(); // Travel / Food and Work / Food
-    expect(parse('places', '駅, cooking')).toBeNull();
-    expect(parse('places', 'the station words please')).toBeNull();
-    expect(parse('places', '   ')).toBeNull();
-  });
 });
 
 describe('deadline', () => {

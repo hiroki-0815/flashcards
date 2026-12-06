@@ -34,6 +34,9 @@ const KEYS: CoachKey[] = [
   'planReady',
   'planUpdated',
   'notUnderstood',
+  'notReadOffline',
+  'notReadBusy',
+  'notReadRemindersOff',
   'confirmed',
   'confirmedReviews',
 ];

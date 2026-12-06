@@ -53,6 +53,10 @@ export const coach = {
   planReady: "Here's your plan. Check it, then start when you're ready.",
   planUpdated: "I've updated your plan.",
   notUnderstood: "Sorry, I didn't quite get that. You can also tap an option.",
+  notReadOffline: "I can't read typed answers while you're offline. Please tap an option.",
+  notReadBusy: "I can't read typed answers right now. Please tap an option.",
+  notReadRemindersOff:
+    "Notifications are off for this app, so I can't remind you. You can turn them on in Settings, or tap an option.",
   confirmed_one:
     'Your plan is set! Today: {{count}} new card, about {{minutes}} min. Ready for your first session?',
   confirmed_other:
@@ -110,4 +114,11 @@ export const coach = {
   startStudying: 'Start studying now',
   later: 'Later',
   addCard: 'Add a card',
+  typeLabel: 'Type an answer',
+  typeDeadline: 'Or type it: next Friday, 12/20…',
+  typeMinutes: 'Or type it: 15 min, 1 hour…',
+  typeReminders: 'Or type it: 7:30 and 21:00…',
+  typePlan: 'Type a change: make it 20 min a day…',
+  send: 'Send',
+  reading: 'Reading your answer…',
 };

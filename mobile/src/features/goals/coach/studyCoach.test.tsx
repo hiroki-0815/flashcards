@@ -34,6 +34,25 @@ jest.mock('@/db/client', () => ({
 jest.mock('expo-sqlite', () => jest.requireActual('@/db/testChangeListeners').expoSqliteMock);
 const mockClock = { ms: new Date(2026, 11, 5, 9, 0).getTime() }; // Sat 5 Dec 2026, 09:00
 jest.mock('@/lib/clock', () => ({ now: () => new Date(mockClock.ms) }));
+/** The server (C4): each test sets what `interpret-goal` answers; nothing is called otherwise. */
+const mockServer: {
+  answer: () => Promise<{ data: unknown; error: unknown }>;
+  calls: { name: string; body: Record<string, unknown> }[];
+} = { answer: async () => ({ data: null, error: null }), calls: [] };
+jest.mock('@/lib/supabase', () => ({
+  supabase: {
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: 'u1' } } }, error: null }),
+      signInAnonymously: async () => ({ data: { session: null }, error: new Error('unused') }),
+    },
+    functions: {
+      invoke: (name: string, options?: { body?: Record<string, unknown> }) => {
+        mockServer.calls.push({ name, body: options?.body ?? {} });
+        return mockServer.answer();
+      },
+    },
+  },
+}));
 
 let db: Db;
 let station: string;
@@ -50,6 +69,8 @@ beforeEach(async () => {
   mockDb.current = db;
   setLearningLanguage(db, 'ja');
   fakeNotifications.reset();
+  mockServer.calls = [];
+  mockServer.answer = async () => ({ data: null, error: null });
   station = createFolder(db, '駅', T0).id;
   food = createFolder(db, '食べ物', T0).id;
   addCards(30, station, '駅');
@@ -338,6 +359,140 @@ test('an empty library: the coach asks for cards first', async () => {
   );
   await tap('Add a card');
   expect(screen).toHavePathname('/card/new');
+});
+
+describe('typed answers (C4)', () => {
+  const type = async (text: string) => {
+    await fireEvent.changeText(screen.getByTestId('coach-input'), text);
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+    await act(async () => {});
+  };
+  const toDeadline = async () => {
+    await openCoach();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Done');
+  };
+
+  test('folders are tap-only: no text box on that question', async () => {
+    await openCoach();
+    expect(screen.queryByTestId('coach-input')).toBeNull();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Done');
+    expect(screen.getByTestId('coach-input')).toBeOnTheScreen();
+  });
+
+  test('a simple typed answer is read on the phone and shown as typed', async () => {
+    await toDeadline();
+    await type('12月20日');
+    expect(screen.getByText('12月20日')).toBeOnTheScreen(); // the learner's own words
+    coachSaid(/^Sun, Dec 20: 16 days, including today\./);
+    await type('15分');
+    coachSaid(/^15 min a day works/);
+    expect(mockServer.calls).toHaveLength(0);
+  });
+
+  test('other text is read by the AI; the folders are never sent', async () => {
+    mockServer.answer = async () => ({
+      data: { change: { deadline: '2026-12-11', minutes: 20 }, understood: true },
+      error: null,
+    });
+    await toDeadline();
+    await type('来週の金曜まで、1日20分');
+    expect(mockServer.calls).toHaveLength(1);
+    expect(mockServer.calls[0].body).toEqual({
+      language: 'ja',
+      today: '2026-12-05',
+      asking: 'deadline',
+      known: {},
+      text: '来週の金曜まで、1日20分',
+    });
+    expect(JSON.stringify(mockServer.calls[0].body)).not.toMatch(/駅|食べ物/);
+    // Both answers taken at once: the next question is reminders.
+    coachSaid(/^Fri, Dec 11: 7 days, including today\./);
+    coachSaid('Should I remind you to study? Pick up to 3 times, or none.');
+  });
+
+  test('a change typed with the plan on screen updates the plan', async () => {
+    mockServer.answer = async () => ({
+      data: { change: { minutes: 30 }, understood: true },
+      error: null,
+    });
+    await openCoach();
+    await choosePlan();
+    await type('やっぱり30分にして');
+    expect(mockServer.calls[0].body.asking).toBe('plan');
+    expect(mockServer.calls[0].body.known).toEqual({
+      deadline: addDays(today, 13),
+      minutes: 15,
+      reminderTimes: [],
+    });
+    expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 30 min a day');
+    coachSaid("I've updated your plan.");
+  });
+
+  test('not understood: it says so, asks again, and the options still work', async () => {
+    mockServer.answer = async () => ({ data: { change: {}, understood: false }, error: null });
+    await toDeadline();
+    await type('うーん');
+    coachSaid("Sorry, I didn't quite get that. You can also tap an option.");
+    await tap('2 weeks');
+    coachSaid(/^Fri, Dec 18: 14 days/);
+  });
+
+  test('offline: it says typing needs a connection; tapping still works', async () => {
+    mockServer.answer = async () => {
+      throw new TypeError('Network request failed');
+    };
+    await toDeadline();
+    await type('来週の金曜');
+    coachSaid("I can't read typed answers while you're offline. Please tap an option.");
+    await tap('1 week');
+    coachSaid(/^Fri, Dec 11: 7 days/);
+  });
+
+  test('while the AI reads, the options wait; then they come back', async () => {
+    let reply: (v: { data: unknown; error: null }) => void = () => {};
+    mockServer.answer = () => new Promise((resolve) => (reply = resolve));
+    await toDeadline();
+    await type('来週の金曜');
+    expect(screen.getByTestId('coach-reading')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: '2 weeks' })).toBeNull();
+    await act(async () =>
+      reply({ data: { change: { deadline: '2026-12-11' }, understood: true }, error: null }),
+    );
+    expect(screen.queryByTestId('coach-reading')).toBeNull();
+    coachSaid(/^Fri, Dec 11: 7 days/);
+  });
+
+  test('typed reminder times ask for notifications; refused, no times are taken', async () => {
+    fakeNotifications.answerWhenAsked = 1;
+    await toDeadline();
+    await tap('2 weeks');
+    await tap('15 min');
+    await type('7時半');
+    expect(fakeNotifications.timesAsked).toBe(1);
+    coachSaid(/^Notifications are off for this app, so I can't remind you\./);
+    expect(screen.queryByTestId('coach-plan')).toBeNull();
+  });
+
+  test('typed reminder times, allowed: saved with the plan', async () => {
+    await toDeadline();
+    await tap('2 weeks');
+    await tap('15 min');
+    await type('7時半と21時');
+    expect(screen.getByTestId('plan-reminders')).toHaveTextContent('Reminders at 07:30, 21:00');
+    await fireEvent.press(screen.getByTestId('coach-confirm'));
+    await act(async () => {});
+    expect(getGoal(db, 'ja')!.reminderTimes).toEqual(['07:30', '21:00']);
+  });
+
+  test('after saving, there is nothing to type', async () => {
+    await openCoach();
+    await choosePlan();
+    await fireEvent.press(screen.getByTestId('coach-confirm'));
+    await act(async () => {});
+    expect(screen.queryByTestId('coach-input')).toBeNull();
+  });
 });
 
 /** All text inside an element. */
