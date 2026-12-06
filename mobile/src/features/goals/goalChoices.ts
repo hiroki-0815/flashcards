@@ -15,9 +15,16 @@ export const MINUTE_CHOICES = [null, 5, 10, 15, 20, 30, 45, 60] as const;
 
 /**
  * The daily time to recommend for a plan whose busiest day needs `needed` minutes: the smallest
- * choice that fits, or above an hour the next 5 minutes. Always at least the first choice.
+ * choice that fits (at least the first). Null above an hour (the longest choice): the app never
+ * recommends more than that; a learner who has more time can still type it.
  */
-export function recommendedMinutes(needed: number): number {
-  const choice = MINUTE_CHOICES.find((m) => m !== null && m >= needed);
-  return choice ?? Math.ceil(needed / 5) * 5;
+export function recommendedMinutes(needed: number): number | null {
+  return MINUTE_CHOICES.find((m) => m !== null && m >= needed) ?? null;
 }
+
+/**
+ * A plan that needs more than this many times the learner's minutes on its busiest day is
+ * severely unrealistic (said plainly, with a pace that fits recommended); up to it, a bit tight.
+ */
+export const SEVERE_RATIO = 1.5;
+export const isSevere = (needed: number, minutes: number) => needed > minutes * SEVERE_RATIO;

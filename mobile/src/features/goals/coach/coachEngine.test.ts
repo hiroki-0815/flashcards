@@ -111,7 +111,7 @@ test("the plan facts are the goal preview's own numbers", () => {
   });
 });
 
-test('a goal that does not fit gives what would: more minutes, a later deadline', () => {
+test('a goal that does not fit gives what would: more minutes, or every word in two steps', () => {
   const facts = engine().factsOf({
     placeIds: [station, food],
     deadline: today,
@@ -120,7 +120,26 @@ test('a goal that does not fit gives what would: more minutes, a later deadline'
   });
   expect(facts.plan!.fits).toBe(false);
   expect(facts.plan!.minutesNeeded).toBeGreaterThan(1);
-  expect(facts.plan!.earliestDeadline! > today).toBe(true);
+  expect(facts.plan!.journey!.finishOn > today).toBe(true);
+  expect(facts.plan!.reviewsFill).toBe(false); // new words fit once spread out
+});
+
+test('reviews of started words alone fill the time: said, and no journey (none could fit)', () => {
+  // 60 words answered just now: their reviews come back within the plan, more than 1 min a day.
+  const busy = createFolder(db, '忙', NOW).id;
+  for (let i = 0; i < 60; i++) {
+    const card = createCard(db, { term: `忙${i}`, folderId: busy }, NOW);
+    gradeCard(db, card.id, 'again', NOW);
+  }
+  const facts = engine().factsOf({
+    placeIds: [station, food],
+    deadline: addDays(today, 13),
+    minutes: 1,
+    finalCheck: false,
+  });
+  expect(facts.plan!.fits).toBe(false);
+  expect(facts.plan!.reviewsFill).toBe(true);
+  expect(facts.plan!.journey).toBeNull();
 });
 
 test('no plan until places and a deadline are known', () => {
@@ -155,4 +174,23 @@ test('the same answers are worked out once', () => {
     finalCheck: false,
   };
   expect(e.planOf(answers)!.preview).toBe(e.planOf({ ...answers })!.preview);
+});
+
+test("a chosen journey is planned to its finish with exactly its words, not the folder's words now", () => {
+  const e = engine();
+  const tight = { placeIds: [station, food], deadline: today, minutes: 1, finalCheck: false };
+  const journey = e.factsOf(tight).plan!.journey!;
+  expect(journey.words).toHaveLength(16);
+  // A word added to the folder after the journey was offered stays outside it.
+  createCard(db, { term: '後', folderId: station }, NOW);
+  const chosen = { ...tight, journey };
+  const plan = e.planOf(chosen)!;
+  expect(plan.words).toBe(16);
+  expect(plan.journey).toEqual({
+    milestoneOn: today,
+    milestoneWords: journey.milestoneWords,
+    finishOn: journey.finishOn,
+  });
+  expect(plan.days).toBe(Math.round((Date.parse(journey.finishOn) - Date.parse(today)) / DAY) + 1);
+  expect(e.factsOf(chosen).plan!.fits).toBe(true);
 });

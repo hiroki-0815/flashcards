@@ -1,9 +1,8 @@
-// Goals with fewer words (C8) against a real SQLite database with the real migrations.
-// Requirements (approved 2026-12-06): a goal can cover only some of its folders' words, chosen
-// by the app (started words stay, then the new words that fit); it fits the learner's time,
-// checked with the actual words; preview and saved goal agree; words added to the folders later
-// stay outside; deleted words drop out, moved words stay in; existing whole-folder goals and
-// all review history are untouched.
+// Goals with a fixed set of words (C8; C9 journeys use the same storage) against a real SQLite
+// database with the real migrations. Requirements: a goal can cover only listed words of its
+// folders; words added to the folders later stay outside; deleted words drop out, moved words
+// stay in; existing whole-folder goals and all review history are untouched. (The coach offers
+// journeys now, not fewer words; goals saved with fewer words keep working.)
 import type { DatabaseSync } from 'node:sqlite';
 
 import { createTestDrizzle } from '@/db/testDb';
@@ -17,7 +16,6 @@ import { isAppError } from '@/lib/errors';
 import { getFinalCheckCards } from './finalCheckService';
 import { addDays, toDayKey } from './goalPlan';
 import { getGoal, getGoalProgress, goalShapesToday, saveGoal } from './goalService';
-import { fewerWordsThatFit, previewGoal } from './workloadService';
 
 let db: Db;
 let sqlite: DatabaseSync;
@@ -252,70 +250,6 @@ describe('the goal words drive the day', () => {
     );
     const goal = getGoal(db, 'ja')!;
     expect(ids(getFinalCheckCards(db, 'ja', goal.id)).sort()).toEqual([...chosen].sort());
-  });
-});
-
-describe('fewer words that fit the time', () => {
-  const tight = () => ({ scopes: stationScope(), deadline: addDays(today, 6), minutesPerDay: 5 });
-
-  test('offers a smaller goal that fits, keeping the first words; the rest stay in the folder', () => {
-    const words = addWords(120);
-    const fewer = fewerWordsThatFit(db, 'ja', tight(), T0)!;
-    expect(fewer.newWords).toBeGreaterThan(0);
-    expect(fewer.newWords).toBeLessThan(120);
-    expect(fewer.words).toEqual(ids(words.slice(0, fewer.newWords)));
-    expect(fewer.wordsInPlaces).toBe(120);
-    expect(fewer.preview.feasibility.fits).toBe(true);
-    expect(fewer.preview.total).toBe(fewer.words.length);
-  });
-
-  test('checked with the actual words: the offer fits, one more word would not', () => {
-    const words = addWords(120);
-    const fewer = fewerWordsThatFit(db, 'ja', tight(), T0)!;
-    const oneMore = ids(words.slice(0, fewer.newWords + 1));
-    expect(previewGoal(db, 'ja', { ...tight(), words: oneMore }, T0).feasibility.fits).toBe(false);
-  });
-
-  test('what was previewed is what is saved: same words, same daily number, and it fits', () => {
-    addWords(120);
-    const fewer = fewerWordsThatFit(db, 'ja', tight(), T0)!;
-    saveGoal(db, 'ja', { ...tight(), words: fewer.words }, T0);
-    const progress = getGoalProgress(db, 'ja', T0)!;
-    expect(sorted(getGoal(db, 'ja')!.words)).toEqual(sorted(fewer.words));
-    expect(progress.counts.total).toBe(fewer.preview.total);
-    expect(progress.plan.dailyNew).toBe(fewer.preview.dailyNew);
-  });
-
-  test('started words stay in the smaller goal, on top of the new words that fit', () => {
-    const words = addWords(120);
-    const started = words.slice(100, 105); // studied before, added late
-    for (const w of started) gradeCard(db, w.id, 'good', new Date(T0.getTime() - 86_400_000 * 3));
-    const fewer = fewerWordsThatFit(db, 'ja', tight(), T0)!;
-    expect(fewer.words.slice(0, 5)).toEqual(ids(started));
-    expect(fewer.words).toHaveLength(5 + fewer.newWords);
-    expect(fewer.preview.feasibility.fits).toBe(true);
-  });
-
-  test('nothing to offer when the goal already fits, or no minutes were given', () => {
-    addWords(10);
-    expect(fewerWordsThatFit(db, 'ja', { ...tight(), minutesPerDay: 60 }, T0)).toBeNull();
-    expect(fewerWordsThatFit(db, 'ja', { ...tight(), minutesPerDay: null }, T0)).toBeNull();
-  });
-
-  test('nothing to offer when even one new word would not fit (reviews fill the time)', () => {
-    const old = addWords(300, null, '古');
-    for (const w of old) gradeCard(db, w.id, 'again', new Date(T0.getTime() - 86_400_000 * 2));
-    addWords(30);
-    expect(fewerWordsThatFit(db, 'ja', { ...tight(), minutesPerDay: 1 }, T0)).toBeNull();
-  });
-
-  test('looking for fewer words saves nothing and changes no progress', () => {
-    const words = addWords(120);
-    gradeCard(db, words[0].id, 'good', T0);
-    const before = reviewRows();
-    fewerWordsThatFit(db, 'ja', tight(), T0);
-    expect(getGoal(db, 'ja')).toBeNull();
-    expect(reviewRows()).toEqual(before);
   });
 });
 

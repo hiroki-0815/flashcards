@@ -6,7 +6,7 @@ import { useLiveRead } from '@/db/useLiveRead';
 
 import { showToast } from '@/lib/toast';
 
-import { loadSampleData } from './devSampleData';
+import { deleteAllData, loadSampleData } from './devSampleData';
 import { applyAppLanguage } from './startup';
 import {
   clearLearningLanguage,
@@ -42,9 +42,14 @@ export function useSettings() {
     const added = loadSampleData(db, settings.learningLanguage ?? 'ja');
     showToast(`DEV: added ${added} sample cards`);
   }, [settings.learningLanguage]);
+  const deleteEverything = useCallback(() => {
+    deleteAllData(db);
+    showToast('DEV: deleted all cards, folders, goals and history');
+  }, []);
   return {
     ...settings,
     loadSamples,
+    deleteEverything,
     chooseLearningLanguage,
     chooseAppLanguage,
     resetLearningLanguage,

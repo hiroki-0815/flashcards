@@ -5,7 +5,7 @@ import type { TFunction } from 'i18next';
 import type { DayKey } from '../goalPlan';
 import type { CoachChange, CoachLine } from './coachState';
 
-/** Values named `date` are days; `times` are lists. */
+/** Values named `date` or `finish` are days; `times` are lists. */
 export function coachText(
   line: CoachLine,
   t: TFunction,
@@ -14,7 +14,8 @@ export function coachText(
   const values: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(line.params ?? {})) {
     if (Array.isArray(value)) values[name] = value.join(t('coach.listSeparator'));
-    else if (name === 'date' && typeof value === 'string') values[name] = formatDay(value);
+    else if ((name === 'date' || name === 'finish') && typeof value === 'string')
+      values[name] = formatDay(value);
     else values[name] = value;
   }
   // Keys are checked by the coach tests (every key renders in both languages).
@@ -38,7 +39,9 @@ export function answerLabel(
         : t('coach.answerMinutes', { minutes: change.minutes }),
     );
   }
-  if (change.words) parts.push(t('coach.answerFewerWords', { count: change.words.length }));
+  if (change.journey) {
+    parts.push(t('coach.answerJourney', { count: change.journey.words.length }));
+  }
   if (change.reminderTimes) {
     parts.push(
       change.reminderTimes.length === 0

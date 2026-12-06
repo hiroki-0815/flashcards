@@ -69,7 +69,8 @@ export type StudyGoal = {
 export type GoalInput = {
   scopes: StudyScope[];
   /**
-   * Only these words (from fewerWordsThatFit), or null for every word of the places.
+   * Only these words (a journey's fixed set, or a C8 fewer-words goal), or null for every word
+   * of the places.
    * Left out: a goal already covering some words keeps them while its places stay the same.
    */
   words?: string[] | null;

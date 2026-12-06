@@ -140,7 +140,7 @@ test('typing is offered for dates, minutes, times and the plan; not for folders 
   expect(askingFor({ kind: 'question', slot: 'deadline' })).toBe('deadline');
   expect(askingFor({ kind: 'question', slot: 'reminders' })).toBe('reminders');
   expect(askingFor({ kind: 'plan' })).toBe('plan');
-  expect(askingFor({ kind: 'fix', fewer: null, minutes: 20, deadline: null, words: 30 })).toBe(
+  expect(askingFor({ kind: 'fix', journey: null, minutes: 20, words: 30, severe: false })).toBe(
     'plan',
   );
   expect(askingFor({ kind: 'start' })).toBeNull();

@@ -102,9 +102,11 @@ export function useStudyCoach() {
     try {
       save({
         scopes: draftScopes(answers.placeIds),
-        // Exactly the words the plan was shown with (none listed: every word of the places).
-        words: answers.words ?? null,
-        deadline: answers.deadline,
+        // A journey: exactly the words and finish it was shown with; the chosen deadline is
+        // its first step. Otherwise every word of the places, by the deadline.
+        words: answers.journey?.words ?? null,
+        deadline: answers.journey?.finishOn ?? answers.deadline,
+        milestoneOn: answers.journey ? answers.deadline : null,
         minutesPerDay: answers.minutes ?? null,
         reminderTimes: answers.reminderTimes ?? [],
         finalCheck: answers.finalCheck,

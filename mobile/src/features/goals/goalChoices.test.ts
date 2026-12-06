@@ -1,5 +1,5 @@
 // The daily time the Study Coach recommends: realistic for the plan, and one the learner can pick.
-import { MINUTE_CHOICES, recommendedMinutes } from './goalChoices';
+import { isSevere, MINUTE_CHOICES, recommendedMinutes } from './goalChoices';
 
 test('the smallest choice that covers the busiest day', () => {
   expect(recommendedMinutes(12)).toBe(15);
@@ -13,10 +13,18 @@ test('a light plan still gets the first choice, never 0', () => {
   expect(recommendedMinutes(0)).toBe(5);
 });
 
-test('above the longest choice: the next 5 minutes', () => {
+test('never more than an hour (the longest choice): above it, no recommendation', () => {
   expect(recommendedMinutes(60)).toBe(60);
-  expect(recommendedMinutes(61)).toBe(65);
-  expect(recommendedMinutes(75)).toBe(75);
+  expect(recommendedMinutes(61)).toBeNull();
+  expect(recommendedMinutes(255)).toBeNull();
+});
+
+test('severely unrealistic: the busiest day needs more than 1.5 times the minutes', () => {
+  expect(isSevere(90, 60)).toBe(false); // exactly 1.5×: still "a bit tight"
+  expect(isSevere(91, 60)).toBe(true);
+  expect(isSevere(68, 60)).toBe(false);
+  expect(isSevere(287, 60)).toBe(true);
+  expect(isSevere(8, 5)).toBe(true);
 });
 
 test('every recommendation up to an hour is one of the choices', () => {

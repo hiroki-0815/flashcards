@@ -41,11 +41,19 @@ export const coach = {
     '{{minutes}} min a day works: even the busiest day needs only about {{busiest}} min.',
   ackNoLimit: 'No time limit. The busiest day needs about {{busiest}} min.',
   ackMinutesTight:
-    "{{minutes}} min a day is tight: the busiest day needs about {{needed}} min. Here's what would work:",
-  ackFewerWords_one:
-    "I'll focus on {{count}} word first, so it fits {{minutes}} min a day. The other {{rest}} stay in your folders for a later goal.",
-  ackFewerWords_other:
-    "I'll focus on {{count}} words first, so it fits {{minutes}} min a day. The other {{rest}} stay in your folders for a later goal.",
+    '{{minutes}} min a day is a bit tight: the busiest day needs about {{needed}} min.',
+  ackMinutesSevere:
+    '{{minutes}} min a day is far from enough for this plan: the busiest day needs about {{needed}} min, about {{times}} times your time.',
+  fixOffer: "Here's what would work:",
+  noFitReviews:
+    "Reviews of words you've already started need more than {{minutes}} min on some days, so no deadline or folder choice fits that time yet.",
+  noFitYear: 'Even spread over a year, some days would need more than {{minutes}} min.',
+  recommendHigh:
+    "This plan needs about {{needed}} min on its busiest day. Pick the time you really have, and I'll find a pace that fits.",
+  ackJourney_one:
+    "Let's keep all {{count}} word and learn at your own pace, {{minutes}} min a day. About {{milestone}} will be started by {{date}}, and the rest by about {{finish}}. I'll adjust the dates as you go.",
+  ackJourney_other:
+    "Let's keep all {{count}} words and learn at your own pace, {{minutes}} min a day. About {{milestone}} will be started by {{date}}, and the rest by about {{finish}}. I'll adjust the dates as you go.",
   ackOverdue_one:
     'Before the new cards, there is {{count}} overdue review to catch up on (about {{minutes}} min).',
   ackOverdue_other:
@@ -53,6 +61,8 @@ export const coach = {
   ackReminders: "I'll remind you at {{times}} on days with cards to study.",
   ackNoReminders: 'No reminders. You can turn them on later.',
   tightAccepted: 'Okay, keeping {{minutes}} min a day. Some days may run a little over.',
+  tightAcceptedSevere:
+    'Okay, keeping {{minutes}} min a day. Most days will need more than that, so you may fall behind. You can change the plan any time.',
   editPlaces: 'Sure. Which folders instead?',
   editDeadline: "Sure. What's the new deadline?",
   editMinutes: 'Sure. How much time a day?',
@@ -85,23 +95,30 @@ export const coach = {
   noReminders: 'No reminders',
   remindersOff:
     "Notifications are off for this app, so reminders can't be sent. You can turn them on in Settings.",
-  fixFewer: 'Learn fewer words',
-  fixDeadline: 'Finish later',
+  fixJourney_one: 'Keep all {{count}} word · learn at your own pace',
+  fixJourney_other: 'Keep all {{count}} words · learn at your own pace',
+  fixJourneyDetail:
+    'About {{milestone}} started by {{date}}, the rest by about {{finish}} · {{minutes}} min a day',
   fixMinutes: 'Study a bit longer each day',
-  fixDetailOf: '{{count}} of {{total}} words · {{minutes}} min a day · by {{date}}',
   fixDetail_one: '{{count}} word · {{minutes}} min a day · by {{date}}',
   fixDetail_other: '{{count}} words · {{minutes}} min a day · by {{date}}',
   keepAnyway: 'Keep {{minutes}} min anyway',
+  keepAnywaySevere: 'Keep {{minutes}} min anyway (most days will run over)',
   answerHint: 'Change this answer',
   answerNoLimit: 'No time limit',
   answerMinutes: '{{minutes}} min a day',
-  answerFewerWords_one: 'Focus on {{count}} word',
-  answerFewerWords_other: 'Focus on {{count}} words',
+  answerJourney_one: 'Keep all {{count}} word',
+  answerJourney_other: 'Keep all {{count}} words',
   planTitle: 'Your plan',
   planDeadline_one: 'By {{date}} · {{count}} day',
   planDeadline_other: 'By {{date}} · {{count}} days',
   planNoLimit: 'No daily time limit',
-  planWords: '{{count}} of {{total}} words first; the rest stay for later',
+  planNotFit: "Doesn't fit {{minutes}} min a day: the busiest day needs about {{busiest}} min",
+  planStep1_one: 'Step 1 · by {{date}}: start about {{count}} word',
+  planStep1_other: 'Step 1 · by {{date}}: start about {{count}} words',
+  planStep2: 'Step 2 · by about {{date}}: start all {{total}} words',
+  planEstimate:
+    'Dates are estimates and update as you study. Starting a word is the first step; remembering it takes reviews.',
   planMinutes: 'Up to {{minutes}} min a day',
   planNew_one: 'About {{count}} new card a day ({{total}} in all)',
   planNew_other: 'About {{count}} new cards a day ({{total}} in all)',
@@ -136,7 +153,7 @@ export const coach = {
   addCard: 'Add a card',
   typeLabel: 'Type an answer',
   typeDeadline: 'Or type it: next Friday, 12/20…',
-  typeMinutes: 'Or type it: 15 min, 1 hour…',
+  typeMinutes: 'Or type your own: 25 min, 90 min, 2 hours…',
   typeReminders: 'Or type it: 7:30 and 21:00…',
   typePlan: 'Type a change: make it 20 min a day…',
   send: 'Send',

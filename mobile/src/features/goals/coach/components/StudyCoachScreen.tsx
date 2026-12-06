@@ -117,51 +117,35 @@ export function StudyCoachScreen() {
         }
         break;
       case 'fix': {
-        // Three ways to make it fit, each with its words, daily time and deadline.
+        // Every word at the learner's pace (recommended), or more time a day; each with its
+        // words, daily time and dates.
         const minutes = state.answers.minutes ?? 0;
-        const deadline = formatDay(state.answers.deadline!);
-        const { fewer } = ask;
-        const first = fewer ? 'fewer' : ask.deadline !== null ? 'deadline' : 'minutes';
+        const { journey } = ask;
         return (
           <View className="gap-2">
-            {fewer ? (
+            {journey ? (
               <ActionButton
                 primary
-                testID="fix-fewer"
-                label={t('coach.fixFewer')}
-                detail={t('coach.fixDetailOf', {
-                  count: fewer.words.length,
-                  total: fewer.of,
+                testID="fix-journey"
+                label={t('coach.fixJourney', { count: ask.words })}
+                detail={t('coach.fixJourneyDetail', {
+                  milestone: journey.milestoneWords,
+                  date: formatDay(state.answers.deadline!),
+                  finish: formatDay(journey.finishOn),
                   minutes,
-                  date: deadline,
                 })}
-                onPress={() => send({ type: 'answer', change: { words: fewer.words }, text: null })}
-              />
-            ) : null}
-            {ask.deadline !== null ? (
-              <ActionButton
-                primary={first === 'deadline'}
-                testID="fix-deadline"
-                label={t('coach.fixDeadline')}
-                detail={t('coach.fixDetail', {
-                  count: ask.words,
-                  minutes,
-                  date: formatDay(ask.deadline),
-                })}
-                onPress={() =>
-                  send({ type: 'answer', change: { deadline: ask.deadline! }, text: null })
-                }
+                onPress={() => send({ type: 'answer', change: { journey }, text: null })}
               />
             ) : null}
             {ask.minutes !== null ? (
               <ActionButton
-                primary={first === 'minutes'}
+                primary={!journey}
                 testID="fix-minutes"
                 label={t('coach.fixMinutes')}
                 detail={t('coach.fixDetail', {
                   count: ask.words,
                   minutes: ask.minutes,
-                  date: deadline,
+                  date: formatDay(state.answers.deadline!),
                 })}
                 onPress={() =>
                   send({ type: 'answer', change: { minutes: ask.minutes }, text: null })
@@ -169,7 +153,11 @@ export function StudyCoachScreen() {
               />
             ) : null}
             <ActionButton
-              label={t('coach.keepAnyway', { minutes: state.answers.minutes ?? 0 })}
+              quiet={ask.severe}
+              testID="fix-keep"
+              label={t(ask.severe ? 'coach.keepAnywaySevere' : 'coach.keepAnyway', {
+                minutes: state.answers.minutes ?? 0,
+              })}
               onPress={() => send({ type: 'keepTight' })}
             />
           </View>

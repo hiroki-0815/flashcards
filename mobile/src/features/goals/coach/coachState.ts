@@ -4,7 +4,7 @@
 // which the app reads from the planning engine (FSRS, workload forecast, fit check): never
 // from the AI. Answers can be changed at any time; only what they affect is recalculated.
 import type { DayKey } from '../goalPlan';
-import { recommendedMinutes } from '../goalChoices';
+import { isSevere, recommendedMinutes } from '../goalChoices';
 
 export type CoachSlot = 'places' | 'deadline' | 'minutes' | 'reminders';
 /** The order the coach asks in; an answered slot is skipped. */
@@ -19,12 +19,15 @@ export type CoachAnswers = {
   /** [] = no reminders. */
   reminderTimes?: string[];
   /**
-   * Only these words of the places (the learner chose "fewer words"); undefined = all of them.
-   * Picked by the engine, so the plan shown is the plan saved. Dropped when the places change.
+   * The learner chose a learning journey (C9): every word (fixed now) in two steps, the
+   * deadline being step 1 and `finishOn` the estimated finish. Worked out by the engine, so the
+   * plan shown is the plan saved. Dropped when the places, deadline or minutes change.
    */
-  words?: string[];
+  journey?: CoachJourney;
   finalCheck: boolean;
 };
+/** A journey as offered: its words, the estimated finish, and about how many start by step 1. */
+export type CoachJourney = { words: string[]; finishOn: DayKey; milestoneWords: number };
 export type CoachChange = Partial<Omit<CoachAnswers, 'finalCheck'>>;
 
 const SLOT_FIELD = {
@@ -56,19 +59,21 @@ export type PlanFacts = {
   overdueMinutes: number;
   /** Does the busiest day fit the minutes? (true without a limit) */
   fits: boolean;
-  /** When it does not fit: minutes that would, and the earliest deadline that would (or null). */
+  /** When it does not fit: minutes that would (or null). */
   minutesNeeded: number | null;
-  earliestDeadline: DayKey | null;
   /** Today's share, for the message after saving. */
   todayNew: number;
   todayMinutes: number;
-  /** Words in the goal: the chosen words, else every word of the places. */
+  /** Words in the goal. */
   words: number;
+  /** When it does not fit: every word in two steps at the same minutes, or null. */
+  journey: CoachJourney | null;
   /**
-   * When it does not fit: a smaller goal (same deadline and minutes) that does, or null.
-   * `words` are the exact words; `of` the words in the places.
+   * When it does not fit: reviews of words already started need more than the minutes on some
+   * day before any new word, so no deadline or folder choice can help (reviews of every
+   * started word count, whatever the goal's folders, and a later deadline only adds days).
    */
-  fewer: { words: string[]; of: number } | null;
+  reviewsFill: boolean;
 };
 export type CoachFacts = {
   library: LibraryFacts;
@@ -102,7 +107,13 @@ export type CoachKey =
   | 'ackMinutesFit'
   | 'ackNoLimit'
   | 'ackMinutesTight'
-  | 'ackFewerWords'
+  | 'ackMinutesSevere'
+  | 'fixOffer'
+  | 'noFitReviews'
+  | 'noFitYear'
+  | 'recommendHigh'
+  | 'tightAcceptedSevere'
+  | 'ackJourney'
   | 'ackOverdue'
   | 'ackReminders'
   | 'ackNoReminders'
@@ -126,15 +137,17 @@ export type CoachAsk =
   /** `recommended`: for minutes, the daily time the plan needs (the coach says why). */
   | { kind: 'question'; slot: CoachSlot; recommended?: number }
   /**
-   * The goal does not fit: offer what would (any may be null): fewer words, a later deadline,
-   * more minutes; or keep it anyway. `words`: the goal's words now (shown with each option).
+   * The goal does not fit: offer what would (either may be null): every word in two steps
+   * (recommended), or more minutes a day; or keep it anyway. `words`: the goal's words.
    */
   | {
       kind: 'fix';
-      fewer: { words: string[]; of: number } | null;
-      deadline: DayKey | null;
+      journey: CoachJourney | null;
+      /** More minutes that fit (never above an hour), or null. */
       minutes: number | null;
       words: number;
+      /** More than 1.5× the minutes: "keep anyway" is offered only quietly, worded honestly. */
+      severe: boolean;
     }
   | { kind: 'plan' }
   /** After saving: start the first session (or later). */
@@ -309,23 +322,28 @@ function reply(
   const id = state.entries.length;
   if (doesNotFit(state, facts)) {
     const plan = facts.plan!;
+    const minutes = state.answers.minutes!;
+    const needed = plan.busiestMinutes;
+    const severe = isSevere(needed, minutes);
+    const more = plan.minutesNeeded === null ? null : recommendedMinutes(plan.minutesNeeded);
+    const fixLines: CoachLine[] = [
+      severe
+        ? {
+            key: 'ackMinutesSevere',
+            params: { minutes, needed, times: Math.round((needed / minutes) * 10) / 10 },
+          }
+        : { key: 'ackMinutesTight', params: { minutes, needed } },
+    ];
+    // No journey: say why (only what the engine showed), and offer nothing it can't confirm.
+    if (!plan.journey) {
+      fixLines.push({ key: plan.reviewsFill ? 'noFitReviews' : 'noFitYear', params: { minutes } });
+    }
+    if (plan.journey || more !== null) fixLines.push({ key: 'fixOffer' });
     return {
       id,
       from: 'coach',
-      lines: [
-        ...lines,
-        {
-          key: 'ackMinutesTight',
-          params: { minutes: state.answers.minutes!, needed: plan.busiestMinutes },
-        },
-      ],
-      ask: {
-        kind: 'fix',
-        fewer: plan.fewer,
-        deadline: plan.earliestDeadline,
-        minutes: plan.minutesNeeded === null ? null : recommendedMinutes(plan.minutesNeeded),
-        words: plan.words,
-      },
+      lines: [...lines, ...fixLines],
+      ask: { kind: 'fix', journey: plan.journey, minutes: more, words: plan.words, severe },
     };
   }
   const next = nextQuestion(state);
@@ -354,6 +372,14 @@ function question(
   if (slot === 'minutes' && facts.plan && facts.plan.busiestMinutes > 0) {
     const needed = facts.plan.busiestMinutes;
     const recommended = recommendedMinutes(needed);
+    // More than an hour: no recommendation; the learner picks (or types) the time they have.
+    if (recommended === null) {
+      return {
+        from: 'coach',
+        lines: [...lines, { key: 'recommendHigh', params: { needed } }, ask],
+        ask: { kind: 'question', slot },
+      };
+    }
     return {
       from: 'coach',
       lines: [...lines, { key: 'recommendMinutes', params: { needed, minutes: recommended } }, ask],
@@ -406,21 +432,21 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
     case 'answer': {
       const wasComplete = nextQuestion({ answers: state.answers, editing: null }) === 'plan';
       let answers: CoachAnswers = { ...state.answers, ...definedOnly(event.change) };
-      // Words belong to the places they were picked from: new places, every word again.
-      if (
-        event.change.words === undefined &&
-        event.change.placeIds &&
-        JSON.stringify(event.change.placeIds) !== JSON.stringify(state.answers.placeIds)
-      ) {
-        delete answers.words;
-      }
+      // A journey was worked out for these places, deadline and minutes: a change to any of
+      // them needs a new plan (offered again if it still does not fit).
+      const reshapes = (['placeIds', 'deadline', 'minutes'] as const).some(
+        (field) =>
+          event.change[field] !== undefined &&
+          JSON.stringify(event.change[field]) !== JSON.stringify(state.answers[field]),
+      );
+      if (event.change.journey === undefined && reshapes) delete answers.journey;
       let facts = factsOf(answers);
       const lines: CoachLine[] = [];
       // Places without cards cannot be a goal: say so and ask again.
       if (event.change.placeIds && facts.places?.total === 0) {
         lines.push({ key: 'ackPlacesEmpty', params: { name: facts.places.name } });
         answers = { ...answers, placeIds: state.answers.placeIds };
-        if (state.answers.words) answers.words = state.answers.words;
+        if (state.answers.journey) answers.journey = state.answers.journey;
         facts = factsOf(answers);
       }
       const changed = changedSlots(state.answers, answers);
@@ -438,15 +464,16 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
         tightAccepted: affectsFit ? false : next.tightAccepted,
       };
       for (const slot of changed) lines.push(...acknowledge(slot, answers, facts));
-      // Fewer words: the coach says it focuses on them first and the rest stay for later.
-      if (event.change.words && answers.words) {
-        const count = answers.words.length;
+      // A journey: every word at the learner's pace, in two steps (dates are estimates).
+      if (event.change.journey && answers.journey && answers.deadline) {
         lines.push({
-          key: 'ackFewerWords',
+          key: 'ackJourney',
           params: {
-            count,
+            count: answers.journey.words.length,
             minutes: answers.minutes ?? 0,
-            rest: Math.max(0, (facts.places?.total ?? count) - count),
+            milestone: answers.journey.milestoneWords,
+            date: answers.deadline,
+            finish: answers.journey.finishOn,
           },
         });
       }
@@ -472,8 +499,13 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
     case 'keepTight': {
       const next = { ...state, tightAccepted: true };
       const facts = factsOf(next.answers);
+      const minutes = next.answers.minutes ?? 0;
+      const needed = facts.plan?.busiestMinutes ?? 0;
       const lines: CoachLine[] = [
-        { key: 'tightAccepted', params: { minutes: next.answers.minutes ?? 0 } },
+        {
+          key: isSevere(needed, minutes) ? 'tightAcceptedSevere' : 'tightAccepted',
+          params: { minutes },
+        },
       ];
       return withEntry(next, reply(next, lines, facts, false));
     }

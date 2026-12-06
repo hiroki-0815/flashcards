@@ -81,19 +81,34 @@ export function CoachPlanCard({
       </Text>
       <View>
         <Row icon="folder-outline" text={placeName} onPress={edit('places')} testID="plan-places" />
-        {plan.words < plan.wordsInPlaces ? (
+        {plan.journey ? (
+          <>
+            <Row
+              icon="flag-outline"
+              text={t('coach.planStep1', {
+                date: formatDay(plan.journey.milestoneOn),
+                count: plan.journey.milestoneWords,
+              })}
+              onPress={edit('deadline')}
+              testID="plan-step1"
+            />
+            <Row
+              icon="trophy-outline"
+              text={t('coach.planStep2', {
+                date: formatDay(plan.journey.finishOn),
+                total: plan.words,
+              })}
+              testID="plan-step2"
+            />
+          </>
+        ) : (
           <Row
-            icon="albums-outline"
-            text={t('coach.planWords', { count: plan.words, total: plan.wordsInPlaces })}
-            testID="plan-words"
+            icon="calendar-outline"
+            text={t('coach.planDeadline', { date: formatDay(answers.deadline!), count: plan.days })}
+            onPress={edit('deadline')}
+            testID="plan-deadline"
           />
-        ) : null}
-        <Row
-          icon="calendar-outline"
-          text={t('coach.planDeadline', { date: formatDay(answers.deadline!), count: plan.days })}
-          onPress={edit('deadline')}
-          testID="plan-deadline"
-        />
+        )}
         <Row
           icon="time-outline"
           text={
@@ -158,6 +173,16 @@ export function CoachPlanCard({
         testID="coach-schedule"
       />
 
+      {answers.minutes != null && !preview.feasibility.fits ? (
+        <Text testID="plan-not-fit" className="text-base font-semibold text-danger">
+          {t('coach.planNotFit', { minutes: answers.minutes, busiest: preview.busiestMinutes })}
+        </Text>
+      ) : null}
+      {plan.journey ? (
+        <Text testID="plan-estimate" className="text-sm text-inkMuted">
+          {t('coach.planEstimate')}
+        </Text>
+      ) : null}
       <View className="flex-row items-center gap-3 border-t border-line pt-3">
         <View className="flex-1">
           <Text className="text-base text-ink">{t('goals.finalCheckLabel')}</Text>

@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { usePingServer } from '@/features/account/usePingServer';
 import { useTestReminder } from '@/features/goals/useReminders';
@@ -86,6 +86,7 @@ export function SettingsScreen() {
     chooseSessionMinutes,
     resetLearningLanguage,
     loadSamples,
+    deleteEverything,
   } = useSettings();
   const pingServer = usePingServer();
   const sendTestReminder = useTestReminder();
@@ -183,6 +184,25 @@ export function SettingsScreen() {
           className="mx-4 rounded-xl border border-dashed border-line px-4 py-3.5 active:bg-surface"
         >
           <Text className="text-base text-inkMuted">DEV: Load sample data</Text>
+        </Pressable>
+      ) : null}
+      {__DEV__ ? (
+        // Development only: a clean start before loading sample data again (asks first).
+        <Pressable
+          onPress={() =>
+            Alert.alert(
+              'DEV: Delete all data?',
+              'Every card, folder, goal and study history of both languages is deleted. Settings stay.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Delete all', style: 'destructive', onPress: deleteEverything },
+              ],
+            )
+          }
+          accessibilityRole="button"
+          className="mx-4 rounded-xl border border-dashed border-danger px-4 py-3.5 active:bg-surface"
+        >
+          <Text className="text-base text-danger">DEV: Delete all data</Text>
         </Pressable>
       ) : null}
       {__DEV__ ? (

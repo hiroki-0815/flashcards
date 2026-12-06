@@ -9,14 +9,10 @@ import type { StudyScope } from '@/features/study/studyScope';
 
 import { addDays, daysBetween, fromDayKey, toDayKey, type DayKey } from '../goalPlan';
 import { cardsOf, countsFor } from '../goalService';
-import {
-  fewerWordsThatFit,
-  previewGoal,
-  type FewerWords,
-  type GoalPreview,
-} from '../workloadService';
+import { planJourney } from '../journeyService';
+import { previewGoal, type GoalPreview } from '../workloadService';
 import { draftScopes, goalPlaces, type GoalPlaceInput } from './coachPlaces';
-import type { CoachAnswers, CoachFacts, PlanFacts } from './coachState';
+import type { CoachAnswers, CoachFacts, CoachJourney, PlanFacts } from './coachState';
 
 /** A place the coach offers, with what makes it relevant (cards not started yet). */
 export type PlaceOption = GoalPlaceInput & { notStarted: number };
@@ -29,9 +25,10 @@ export type CoachPlan = {
   totalReviews: number;
   /** Days at the end without new cards (review only). */
   reviewOnlyDays: number;
-  /** Words in the goal, and in its places (equal unless the learner chose fewer words). */
+  /** Words in the goal. */
   words: number;
-  wordsInPlaces: number;
+  /** A journey (the learner chose it): step 1 on the chosen deadline, then the finish. */
+  journey: { milestoneOn: DayKey; milestoneWords: number; finishOn: DayKey } | null;
 };
 
 export type CoachEngine = {
@@ -72,7 +69,10 @@ export function createCoachEngine(
   const previewOf = (answers: CoachAnswers): GoalPreview | null => {
     if (!answers.placeIds?.length || !answers.deadline) return null;
     const minutes = answers.minutes ?? null;
-    const key = JSON.stringify([answers.placeIds, answers.deadline, minutes, answers.words]);
+    // A journey is planned to its finish with its fixed words (as it will be saved).
+    const deadline = answers.journey?.finishOn ?? answers.deadline;
+    const words = answers.journey?.words ?? null;
+    const key = JSON.stringify([answers.placeIds, deadline, minutes, words]);
     let preview = previews.get(key);
     if (!preview) {
       preview = previewGoal(
@@ -80,8 +80,8 @@ export function createCoachEngine(
         language,
         {
           scopes: draftScopes(answers.placeIds),
-          words: answers.words ?? null,
-          deadline: answers.deadline,
+          words,
+          deadline,
           minutesPerDay: minutes,
         },
         now,
@@ -91,22 +91,27 @@ export function createCoachEngine(
     return preview;
   };
 
-  // A smaller goal that fits: worked out only when a goal does not fit, once per answers.
-  const fewers = new Map<string, FewerWords | null>();
-  const fewerOf = (placeIds: string[], deadline: DayKey, minutes: number): FewerWords | null => {
+  // A journey for a goal that does not fit: worked out only then, once per answers.
+  const journeys = new Map<string, CoachJourney | null>();
+  const journeyOf = (placeIds: string[], deadline: DayKey, minutes: number) => {
     const key = JSON.stringify([placeIds, deadline, minutes]);
-    if (!fewers.has(key)) {
-      fewers.set(
+    if (!journeys.has(key)) {
+      const journey = planJourney(
+        db,
+        language,
+        { scopes: draftScopes(placeIds), milestoneOn: deadline, minutesPerDay: minutes },
+        now,
+      );
+      journeys.set(
         key,
-        fewerWordsThatFit(
-          db,
-          language,
-          { scopes: draftScopes(placeIds), deadline, minutesPerDay: minutes },
-          now,
-        ),
+        journey && {
+          words: journey.words,
+          finishOn: journey.finishOn,
+          milestoneWords: journey.milestoneWords,
+        },
       );
     }
-    return fewers.get(key) ?? null;
+    return journeys.get(key) ?? null;
   };
 
   const library = countsFor(db, language, [{ kind: 'library' }], now);
@@ -134,26 +139,23 @@ export function createCoachEngine(
       const fit = preview.feasibility;
       const first = preview.days[0];
       plan = {
-        days: daysBetween(today, answers.deadline) + 1,
+        days: daysBetween(today, answers.journey?.finishOn ?? answers.deadline) + 1,
         dailyNew: preview.dailyNew,
         busiestMinutes: preview.busiestMinutes,
         overdueReviews: preview.overdue.reviews,
         overdueMinutes: preview.overdue.minutes,
         fits: fit.fits,
         minutesNeeded: fit.fits ? null : fit.minutesNeeded,
-        earliestDeadline: fit.fits ? null : fit.earliestDeadline,
         todayNew: first?.newCards ?? 0,
         todayMinutes: (first?.minutes ?? 0) + preview.overdue.minutes,
         words: preview.total,
-        fewer: null,
+        journey:
+          !fit.fits && typeof answers.minutes === 'number'
+            ? journeyOf(answers.placeIds!, answers.deadline, answers.minutes)
+            : null,
+        // No new word fits: reviews alone fill the time (see PlanFacts).
+        reviewsFill: !fit.fits && fit.cardsThatFit === 0,
       };
-      if (!fit.fits && typeof answers.minutes === 'number') {
-        const fewer = fewerOf(answers.placeIds!, answers.deadline, answers.minutes);
-        // Offered only if it is really fewer than the goal has now.
-        if (fewer && fewer.words.length < preview.total) {
-          plan.fewer = { words: fewer.words, of: fewer.wordsInPlaces };
-        }
-      }
     }
     return { library: libraryFacts, places: placeFacts, plan };
   };
@@ -166,12 +168,18 @@ export function createCoachEngine(
       reviewOnlyDays++;
     return {
       preview,
-      days: daysBetween(today, answers.deadline) + 1,
+      days: daysBetween(today, answers.journey?.finishOn ?? answers.deadline) + 1,
       totalNew: preview.days.reduce((sum, d) => sum + d.newCards, 0),
       totalReviews: preview.days.reduce((sum, d) => sum + d.reviews, 0) + preview.overdue.reviews,
       reviewOnlyDays: reviewOnlyDays === preview.days.length ? 0 : reviewOnlyDays,
       words: preview.total,
-      wordsInPlaces: preview.wordsInPlaces,
+      journey: answers.journey
+        ? {
+            milestoneOn: answers.deadline,
+            milestoneWords: answers.journey.milestoneWords,
+            finishOn: answers.journey.finishOn,
+          }
+        : null,
     };
   };
 

@@ -22,6 +22,8 @@ type Place = { name: string; total: number; notStarted: number; dueToday: number
 let places: Record<string, Place>;
 let library: CoachFacts['library'];
 let overdue: number;
+/** Minutes of reviews of started words on the busiest day (0: none), whatever the plan. */
+let reviewLoad: number;
 
 /** Fake engine: new cards spread evenly; the busiest day takes 2 min per new card a day + 1. */
 function factsOf(answers: CoachAnswers): CoachFacts {
@@ -36,13 +38,11 @@ function factsOf(answers: CoachAnswers): CoachFacts {
     : null;
   let plan: CoachFacts['plan'] = null;
   if (placeFacts && answers.deadline) {
-    const days = (Date.parse(answers.deadline) - Date.parse(TODAY)) / 86_400_000 + 1;
-    // With fewer words, only the chosen ones are new (the fake keeps every started word).
-    const notStarted = answers.words
-      ? answers.words.length - (placeFacts.total - placeFacts.notStarted)
-      : placeFacts.notStarted;
-    const dailyNew = Math.ceil(notStarted / days);
-    const busiest = dailyNew * 2 + 1;
+    const daysTo = (day: string) => (Date.parse(day) - Date.parse(TODAY)) / 86_400_000 + 1;
+    // A chosen journey is planned to its finish.
+    const days = daysTo(answers.journey?.finishOn ?? answers.deadline);
+    const dailyNew = Math.ceil(placeFacts.notStarted / days);
+    const busiest = dailyNew * 2 + 1 + reviewLoad;
     const fits = answers.minutes == null || busiest <= answers.minutes;
     plan = {
       days,
@@ -52,19 +52,22 @@ function factsOf(answers: CoachAnswers): CoachFacts {
       overdueMinutes: Math.ceil(overdue / 4),
       fits,
       minutesNeeded: fits ? null : busiest,
-      earliestDeadline: fits ? null : addDays(answers.deadline, 7),
       todayNew: dailyNew,
       todayMinutes: busiest,
-      words: answers.words?.length ?? placeFacts.total,
-      fewer: null,
+      words: placeFacts.total,
+      journey: null,
+      reviewsFill: !fits && answers.minutes != null && reviewLoad + 1 > answers.minutes,
     };
-    // Fewer words: as many new words as fit the minutes each day (minus the 1 min overhead).
-    const perDay = Math.floor(((answers.minutes ?? 0) - 1) / 2);
-    if (!fits && !answers.words && perDay > 0 && perDay * days < placeFacts.notStarted) {
-      const count = placeFacts.total - placeFacts.notStarted + perDay * days;
-      plan.fewer = {
-        words: Array.from({ length: count }, (_, i) => `w${i}`),
-        of: placeFacts.total,
+    // A journey: as many new words a day as fit the minutes (minus the 1 min overhead), to
+    // the end; step 1 = started words + those by the deadline.
+    const perDay = Math.floor(((answers.minutes ?? 0) - 1 - reviewLoad) / 2);
+    if (!fits && plan.minutesNeeded !== null && perDay > 0) {
+      const started = placeFacts.total - placeFacts.notStarted;
+      plan.journey = {
+        words: Array.from({ length: placeFacts.total }, (_, i) => `w${i}`),
+        finishOn: addDays(TODAY, Math.ceil(placeFacts.notStarted / perDay) - 1),
+        milestoneWords:
+          started + Math.min(placeFacts.notStarted, perDay * daysTo(answers.deadline)),
       };
     }
   }
@@ -80,6 +83,7 @@ beforeEach(() => {
   };
   library = { total: 82, learned: 9, dueToday: 4 };
   overdue = 0;
+  reviewLoad = 0;
 });
 
 const run = (...events: CoachEvent[]) =>
@@ -293,52 +297,135 @@ describe('a goal that does not fit', () => {
   // 3 min a day: the busiest day needs 5.
   const TIGHT = answer({ minutes: 3 });
 
-  test('the coach explains and offers what would fit, before going on', () => {
-    const state = run(START, STATION, BY_DEC_20, TIGHT);
+  test('a bit tight (up to 1.5×): explained, with what would fit, before going on', () => {
+    const state = run(START, STATION, BY_DEC_20, answer({ minutes: 4 }));
     expect(last(state)).toMatchObject({
-      lines: [{ key: 'ackMinutesTight', params: { minutes: 3, needed: 5 } }],
-      ask: { kind: 'fix', minutes: 5, deadline: '2026-12-27' },
+      lines: [{ key: 'ackMinutesTight', params: { minutes: 4, needed: 5 } }, { key: 'fixOffer' }],
+      // 駅: 12 started, 18 new; 1 new word a day fits 4 min: 28 by Dec 20, all by Dec 22.
+      ask: {
+        kind: 'fix',
+        journey: { finishOn: '2026-12-22', milestoneWords: 28 },
+        minutes: 5,
+        words: 30,
+        severe: false,
+      },
     });
   });
 
-  test("fewer words are offered with the exact words, and the goal's word count", () => {
-    const ask = currentAsk(run(START, STATION, BY_DEC_20, TIGHT));
-    // 3 min: 1 new word a day for 16 days, plus the 12 started words.
-    expect(ask).toMatchObject({ kind: 'fix', words: 30, fewer: { of: 30 } });
-    expect(ask?.kind === 'fix' && ask.fewer?.words).toHaveLength(28);
+  test('severely unrealistic (over 1.5×): said plainly with how many times, the same choices', () => {
+    const state = run(START, STATION, BY_DEC_20, TIGHT); // needs 5 of 3 min: 1.7×
+    expect(last(state)).toMatchObject({
+      lines: [
+        { key: 'ackMinutesSevere', params: { minutes: 3, needed: 5, times: 1.7 } },
+        { key: 'fixOffer' },
+      ],
+      ask: { kind: 'fix', journey: { finishOn: '2026-12-22' }, minutes: 5, severe: true },
+    });
   });
 
-  test('taking fewer words: said with the numbers, the rest stay for later, and it goes on', () => {
-    const words = Array.from({ length: 28 }, (_, i) => `w${i}`);
-    const state = run(START, STATION, BY_DEC_20, TIGHT, answer({ words }));
-    expect(state.answers.words).toEqual(words);
+  test('above an hour, more time is never offered; the journey still is', () => {
+    places.station.notStarted = 1000;
+    places.station.total = 1012;
+    const state = run(START, STATION, BY_DEC_20, answer({ minutes: 45 }));
+    expect(currentAsk(state)).toMatchObject({ kind: 'fix', minutes: null, severe: true });
+    expect(currentAsk(state)).toHaveProperty('journey.finishOn');
+  });
+
+  test('when reviews alone fill the time: said; no journey, only more time (which the engine checked)', () => {
+    reviewLoad = 8; // 8 min of reviews already, at 5 min a day
+    const state = run(START, STATION, BY_DEC_20, answer({ minutes: 5 }));
     expect(last(state).lines).toEqual([
-      { key: 'ackFewerWords', params: { count: 28, minutes: 3, rest: 2 } },
+      expect.objectContaining({ key: 'ackMinutesSevere' }),
+      { key: 'noFitReviews', params: { minutes: 5 } },
+      { key: 'fixOffer' },
+    ]);
+    expect(currentAsk(state)).toMatchObject({
+      kind: 'fix',
+      journey: null,
+      minutes: 15, // the busiest day with 8 min of reviews still fits 15
+      severe: true,
+    });
+  });
+
+  test('no journey for other reasons: said as "even over a year", with more time if it fits', () => {
+    const state = run(START, STATION, BY_DEC_20, answer({ minutes: 2 })); // no new word fits 2 min
+    expect(last(state).lines).toEqual([
+      expect.objectContaining({ key: 'ackMinutesSevere' }),
+      { key: 'noFitYear', params: { minutes: 2 } },
+      { key: 'fixOffer' },
+    ]);
+    expect(currentAsk(state)).toMatchObject({ kind: 'fix', journey: null, minutes: 5 });
+  });
+
+  test('nothing that would fit (no journey, more than an hour): no "here is what would work"', () => {
+    reviewLoad = 70; // reviews alone need over an hour
+    const state = run(START, STATION, BY_DEC_20, answer({ minutes: 30 }));
+    expect(last(state).lines.map((l) => l.key)).toEqual(['ackMinutesSevere', 'noFitReviews']);
+    expect(currentAsk(state)).toMatchObject({ kind: 'fix', journey: null, minutes: null });
+  });
+
+  test('nothing goes on until the learner decides: no plan while it does not fit', () => {
+    const state = run(START, STATION, BY_DEC_20, TIGHT, NO_REMINDERS);
+    expect(currentAsk(state)).toMatchObject({ kind: 'fix' });
+    expect(state.entries.some((e) => e.from === 'coach' && e.ask?.kind === 'plan')).toBe(false);
+  });
+
+  const journeyOf = (state: CoachState) => {
+    const ask = currentAsk(state);
+    if (ask?.kind !== 'fix' || !ask.journey) throw new Error('no journey offered');
+    return ask.journey;
+  };
+
+  test('taking the journey: every word kept, said with both steps, and it goes on', () => {
+    const tight = run(START, STATION, BY_DEC_20, TIGHT);
+    const journey = journeyOf(tight);
+    const state = coachStep(tight, answer({ journey }), factsOf);
+    expect(state.answers).toMatchObject({ deadline: '2026-12-20', minutes: 3, journey });
+    expect(journey.words).toHaveLength(30);
+    expect(last(state).lines).toEqual([
+      {
+        key: 'ackJourney',
+        params: { count: 30, minutes: 3, milestone: 28, date: '2026-12-20', finish: '2026-12-22' },
+      },
       { key: 'askReminders' },
     ]);
   });
 
-  test('new folders drop the chosen words; the same folders or other changes keep them', () => {
-    const words = ['w0', 'w1'];
-    const chosen = run(START, STATION, BY_DEC_20, TIGHT, answer({ words }));
-    expect(coachStep(chosen, answer({ deadline: '2026-12-25' }), factsOf).answers.words).toEqual(
-      words,
-    );
-    expect(coachStep(chosen, answer({ placeIds: ['station'] }), factsOf).answers.words).toEqual(
-      words,
-    );
-    expect(
-      coachStep(chosen, answer({ placeIds: ['food'] }), factsOf).answers.words,
-    ).toBeUndefined();
-    // Folders without cards are refused: the goal stays as it was, words included.
-    expect(coachStep(chosen, answer({ placeIds: ['empty'] }), factsOf).answers.words).toEqual(
-      words,
-    );
+  test('a new deadline, minutes or folders need a new plan: the journey is dropped', () => {
+    const tight = run(START, STATION, BY_DEC_20, TIGHT);
+    const chosen = coachStep(tight, answer({ journey: journeyOf(tight) }), factsOf);
+    for (const change of [{ deadline: '2026-12-25' }, { minutes: 10 }, { placeIds: ['food'] }]) {
+      expect(coachStep(chosen, answer(change), factsOf).answers.journey).toBeUndefined();
+    }
   });
 
-  test('no fewer-words option when even one new word a day would not fit', () => {
+  test('reminders, the same answer again, or refused folders keep the journey', () => {
+    const tight = run(START, STATION, BY_DEC_20, TIGHT);
+    const journey = journeyOf(tight);
+    const chosen = coachStep(tight, answer({ journey }), factsOf);
+    for (const change of [
+      { reminderTimes: ['07:30'] },
+      { deadline: '2026-12-20' },
+      { placeIds: ['station'] },
+      { placeIds: ['empty'] }, // without cards: refused, the goal stays as it was
+    ]) {
+      expect(coachStep(chosen, answer(change), factsOf).answers.journey).toEqual(journey);
+    }
+  });
+
+  test('a later change that no longer fits offers a new journey', () => {
+    const tight = run(START, STATION, BY_DEC_20, TIGHT);
+    const chosen = coachStep(tight, answer({ journey: journeyOf(tight) }), factsOf);
+    const sooner = coachStep(chosen, answer({ deadline: '2026-12-10' }), factsOf);
+    expect(currentAsk(sooner)).toMatchObject({
+      kind: 'fix',
+      journey: { finishOn: '2026-12-22', milestoneWords: 18 },
+    });
+  });
+
+  test('no journey when even one new word a day would not fit', () => {
     const ask = currentAsk(run(START, STATION, BY_DEC_20, answer({ minutes: 1 })));
-    expect(ask).toMatchObject({ kind: 'fix', fewer: null });
+    expect(ask).toMatchObject({ kind: 'fix', journey: null });
   });
 
   test('taking an alternative fits, and the conversation goes on', () => {
@@ -346,9 +433,15 @@ describe('a goal that does not fit', () => {
     expect(keys(state)).toEqual(['ackMinutesFit', 'askReminders']);
   });
 
-  test('keeping it anyway is allowed, and said', () => {
-    const state = run(START, STATION, BY_DEC_20, TIGHT, { type: 'keepTight' });
+  test('keeping a bit-tight plan anyway is allowed, and said', () => {
+    const state = run(START, STATION, BY_DEC_20, answer({ minutes: 4 }), { type: 'keepTight' });
     expect(keys(state)).toEqual(['tightAccepted', 'askReminders']);
+    expect(last(state).lines[0].params).toEqual({ minutes: 4 });
+  });
+
+  test('keeping a severely unrealistic plan is allowed, said honestly', () => {
+    const state = run(START, STATION, BY_DEC_20, TIGHT, { type: 'keepTight' });
+    expect(keys(state)).toEqual(['tightAcceptedSevere', 'askReminders']);
     expect(last(state).lines[0].params).toEqual({ minutes: 3 });
   });
 
@@ -408,11 +501,15 @@ describe('changing an earlier answer', () => {
     // 37 min needed: the next choice that fits, 45, is offered (as recommended when asking).
     expect(currentAsk(state)).toEqual({
       kind: 'fix',
-      // 駅's 12 started words stay; 4 new words a day fit 10 min, for the 1 day left.
-      fewer: { words: Array.from({ length: 16 }, (_, i) => `w${i}`), of: 30 },
-      deadline: '2026-12-12',
+      // 駅's 12 started words; 4 new words a day fit 10 min: 16 today, all 18 new by Dec 9.
+      journey: {
+        words: Array.from({ length: 30 }, (_, i) => `w${i}`),
+        finishOn: '2026-12-09',
+        milestoneWords: 16,
+      },
       minutes: 45,
       words: 30,
+      severe: true, // needs 37 of 10 min
     });
   });
 

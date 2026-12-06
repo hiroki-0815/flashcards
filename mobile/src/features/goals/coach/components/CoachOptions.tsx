@@ -22,10 +22,13 @@ export function ActionButton({
   detail,
   onPress,
   primary = false,
+  quiet = false,
   disabled = false,
   testID,
 }: {
   label: string;
+  /** A small text link instead of a button (a choice the coach does not recommend). */
+  quiet?: boolean;
   /** A second, smaller line (e.g. what an alternative means in numbers). */
   detail?: string;
   onPress: () => void;
@@ -33,6 +36,20 @@ export function ActionButton({
   disabled?: boolean;
   testID?: string;
 }) {
+  if (quiet) {
+    return (
+      <Pressable
+        testID={testID}
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        hitSlop={8}
+        className="items-center py-2 active:opacity-60"
+      >
+        <Text className="text-sm text-inkMuted underline">{label}</Text>
+      </Pressable>
+    );
+  }
   return (
     <Pressable
       testID={testID}
