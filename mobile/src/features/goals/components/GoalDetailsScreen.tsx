@@ -8,7 +8,8 @@ import { useTodayPlan } from '@/features/study/useStudyCards';
 import { goBackOr } from '@/lib/navigation';
 import colors from '@/theme/colors';
 
-import { useGoalActions, useGoalProgress, useGoalWorkload } from '../useGoals';
+import { isAdaptive } from '../goalService';
+import { useGoalActions, useGoalProgress, useGoalWorkload, useJourneyProgress } from '../useGoals';
 import { FinalCheckSection } from './FinalCheckSection';
 import { ScheduleChart } from './ScheduleChart';
 import { useFormatDay } from './useFormatDay';
@@ -46,6 +47,7 @@ export function GoalDetailsScreen() {
   const progress = useGoalProgress();
   const today = useTodayPlan();
   const workload = useGoalWorkload();
+  const journey = useJourneyProgress();
   const { resume } = useGoalActions();
   const place = usePlaceName(progress);
 
@@ -61,17 +63,22 @@ export function GoalDetailsScreen() {
   const ended = plan.status === 'ended';
   const active = !paused && !ended && !placesGone;
   const started = counts.total - counts.notStarted;
+  const adaptive = isAdaptive(goal);
   const statusText = placesGone
     ? t('goals.placesGone')
     : paused
       ? t('goals.paused')
       : ended
         ? t('goals.result', { learned: counts.learned, total: counts.total })
-        : plan.status === 'all-started' && (goal.deadline ?? goal.estimatedFinish)
-          ? t('goals.allStarted', { date: formatDay((goal.deadline ?? goal.estimatedFinish)!) })
-          : plan.status === 'behind'
-            ? t('goals.behind', { count: plan.dailyNew })
-            : t('goals.onTrack');
+        : adaptive
+          ? plan.status === 'all-started'
+            ? t('goals.adaptiveAllStarted')
+            : t('goals.startedOf', { started, total: counts.total })
+          : plan.status === 'all-started' && goal.deadline
+            ? t('goals.allStarted', { date: formatDay(goal.deadline) })
+            : plan.status === 'behind'
+              ? t('goals.behind', { count: plan.dailyNew })
+              : t('goals.onTrack');
 
   return (
     <>
@@ -90,17 +97,18 @@ export function GoalDetailsScreen() {
               {t('goals.wordsOf', { count: counts.total, total: progress.wordsInPlaces })}
             </Text>
           ) : null}
-          {/* An adaptive goal has no deadline (its estimate comes with the UI step). */}
-          {goal.deadline ? (
-            <Text testID="details-deadline" className="text-base text-inkMuted">
-              {ended
+          <Text testID="details-deadline" className="text-base text-inkMuted">
+            {goal.deadline
+              ? ended
                 ? t('goals.deadline', { date: formatDay(goal.deadline) })
                 : t('goals.deadlineDaysLeft', {
                     date: formatDay(goal.deadline),
                     count: plan.daysLeft ?? 0,
-                  })}
-            </Text>
-          ) : null}
+                  })
+              : goal.estimatedFinish
+                ? t('goals.estimate', { date: formatDay(goal.estimatedFinish) })
+                : t('goals.estimateLater')}
+          </Text>
           <Text
             testID="details-status"
             className={`pt-1 text-base ${active && plan.status === 'behind' ? 'text-danger' : 'text-ink'}`}
@@ -108,6 +116,41 @@ export function GoalDetailsScreen() {
             {statusText}
           </Text>
         </View>
+
+        {journey ? (
+          <View testID="details-steps" className="gap-1 rounded-2xl bg-surface p-4">
+            <Text accessibilityRole="header" className="pb-1 text-sm font-semibold text-inkMuted">
+              {t('goals.stepsHeader')}
+            </Text>
+            <Row
+              icon="flag-outline"
+              text={t(journey.milestone.passed ? 'goals.step1Done' : 'goals.step1Ahead', {
+                date: formatDay(journey.milestoneOn),
+                count: journey.milestone.words,
+              })}
+              testID="details-step1"
+            />
+            <Row
+              icon="trophy-outline"
+              text={
+                journey.finishOn
+                  ? t('goals.step2', { date: formatDay(journey.finishOn), total: journey.total })
+                  : t('goals.step2Open', { total: journey.total })
+              }
+              testID="details-step2"
+            />
+            {journey.movedFrom && journey.finishOn ? (
+              <Text testID="details-moved" className="pt-1 text-sm text-inkMuted">
+                {t(
+                  journey.finishOn < journey.movedFrom ? 'goals.movedEarlier' : 'goals.movedLater',
+                  {
+                    date: formatDay(journey.finishOn),
+                  },
+                )}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
 
         {active ? (
           <View className="gap-1 rounded-2xl bg-surface p-4">

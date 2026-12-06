@@ -22,6 +22,8 @@ type Place = { name: string; total: number; notStarted: number; dueToday: number
 let places: Record<string, Place>;
 let library: CoachFacts['library'];
 let overdue: number;
+/** Whether the engine offers journeys (it does whenever a goal doesn't fit). */
+let journeys = true;
 /** Minutes of reviews of started words on the busiest day (0: none), whatever the plan. */
 let reviewLoad: number;
 
@@ -39,11 +41,11 @@ function factsOf(answers: CoachAnswers): CoachFacts {
   let plan: CoachFacts['plan'] = null;
   if (placeFacts && answers.deadline) {
     const daysTo = (day: string) => (Date.parse(day) - Date.parse(TODAY)) / 86_400_000 + 1;
-    // A chosen journey is planned to its finish.
+    // A chosen journey is planned to its finish; it keeps the minutes by design (adaptive).
     const days = daysTo(answers.journey?.finishOn ?? answers.deadline);
     const dailyNew = Math.ceil(placeFacts.notStarted / days);
     const busiest = dailyNew * 2 + 1 + reviewLoad;
-    const fits = answers.minutes == null || busiest <= answers.minutes;
+    const fits = answers.journey != null || answers.minutes == null || busiest <= answers.minutes;
     plan = {
       days,
       dailyNew,
@@ -58,14 +60,15 @@ function factsOf(answers: CoachAnswers): CoachFacts {
       journey: null,
       reviewsFill: !fits && answers.minutes != null && reviewLoad + 1 > answers.minutes,
     };
-    // A journey: as many new words a day as fit the minutes (minus the 1 min overhead), to
-    // the end; step 1 = started words + those by the deadline.
-    const perDay = Math.floor(((answers.minutes ?? 0) - 1 - reviewLoad) / 2);
-    if (!fits && plan.minutesNeeded !== null && perDay > 0) {
+    // A journey (offered whenever it does not fit, as the engine does): as many new words a
+    // day as fit the minutes (minus the 1 min overhead), to the end; step 1 = started words +
+    // those by the deadline. No new word fits: reviews first, no date yet.
+    const perDay = Math.max(0, Math.floor(((answers.minutes ?? 0) - 1 - reviewLoad) / 2));
+    if (!fits && plan.minutesNeeded !== null && journeys) {
       const started = placeFacts.total - placeFacts.notStarted;
       plan.journey = {
         words: Array.from({ length: placeFacts.total }, (_, i) => `w${i}`),
-        finishOn: addDays(TODAY, Math.ceil(placeFacts.notStarted / perDay) - 1),
+        finishOn: perDay > 0 ? addDays(TODAY, Math.ceil(placeFacts.notStarted / perDay) - 1) : null,
         milestoneWords:
           started + Math.min(placeFacts.notStarted, perDay * daysTo(answers.deadline)),
       };
@@ -84,6 +87,7 @@ beforeEach(() => {
   library = { total: 82, learned: 9, dueToday: 4 };
   overdue = 0;
   reviewLoad = 0;
+  journeys = true;
 });
 
 const run = (...events: CoachEvent[]) =>
@@ -331,7 +335,34 @@ describe('a goal that does not fit', () => {
     expect(currentAsk(state)).toHaveProperty('journey.finishOn');
   });
 
-  test('when reviews alone fill the time: said; no journey, only more time (which the engine checked)', () => {
+  test('when reviews alone fill the time: the journey is still offered, with no date yet', () => {
+    reviewLoad = 8; // 8 min of reviews already, at 5 min a day
+    const state = run(START, STATION, BY_DEC_20, answer({ minutes: 5 }));
+    expect(last(state).lines.map((l) => l.key)).toEqual(['ackMinutesSevere', 'fixOffer']);
+    expect(currentAsk(state)).toMatchObject({
+      kind: 'fix',
+      journey: { finishOn: null, milestoneWords: 12 },
+      minutes: 15,
+    });
+  });
+
+  test('taking a journey with no date: reviews first, said without an estimate', () => {
+    reviewLoad = 8;
+    const full = run(START, STATION, BY_DEC_20, answer({ minutes: 5 }));
+    const state = coachStep(full, answer({ journey: journeyOf(full) }), factsOf);
+    expect(last(state).lines).toEqual([
+      {
+        key: 'ackJourneyOpen',
+        params: { count: 30, minutes: 5, milestone: 12, date: '2026-12-20' },
+      },
+      { key: 'askReminders' },
+    ]);
+  });
+
+  // If the engine offered no journey (it always does when words don't fit; the coach
+  // still says why and offers only what was checked).
+  test('without a journey, when reviews fill the time: said; only more time (which the engine checked)', () => {
+    journeys = false;
     reviewLoad = 8; // 8 min of reviews already, at 5 min a day
     const state = run(START, STATION, BY_DEC_20, answer({ minutes: 5 }));
     expect(last(state).lines).toEqual([
@@ -347,7 +378,8 @@ describe('a goal that does not fit', () => {
     });
   });
 
-  test('no journey for other reasons: said as "even over a year", with more time if it fits', () => {
+  test('without a journey for other reasons: said as "even over a year", with more time if it fits', () => {
+    journeys = false;
     const state = run(START, STATION, BY_DEC_20, answer({ minutes: 2 })); // no new word fits 2 min
     expect(last(state).lines).toEqual([
       expect.objectContaining({ key: 'ackMinutesSevere' }),
@@ -358,6 +390,7 @@ describe('a goal that does not fit', () => {
   });
 
   test('nothing that would fit (no journey, more than an hour): no "here is what would work"', () => {
+    journeys = false;
     reviewLoad = 70; // reviews alone need over an hour
     const state = run(START, STATION, BY_DEC_20, answer({ minutes: 30 }));
     expect(last(state).lines.map((l) => l.key)).toEqual(['ackMinutesSevere', 'noFitReviews']);
@@ -389,6 +422,17 @@ describe('a goal that does not fit', () => {
       },
       { key: 'askReminders' },
     ]);
+  });
+
+  test('a journey has no last day: a final check turned on before is turned off', () => {
+    const tight = coachStep(
+      run(START, STATION, BY_DEC_20, TIGHT),
+      { type: 'finalCheck', on: true },
+      factsOf,
+    );
+    expect(tight.answers.finalCheck).toBe(true);
+    const state = coachStep(tight, answer({ journey: journeyOf(tight) }), factsOf);
+    expect(state.answers.finalCheck).toBe(false);
   });
 
   test('a new deadline, minutes or folders need a new plan: the journey is dropped', () => {
@@ -423,9 +467,9 @@ describe('a goal that does not fit', () => {
     });
   });
 
-  test('no journey when even one new word a day would not fit', () => {
+  test('even when not one new word a day fits, a journey is offered (reviews first, no date)', () => {
     const ask = currentAsk(run(START, STATION, BY_DEC_20, answer({ minutes: 1 })));
-    expect(ask).toMatchObject({ kind: 'fix', journey: null });
+    expect(ask).toMatchObject({ kind: 'fix', journey: { finishOn: null } });
   });
 
   test('taking an alternative fits, and the conversation goes on', () => {

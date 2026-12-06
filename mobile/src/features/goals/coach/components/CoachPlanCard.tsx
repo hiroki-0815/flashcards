@@ -1,6 +1,8 @@
 // The plan, shown in the conversation: what, by when, how long a day, the workload (new cards
 // and reviews, from the planning engine), a compact daily schedule, "Why this plan works", the
-// final-check switch and the one button that saves. Tap a row to change that answer.
+// final-check switch and the one button that saves. Tap a row to change that answer. A journey
+// (adaptive plan) shows its words, time, two steps and that it adjusts itself; its workload is
+// in "Plan details". It has no last day, so no final check.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -70,7 +72,8 @@ export function CoachPlanCard({
   const { t } = useTranslation();
   const formatDay = useFormatDay();
   const [why, setWhy] = useState(false);
-  const { preview } = plan;
+  const [details, setDetails] = useState(false);
+  const { preview, journey } = plan;
   const edit = (slot: CoachSlot) => (active ? () => onEdit(slot) : undefined);
   const times = answers.reminderTimes ?? [];
 
@@ -79,122 +82,204 @@ export function CoachPlanCard({
       <Text accessibilityRole="header" className="text-lg font-semibold text-ink">
         {t('coach.planTitle')}
       </Text>
-      <View>
-        <Row icon="folder-outline" text={placeName} onPress={edit('places')} testID="plan-places" />
-        {plan.journey ? (
-          <>
+      {journey ? (
+        <>
+          <View>
+            <Row
+              icon="folder-outline"
+              text={placeName}
+              onPress={edit('places')}
+              testID="plan-places"
+            />
+            <Row
+              icon="book-outline"
+              text={t('coach.planWords', { count: plan.words })}
+              testID="plan-words"
+            />
+            <Row
+              icon="time-outline"
+              text={
+                answers.minutes == null
+                  ? t('coach.planNoLimit')
+                  : t('coach.planMinutes', { minutes: answers.minutes })
+              }
+              onPress={edit('minutes')}
+              testID="plan-minutes"
+            />
             <Row
               icon="flag-outline"
               text={t('coach.planStep1', {
-                date: formatDay(plan.journey.milestoneOn),
-                count: plan.journey.milestoneWords,
+                date: formatDay(journey.milestoneOn),
+                count: journey.milestoneWords,
               })}
               onPress={edit('deadline')}
               testID="plan-step1"
             />
             <Row
               icon="trophy-outline"
-              text={t('coach.planStep2', {
-                date: formatDay(plan.journey.finishOn),
-                total: plan.words,
-              })}
+              text={
+                journey.finishOn
+                  ? t('coach.planStep2', { date: formatDay(journey.finishOn), total: plan.words })
+                  : t('coach.planStep2Open', { total: plan.words })
+              }
               testID="plan-step2"
             />
-          </>
-        ) : (
-          <Row
-            icon="calendar-outline"
-            text={t('coach.planDeadline', { date: formatDay(answers.deadline!), count: plan.days })}
-            onPress={edit('deadline')}
-            testID="plan-deadline"
-          />
-        )}
-        <Row
-          icon="time-outline"
-          text={
-            answers.minutes == null
-              ? t('coach.planNoLimit')
-              : t('coach.planMinutes', { minutes: answers.minutes })
-          }
-          onPress={edit('minutes')}
-          testID="plan-minutes"
-        />
-        <Row
-          icon="add-circle-outline"
-          text={
-            plan.totalNew > 0
-              ? t('coach.planNew', { count: preview.dailyNew, total: plan.totalNew })
-              : t('coach.planNoNew')
-          }
-          testID="plan-new"
-        />
-        <Row
-          icon="repeat-outline"
-          text={t('coach.planReviews', { count: plan.totalReviews })}
-          testID="plan-reviews"
-        />
-        <Row
-          icon="bar-chart-outline"
-          text={t('coach.planBusiest', { minutes: preview.busiestMinutes })}
-          testID="plan-busiest"
-        />
-        {preview.overdue.reviews > 0 ? (
-          <Row
-            icon="alert-circle-outline"
-            text={t('coach.planOverdue', {
-              count: preview.overdue.reviews,
-              minutes: preview.overdue.minutes,
-            })}
-            testID="plan-overdue"
-          />
-        ) : null}
-        {plan.reviewOnlyDays > 0 ? (
-          <Row
-            icon="checkmark-done-outline"
-            text={t('coach.planReviewOnly', { count: plan.reviewOnlyDays })}
-            testID="plan-review-only"
-          />
-        ) : null}
-        <Row
-          icon="notifications-outline"
-          text={
-            times.length > 0
-              ? t('coach.planReminders', { times: times.join(t('coach.listSeparator')) })
-              : t('coach.planNoReminders')
-          }
-          onPress={edit('reminders')}
-          testID="plan-reminders"
-        />
-      </View>
+            <Row
+              icon="notifications-outline"
+              text={
+                times.length > 0
+                  ? t('coach.planReminders', { times: times.join(t('coach.listSeparator')) })
+                  : t('coach.planNoReminders')
+              }
+              onPress={edit('reminders')}
+              testID="plan-reminders"
+            />
+          </View>
+          <Text testID="plan-adaptive" className="text-sm leading-5 text-inkMuted">
+            {t('coach.planAdaptive')}
+          </Text>
+          <Pressable
+            onPress={() => setDetails(!details)}
+            accessibilityRole="button"
+            accessibilityLabel={t('coach.planDetails')}
+            accessibilityState={{ expanded: details }}
+            className="flex-row items-center gap-2 border-t border-line pt-3 active:opacity-60"
+          >
+            <Ionicons name="stats-chart-outline" size={18} color={colors.inkMuted} />
+            <Text className="flex-1 text-base font-semibold text-ink">
+              {t('coach.planDetails')}
+            </Text>
+            <Ionicons
+              name={details ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={colors.subtle}
+            />
+          </Pressable>
+          {details ? (
+            <View testID="plan-details" className="gap-1">
+              <Row
+                icon="add-circle-outline"
+                text={t('coach.planNewToday', { count: preview.dailyNew })}
+                testID="plan-new"
+              />
+              <Row
+                icon="repeat-outline"
+                text={t('coach.planReviews', { count: plan.totalReviews })}
+                testID="plan-reviews"
+              />
+              <Row
+                icon="bar-chart-outline"
+                text={t('coach.planBusiest', { minutes: preview.busiestMinutes })}
+                testID="plan-busiest"
+              />
+              <ScheduleChart days={preview.days} overdueMinutes={0} testID="coach-schedule" />
+            </View>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <View>
+            <Row
+              icon="folder-outline"
+              text={placeName}
+              onPress={edit('places')}
+              testID="plan-places"
+            />
+            <Row
+              icon="calendar-outline"
+              text={t('coach.planDeadline', {
+                date: formatDay(answers.deadline!),
+                count: plan.days,
+              })}
+              onPress={edit('deadline')}
+              testID="plan-deadline"
+            />
+            <Row
+              icon="time-outline"
+              text={
+                answers.minutes == null
+                  ? t('coach.planNoLimit')
+                  : t('coach.planMinutes', { minutes: answers.minutes })
+              }
+              onPress={edit('minutes')}
+              testID="plan-minutes"
+            />
+            <Row
+              icon="add-circle-outline"
+              text={
+                plan.totalNew > 0
+                  ? t('coach.planNew', { count: preview.dailyNew, total: plan.totalNew })
+                  : t('coach.planNoNew')
+              }
+              testID="plan-new"
+            />
+            <Row
+              icon="repeat-outline"
+              text={t('coach.planReviews', { count: plan.totalReviews })}
+              testID="plan-reviews"
+            />
+            <Row
+              icon="bar-chart-outline"
+              text={t('coach.planBusiest', { minutes: preview.busiestMinutes })}
+              testID="plan-busiest"
+            />
+            {preview.overdue.reviews > 0 ? (
+              <Row
+                icon="alert-circle-outline"
+                text={t('coach.planOverdue', {
+                  count: preview.overdue.reviews,
+                  minutes: preview.overdue.minutes,
+                })}
+                testID="plan-overdue"
+              />
+            ) : null}
+            {plan.reviewOnlyDays > 0 ? (
+              <Row
+                icon="checkmark-done-outline"
+                text={t('coach.planReviewOnly', { count: plan.reviewOnlyDays })}
+                testID="plan-review-only"
+              />
+            ) : null}
+            <Row
+              icon="notifications-outline"
+              text={
+                times.length > 0
+                  ? t('coach.planReminders', { times: times.join(t('coach.listSeparator')) })
+                  : t('coach.planNoReminders')
+              }
+              onPress={edit('reminders')}
+              testID="plan-reminders"
+            />
+          </View>
 
-      <ScheduleChart
-        days={preview.days}
-        overdueMinutes={preview.overdue.minutes}
-        testID="coach-schedule"
-      />
+          <ScheduleChart
+            days={preview.days}
+            overdueMinutes={preview.overdue.minutes}
+            testID="coach-schedule"
+          />
 
-      {answers.minutes != null && !preview.feasibility.fits ? (
-        <Text testID="plan-not-fit" className="text-base font-semibold text-danger">
-          {t('coach.planNotFit', { minutes: answers.minutes, busiest: preview.busiestMinutes })}
-        </Text>
-      ) : null}
-      {plan.journey ? (
-        <Text testID="plan-estimate" className="text-sm text-inkMuted">
-          {t('coach.planEstimate')}
-        </Text>
-      ) : null}
-      <View className="flex-row items-center gap-3 border-t border-line pt-3">
-        <View className="flex-1">
-          <Text className="text-base text-ink">{t('goals.finalCheckLabel')}</Text>
-          <Text className="text-sm text-inkMuted">{t('goals.finalCheckHint')}</Text>
+          {answers.minutes != null && !preview.feasibility.fits ? (
+            <Text testID="plan-not-fit" className="text-base font-semibold text-danger">
+              {t('coach.planNotFit', { minutes: answers.minutes, busiest: preview.busiestMinutes })}
+            </Text>
+          ) : null}
+        </>
+      )}
+      {/* A journey has no last day: no final check. */}
+      {journey ? null : (
+        <View className="flex-row items-center gap-3 border-t border-line pt-3">
+          <View className="flex-1">
+            <Text className="text-base text-ink">{t('goals.finalCheckLabel')}</Text>
+            <Text className="text-sm text-inkMuted">{t('goals.finalCheckHint')}</Text>
+          </View>
+          <Switch
+            value={answers.finalCheck}
+            onValueChange={onFinalCheck}
+            disabled={!active}
+            accessibilityLabel={t('goals.finalCheckLabel')}
+          />
         </View>
-        <Switch
-          value={answers.finalCheck}
-          onValueChange={onFinalCheck}
-          disabled={!active}
-          accessibilityLabel={t('goals.finalCheckLabel')}
-        />
-      </View>
+      )}
 
       <Pressable
         onPress={() => setWhy(!why)}

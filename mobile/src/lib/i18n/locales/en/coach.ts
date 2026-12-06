@@ -54,6 +54,10 @@ export const coach = {
     "Let's keep all {{count}} word and learn at your own pace, {{minutes}} min a day. About {{milestone}} will be started by {{date}}, and the rest by about {{finish}}. I'll adjust the dates as you go.",
   ackJourney_other:
     "Let's keep all {{count}} words and learn at your own pace, {{minutes}} min a day. About {{milestone}} will be started by {{date}}, and the rest by about {{finish}}. I'll adjust the dates as you go.",
+  ackJourneyOpen_one:
+    "Let's keep all {{count}} word at {{minutes}} min a day. Reviews come first, then new words as your time allows: about {{milestone}} started by {{date}}. I'll set a date for the rest once there's room, and adjust as you go.",
+  ackJourneyOpen_other:
+    "Let's keep all {{count}} words at {{minutes}} min a day. Reviews come first, then new words as your time allows: about {{milestone}} started by {{date}}. I'll set a date for the rest once there's room, and adjust as you go.",
   ackOverdue_one:
     'Before the new cards, there is {{count}} overdue review to catch up on (about {{minutes}} min).',
   ackOverdue_other:
@@ -99,6 +103,8 @@ export const coach = {
   fixJourney_other: 'Keep all {{count}} words · learn at your own pace',
   fixJourneyDetail:
     'About {{milestone}} started by {{date}}, the rest by about {{finish}} · {{minutes}} min a day',
+  fixJourneyDetailOpen:
+    'Reviews first, then new words as your time allows: about {{milestone}} started by {{date}} · {{minutes}} min a day',
   fixMinutes: 'Study a bit longer each day',
   fixDetail_one: '{{count}} word · {{minutes}} min a day · by {{date}}',
   fixDetail_other: '{{count}} words · {{minutes}} min a day · by {{date}}',
@@ -117,6 +123,14 @@ export const coach = {
   planStep1_one: 'Step 1 · by {{date}}: start about {{count}} word',
   planStep1_other: 'Step 1 · by {{date}}: start about {{count}} words',
   planStep2: 'Step 2 · by about {{date}}: start all {{total}} words',
+  planStep2Open: 'Step 2 · all {{total}} words: a date once your reviews leave room',
+  planWords_one: '{{count}} word in all',
+  planWords_other: '{{count}} words in all',
+  planAdaptive:
+    'Your plan adjusts itself as you study: reviews come first, and new words are added as your time allows. Dates are estimates. Starting a word is the first step; remembering it takes reviews.',
+  planDetails: 'Plan details',
+  planNewToday_one: '{{count}} new word today',
+  planNewToday_other: '{{count}} new words today',
   planEstimate:
     'Dates are estimates and update as you study. Starting a word is the first step; remembering it takes reviews.',
   planMinutes: 'Up to {{minutes}} min a day',

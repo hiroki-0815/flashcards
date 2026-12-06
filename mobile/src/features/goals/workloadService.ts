@@ -197,3 +197,35 @@ export function previewGoal(
     days: forecast.days,
   };
 }
+
+/**
+ * An adaptive plan as the coach's preview (its plan card and facts): today's new words, the
+ * busiest day and the days (through the estimate, or the whole year without one). It keeps the
+ * minutes by design, so it always fits. Reads only.
+ */
+export function previewAdaptive(
+  db: Db,
+  language: LearningLanguage,
+  goal: GoalCards & { minutesPerDay: number },
+  now: Date = new Date(),
+): { preview: GoalPreview; forecast: AdaptiveForecast } {
+  const forecast = forecastAdaptiveGoal(db, language, goal, now);
+  const end = forecast.allStartedOn
+    ? forecast.days.findIndex((d) => d.day === forecast.allStartedOn) + 1
+    : forecast.days.length;
+  const workload = adaptiveAsWorkload({ ...forecast, days: forecast.days.slice(0, end) });
+  const busiestMinutes = workload.busiest?.minutes ?? 0;
+  const total = countsForGoal(db, language, goal, now).total;
+  return {
+    forecast,
+    preview: {
+      total,
+      wordsInPlaces: goal.words ? cardsOf(db, language, goal.scopes).length : total,
+      dailyNew: forecast.days[0]?.newWords ?? 0,
+      busiestMinutes,
+      overdue: { reviews: 0, minutes: 0 },
+      feasibility: { fits: true, busiestMinutes },
+      days: workload.days,
+    },
+  };
+}

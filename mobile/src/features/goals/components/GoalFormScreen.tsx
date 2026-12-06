@@ -17,6 +17,7 @@ import colors from '@/theme/colors';
 import { DEADLINE_PRESETS, MINUTE_CHOICES, TIME_CHOICES } from '../goalChoices';
 import { addDays, daysBetween, toDayKey, type DayKey } from '../goalPlan';
 import { MAX_REMINDER_TIMES } from '../reminders';
+import { staysAdaptive } from '../goalService';
 import { useGoalActions, useGoalPreview, useSavedGoal } from '../useGoals';
 import { useNotificationPermission } from '../useReminders';
 import { useFormatDay } from './useFormatDay';
@@ -85,11 +86,15 @@ export function GoalFormScreen() {
   };
   const [error, setError] = useState<AppErrorCode | null>(null);
   const preview = useGoalPreview(scopes, deadline, minutes, words);
+  // An adaptive goal (same places) has no deadline or final check: its plan adjusts itself,
+  // always within its minutes (so it needs a daily time).
+  const adaptive = staysAdaptive(saved, scopes);
   const days = daysBetween(today, deadline) + 1;
-  const minuteChoices: (number | null)[] =
+  const minuteChoices: (number | null)[] = (
     minutes === null || (MINUTE_CHOICES as readonly (number | null)[]).includes(minutes)
       ? [...MINUTE_CHOICES]
-      : [...MINUTE_CHOICES, minutes].sort((a, b) => (a ?? 0) - (b ?? 0));
+      : [...MINUTE_CHOICES, minutes].sort((a, b) => (a ?? 0) - (b ?? 0))
+  ).filter((choice) => !adaptive || choice !== null);
 
   const places: {
     scope: StudyScope;
@@ -131,9 +136,10 @@ export function GoalFormScreen() {
       save({
         scopes,
         words,
-        deadline,
+        // Adaptive: the saved estimate is kept by the service.
+        deadline: adaptive ? null : deadline,
         minutesPerDay: minutes,
-        finalCheck,
+        finalCheck: adaptive ? false : finalCheck,
         reminderTimes: times,
       });
       showToast(t('goals.saved'));
@@ -216,51 +222,64 @@ export function GoalFormScreen() {
           <Text className="px-1 text-sm text-inkMuted">{t('goals.whatHint')}</Text>
         </View>
 
-        <View className="gap-3">
-          <SectionTitle>{t('goals.byWhenLabel')}</SectionTitle>
-          <View className="flex-row gap-2">
-            {DEADLINE_PRESETS.map((preset) => {
-              const key = addDays(today, preset.days - 1);
-              return (
-                <View key={preset.days} className="flex-1">
-                  <Chip
-                    label={t(preset.label)}
-                    selected={key === deadline}
-                    onPress={() => change(() => setDeadline(key))}
-                  />
-                </View>
-              );
-            })}
+        {adaptive ? (
+          <View testID="goal-adaptive" className="gap-1 rounded-xl bg-surface p-4">
+            <Text className="text-base text-ink">
+              {saved?.estimatedFinish
+                ? t('goals.estimate', { date: formatDay(saved.estimatedFinish) })
+                : t('goals.estimateLater')}
+            </Text>
+            <Text className="text-sm text-inkMuted">{t('goals.adaptiveHint')}</Text>
           </View>
-          <View className="flex-row items-center gap-3 rounded-xl bg-surface px-3 py-3">
-            <Pressable
-              onPress={() => change(() => setDeadline(addDays(deadline, -1)))}
-              disabled={deadline <= today}
-              accessibilityRole="button"
-              accessibilityLabel={t('goals.earlier')}
-              accessibilityState={{ disabled: deadline <= today }}
-              hitSlop={8}
-              className={deadline <= today ? 'opacity-30' : 'active:opacity-50'}
-            >
-              <Ionicons name="remove-circle-outline" size={30} color={colors.ink} />
-            </Pressable>
-            <View className="flex-1 items-center">
-              <Text testID="goal-deadline" className="text-lg font-semibold text-ink">
-                {t('goals.deadline', { date: formatDay(deadline) })}
-              </Text>
-              <Text className="text-sm text-inkMuted">{t('goals.daysLeft', { count: days })}</Text>
+        ) : (
+          <View className="gap-3">
+            <SectionTitle>{t('goals.byWhenLabel')}</SectionTitle>
+            <View className="flex-row gap-2">
+              {DEADLINE_PRESETS.map((preset) => {
+                const key = addDays(today, preset.days - 1);
+                return (
+                  <View key={preset.days} className="flex-1">
+                    <Chip
+                      label={t(preset.label)}
+                      selected={key === deadline}
+                      onPress={() => change(() => setDeadline(key))}
+                    />
+                  </View>
+                );
+              })}
             </View>
-            <Pressable
-              onPress={() => change(() => setDeadline(addDays(deadline, 1)))}
-              accessibilityRole="button"
-              accessibilityLabel={t('goals.later')}
-              hitSlop={8}
-              className="active:opacity-50"
-            >
-              <Ionicons name="add-circle-outline" size={30} color={colors.ink} />
-            </Pressable>
+            <View className="flex-row items-center gap-3 rounded-xl bg-surface px-3 py-3">
+              <Pressable
+                onPress={() => change(() => setDeadline(addDays(deadline, -1)))}
+                disabled={deadline <= today}
+                accessibilityRole="button"
+                accessibilityLabel={t('goals.earlier')}
+                accessibilityState={{ disabled: deadline <= today }}
+                hitSlop={8}
+                className={deadline <= today ? 'opacity-30' : 'active:opacity-50'}
+              >
+                <Ionicons name="remove-circle-outline" size={30} color={colors.ink} />
+              </Pressable>
+              <View className="flex-1 items-center">
+                <Text testID="goal-deadline" className="text-lg font-semibold text-ink">
+                  {t('goals.deadline', { date: formatDay(deadline) })}
+                </Text>
+                <Text className="text-sm text-inkMuted">
+                  {t('goals.daysLeft', { count: days })}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => change(() => setDeadline(addDays(deadline, 1)))}
+                accessibilityRole="button"
+                accessibilityLabel={t('goals.later')}
+                hitSlop={8}
+                className="active:opacity-50"
+              >
+                <Ionicons name="add-circle-outline" size={30} color={colors.ink} />
+              </Pressable>
+            </View>
           </View>
-        </View>
+        )}
 
         <View className="gap-3">
           <SectionTitle>{t('goals.minutesLabel')}</SectionTitle>
@@ -311,17 +330,19 @@ export function GoalFormScreen() {
           )}
         </View>
 
-        <View className="gap-1">
-          <View className="flex-row items-center gap-3 rounded-xl bg-surface px-4 py-3">
-            <Text className="flex-1 text-lg text-ink">{t('goals.finalCheckLabel')}</Text>
-            <Switch
-              value={finalCheck}
-              onValueChange={setFinalCheck}
-              accessibilityLabel={t('goals.finalCheckLabel')}
-            />
+        {adaptive ? null : (
+          <View className="gap-1">
+            <View className="flex-row items-center gap-3 rounded-xl bg-surface px-4 py-3">
+              <Text className="flex-1 text-lg text-ink">{t('goals.finalCheckLabel')}</Text>
+              <Switch
+                value={finalCheck}
+                onValueChange={setFinalCheck}
+                accessibilityLabel={t('goals.finalCheckLabel')}
+              />
+            </View>
+            <Text className="px-1 text-sm text-inkMuted">{t('goals.finalCheckHint')}</Text>
           </View>
-          <Text className="px-1 text-sm text-inkMuted">{t('goals.finalCheckHint')}</Text>
-        </View>
+        )}
 
         {words !== null ? (
           <View className="gap-2 rounded-xl bg-surface p-4">
@@ -341,7 +362,7 @@ export function GoalFormScreen() {
           </View>
         ) : null}
 
-        {preview.total > 0 ? (
+        {preview.total > 0 && !adaptive ? (
           <View testID="goal-preview-box" className="gap-2 rounded-xl bg-surface p-4">
             <Text testID="goal-preview" className="text-base text-ink">
               {preview.dailyNew > 0

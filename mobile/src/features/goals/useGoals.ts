@@ -18,6 +18,7 @@ import {
   type GoalInput,
 } from './goalService';
 import { getFinalCheckResult } from './finalCheckService';
+import { getJourneyProgress } from './journeyService';
 import { getGoalWorkload, previewGoal } from './workloadService';
 
 const GOAL_TABLES = [
@@ -75,6 +76,12 @@ export function useFinalCheckResult(planId: string | null) {
     ['review_logs', 'study_sessions'],
     planId ?? '',
   );
+}
+
+/** An adaptive goal's steps and memory progress (live), or null for other goals. */
+export function useJourneyProgress() {
+  const language = useLearningLanguage();
+  return useLiveRead(() => getJourneyProgress(db, language, now()), GOAL_TABLES, language);
 }
 
 /** The active goal's day-by-day forecast (live), or null without one or while paused. */

@@ -351,6 +351,14 @@ export function saveGoal(
  * An adaptive goal's chosen day for a goal being saved, or null. Given, it must be a real day;
  * left out, an adaptive goal keeps it (stays adaptive) while its places stay the same.
  */
+/**
+ * Whether a saved goal stays adaptive when the form saves it with `scopes`: it does while its
+ * places stay the same (other places make an ordinary goal with a deadline).
+ */
+export function staysAdaptive(current: StudyGoal | null, scopes: StudyScope[]): boolean {
+  return !!current?.milestoneOn && sameScopes(current.scopes, scopes);
+}
+
 function milestoneToSave(input: GoalInput, current: StudyGoal | null): DayKey | null {
   if (input.milestoneOn !== undefined) {
     if (input.milestoneOn === null) return null;
@@ -358,8 +366,7 @@ function milestoneToSave(input: GoalInput, current: StudyGoal | null): DayKey | 
     if (!fromDayKey(input.milestoneOn)) throw new Error(`Invalid milestone ${input.milestoneOn}`);
     return input.milestoneOn;
   }
-  const kept = current?.milestoneOn;
-  return kept && sameScopes(current.scopes, input.scopes) ? kept : null;
+  return staysAdaptive(current, input.scopes) ? current!.milestoneOn : null;
 }
 
 const sameScopes = (a: StudyScope[], b: StudyScope[]) => {

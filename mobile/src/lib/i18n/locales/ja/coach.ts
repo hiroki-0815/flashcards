@@ -41,6 +41,8 @@ export const coach: JapaneseTranslation['coach'] = {
     'このプランは、いちばん多い日で約{{needed}}分かかります。実際に使える時間を選んでください。その時間に合うペースを提案します。',
   ackJourney_other:
     'では{{count}}語すべてを、1日{{minutes}}分の自分のペースで学びましょう。{{date}}までに約{{milestone}}語を学び始め、残りは{{finish}}ごろまでに始める見込みです。日付は学習の進み具合に合わせて調整します。',
+  ackJourneyOpen_other:
+    '1日{{minutes}}分で{{count}}語すべてを学びましょう。復習を優先し、時間に合わせて新しい単語を追加します。{{date}}までに約{{milestone}}語を学び始める見込みです。残りの日付は余裕ができたら決めて、進み具合に合わせて調整します。',
   ackOverdue_other:
     '新しいカードの前に、たまっている復習が{{count}}枚あります（約{{minutes}}分）。',
   ackReminders: '学習するカードがある日の{{times}}にお知らせします。',
@@ -79,6 +81,8 @@ export const coach: JapaneseTranslation['coach'] = {
     'このアプリの通知がオフなので、リマインダーを送れません。設定アプリでオンにできます。',
   fixJourney_other: '{{count}}語すべてを、自分のペースで学ぶ',
   fixJourneyDetail: '{{date}}までに約{{milestone}}語、残りは{{finish}}ごろまで・1日{{minutes}}分',
+  fixJourneyDetailOpen:
+    '復習を優先し、時間に合わせて新しい単語を追加：{{date}}までに約{{milestone}}語・1日{{minutes}}分',
   fixMinutes: '1日の学習時間を増やす',
   fixDetail_other: '{{count}}語・1日{{minutes}}分・{{date}}まで',
   keepAnyway: '1日{{minutes}}分のままにする',
@@ -93,6 +97,12 @@ export const coach: JapaneseTranslation['coach'] = {
   planNotFit: '1日{{minutes}}分には収まりません：いちばん多い日は約{{busiest}}分です',
   planStep1_other: 'ステップ1・{{date}}まで：約{{count}}語を学び始める',
   planStep2: 'ステップ2・{{date}}ごろまで：{{total}}語すべてを学び始める',
+  planStep2Open: 'ステップ2・{{total}}語すべて：復習に余裕ができたら日付を決めます',
+  planWords_other: '全部で{{count}}語',
+  planAdaptive:
+    '学習に合わせてプランは自動で調整されます。復習を優先し、時間に合わせて新しい単語を追加します。日付は目安です。単語を学び始めるのは最初の一歩で、覚えるには復習が必要です。',
+  planDetails: 'プランの詳細',
+  planNewToday_other: '今日の新しい単語：{{count}}語',
   planEstimate:
     '日付は目安で、学習の進み具合に合わせて更新されます。学び始めた単語は、復習を重ねることで記憶に定着していきます。',
   planMinutes: '1日{{minutes}}分まで',

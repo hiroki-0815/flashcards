@@ -128,12 +128,20 @@ export function StudyCoachScreen() {
                 primary
                 testID="fix-journey"
                 label={t('coach.fixJourney', { count: ask.words })}
-                detail={t('coach.fixJourneyDetail', {
-                  milestone: journey.milestoneWords,
-                  date: formatDay(state.answers.deadline!),
-                  finish: formatDay(journey.finishOn),
-                  minutes,
-                })}
+                detail={
+                  journey.finishOn
+                    ? t('coach.fixJourneyDetail', {
+                        milestone: journey.milestoneWords,
+                        date: formatDay(state.answers.deadline!),
+                        finish: formatDay(journey.finishOn),
+                        minutes,
+                      })
+                    : t('coach.fixJourneyDetailOpen', {
+                        milestone: journey.milestoneWords,
+                        date: formatDay(state.answers.deadline!),
+                        minutes,
+                      })
+                }
                 onPress={() => send({ type: 'answer', change: { journey }, text: null })}
               />
             ) : null}

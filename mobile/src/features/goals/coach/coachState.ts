@@ -26,8 +26,11 @@ export type CoachAnswers = {
   journey?: CoachJourney;
   finalCheck: boolean;
 };
-/** A journey as offered: its words, the estimated finish, and about how many start by step 1. */
-export type CoachJourney = { words: string[]; finishOn: DayKey; milestoneWords: number };
+/**
+ * A journey as offered: its words, the estimated day every word is introduced (null: none yet,
+ * reviews first), and about how many start by step 1.
+ */
+export type CoachJourney = { words: string[]; finishOn: DayKey | null; milestoneWords: number };
 export type CoachChange = Partial<Omit<CoachAnswers, 'finalCheck'>>;
 
 const SLOT_FIELD = {
@@ -114,6 +117,7 @@ export type CoachKey =
   | 'recommendHigh'
   | 'tightAcceptedSevere'
   | 'ackJourney'
+  | 'ackJourneyOpen'
   | 'ackOverdue'
   | 'ackReminders'
   | 'ackNoReminders'
@@ -440,6 +444,8 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
           JSON.stringify(event.change[field]) !== JSON.stringify(state.answers[field]),
       );
       if (event.change.journey === undefined && reshapes) delete answers.journey;
+      // A journey has no last day to check on.
+      if (event.change.journey) answers.finalCheck = false;
       let facts = factsOf(answers);
       const lines: CoachLine[] = [];
       // Places without cards cannot be a goal: say so and ask again.
@@ -466,14 +472,15 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
       for (const slot of changed) lines.push(...acknowledge(slot, answers, facts));
       // A journey: every word at the learner's pace, in two steps (dates are estimates).
       if (event.change.journey && answers.journey && answers.deadline) {
+        const { finishOn } = answers.journey;
         lines.push({
-          key: 'ackJourney',
+          key: finishOn ? 'ackJourney' : 'ackJourneyOpen',
           params: {
             count: answers.journey.words.length,
             minutes: answers.minutes ?? 0,
             milestone: answers.journey.milestoneWords,
             date: answers.deadline,
-            finish: answers.journey.finishOn,
+            ...(finishOn ? { finish: finishOn } : {}),
           },
         });
       }

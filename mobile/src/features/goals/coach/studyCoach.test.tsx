@@ -271,13 +271,13 @@ test('a learning journey: every word kept, both steps shown, approved once, save
     });
   const offer = screen.getByTestId('fix-journey');
   expect(offer).toHaveTextContent(
-    `Keep all 72 words · learn at your own paceAbout ${expected.milestoneWords} started by Fri, Dec 11, the rest by about ${finish(expected.finishOn)} · 5 min a day`,
+    `Keep all 72 words · learn at your own paceAbout ${expected.milestoneWords} started by Fri, Dec 11, the rest by about ${finish(expected.finishOn!)} · 5 min a day`,
   );
   await fireEvent.press(offer);
   await act(async () => {});
   coachSaid('Keep all 72 words'); // the learner's answer
   coachSaid(
-    `Let's keep all 72 words and learn at your own pace, 5 min a day. About ${expected.milestoneWords} will be started by Fri, Dec 11, and the rest by about ${finish(expected.finishOn)}. I'll adjust the dates as you go.`,
+    `Let's keep all 72 words and learn at your own pace, 5 min a day. About ${expected.milestoneWords} will be started by Fri, Dec 11, and the rest by about ${finish(expected.finishOn!)}. I'll adjust the dates as you go.`,
   );
   expect(screen.queryByTestId('fix-journey')).toBeNull(); // it fits now: the conversation goes on
   await tap('No reminders');
@@ -285,12 +285,24 @@ test('a learning journey: every word kept, both steps shown, approved once, save
     `Step 1 · by Fri, Dec 11: start about ${expected.milestoneWords} words`,
   );
   expect(screen.getByTestId('plan-step2')).toHaveTextContent(
-    `Step 2 · by about ${finish(expected.finishOn)}: start all 72 words`,
+    `Step 2 · by about ${finish(expected.finishOn!)}: start all 72 words`,
   );
-  expect(screen.getByTestId('plan-estimate')).toHaveTextContent(
-    /^Dates are estimates and update as you study\. Starting a word is the first step; remembering it takes reviews\.$/,
+  expect(screen.getByTestId('plan-words')).toHaveTextContent('72 words in all');
+  expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 5 min a day');
+  expect(screen.getByTestId('plan-adaptive')).toHaveTextContent(
+    /^Your plan adjusts itself as you study: reviews come first, and new words are added as your time allows\. Dates are estimates\. Starting a word is the first step; remembering it takes reviews\.$/,
   );
   expect(screen.queryByTestId('plan-deadline')).toBeNull();
+  // No last day, so no final check; the workload waits behind "Plan details".
+  expect(screen.queryByRole('switch')).toBeNull();
+  expect(screen.queryByTestId('plan-details')).toBeNull();
+  await tap('Plan details');
+  expect(screen.getByTestId('plan-new')).toHaveTextContent(
+    `${expected.preview.dailyNew} new words today`,
+  );
+  expect(screen.getByTestId('plan-busiest')).toHaveTextContent(
+    `Busiest day: about ${expected.preview.busiestMinutes} min`,
+  );
   expect(getGoal(db, 'ja')).toBeNull(); // nothing saved before approving
 
   await fireEvent.press(screen.getByTestId('coach-confirm'));

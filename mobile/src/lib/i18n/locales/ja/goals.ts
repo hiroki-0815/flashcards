@@ -72,6 +72,18 @@ export const goals: JapaneseTranslation['goals'] = {
   reviewsToday_other: '復習：あと{{count}}語',
   progressHeader: '進み具合',
   startedOf: '{{total}}語中{{started}}語を学習開始',
+  estimate: '{{date}}ごろまでにすべての単語を学び始める見込み',
+  estimateLater: 'すべての単語の日付は、学習を進めるうちに決まります',
+  adaptiveHint:
+    '学習に合わせてプランは自動で調整されます。復習を優先し、1日の時間に合わせて新しい単語を追加します。',
+  adaptiveAllStarted: 'すべての単語を学び始めました。復習で記憶を定着させましょう。',
+  stepsHeader: 'ステップ',
+  step1Ahead_other: 'ステップ1・{{date}}まで：約{{count}}語を学び始める見込み',
+  step1Done_other: 'ステップ1・{{date}}：{{count}}語を学び始めました',
+  step2: 'ステップ2・{{date}}ごろ：{{total}}語すべてを学び始める',
+  step2Open: 'ステップ2・{{total}}語すべて：余裕ができたら日付を決めます',
+  movedEarlier: '順調です！すべての単語を学び始めるのは{{date}}ごろになりそうです。',
+  movedLater: '新しい見込み：{{date}}ごろ。1日の学習時間はそのままです。',
   change: '目標を変更',
   changeHint: 'フォルダ・期限・時間の変更や、一時停止・終了ができます',
 };

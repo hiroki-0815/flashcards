@@ -5,6 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import colors from '@/theme/colors';
 
+import { isAdaptive } from '../goalService';
 import { useGoalActions, useGoalProgress } from '../useGoals';
 import { FinalCheckSection } from './FinalCheckSection';
 import { useFormatDay } from './useFormatDay';
@@ -76,6 +77,8 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
   }
 
   const { goal, placesGone, counts, plan } = progress;
+  // Adaptive: no deadline or on-track status; the estimate and how many words are started.
+  const adaptive = isAdaptive(goal);
   const paused = goal.status === 'paused';
   const ended = plan.status === 'ended';
   const behind = !paused && !placesGone && plan.status === 'behind';
@@ -85,11 +88,18 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
       ? t('goals.paused')
       : ended
         ? t('goals.result', { learned: counts.learned, total: counts.total })
-        : plan.status === 'all-started' && (goal.deadline ?? goal.estimatedFinish)
-          ? t('goals.allStarted', { date: formatDay((goal.deadline ?? goal.estimatedFinish)!) })
-          : behind
-            ? t('goals.behindShort')
-            : t('goals.onTrack');
+        : adaptive
+          ? plan.status === 'all-started'
+            ? t('goals.adaptiveAllStarted')
+            : t('goals.startedOf', {
+                started: counts.total - counts.notStarted,
+                total: counts.total,
+              })
+          : plan.status === 'all-started' && goal.deadline
+            ? t('goals.allStarted', { date: formatDay(goal.deadline) })
+            : behind
+              ? t('goals.behindShort')
+              : t('goals.onTrack');
   // Only what can't wait for the goal's screen: a deleted place, a pause, an ended goal.
   const action = placesGone
     ? { label: t('goals.end'), onPress: end }
@@ -123,12 +133,13 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
               {t('goals.wordsOf', { count: counts.total, total: progress.wordsInPlaces })}
             </Text>
           ) : null}
-          {/* An adaptive goal has no deadline (its estimate comes with the UI step). */}
-          {goal.deadline ? (
-            <Text className="text-base text-inkMuted">
-              {t('goals.deadline', { date: formatDay(goal.deadline) })}
-            </Text>
-          ) : null}
+          <Text testID="goal-date" className="text-base text-inkMuted">
+            {goal.deadline
+              ? t('goals.deadline', { date: formatDay(goal.deadline) })
+              : goal.estimatedFinish
+                ? t('goals.estimate', { date: formatDay(goal.estimatedFinish) })
+                : t('goals.estimateLater')}
+          </Text>
         </View>
         <View className="gap-1.5">
           <LearnedBar learned={counts.learned} total={counts.total} />

@@ -120,7 +120,7 @@ test('a goal that does not fit gives what would: more minutes, or every word in 
   });
   expect(facts.plan!.fits).toBe(false);
   expect(facts.plan!.minutesNeeded).toBeGreaterThan(1);
-  expect(facts.plan!.journey!.finishOn > today).toBe(true);
+  expect(facts.plan!.journey!.finishOn! > today).toBe(true);
   expect(facts.plan!.reviewsFill).toBe(false); // new words fit once spread out
 });
 
@@ -192,6 +192,6 @@ test("a chosen journey is planned to its finish with exactly its words, not the 
     milestoneWords: journey.milestoneWords,
     finishOn: journey.finishOn,
   });
-  expect(plan.days).toBe(Math.round((Date.parse(journey.finishOn) - Date.parse(today)) / DAY) + 1);
+  expect(plan.days).toBe(Math.round((Date.parse(journey.finishOn!) - Date.parse(today)) / DAY) + 1);
   expect(e.factsOf(chosen).plan!.fits).toBe(true);
 });

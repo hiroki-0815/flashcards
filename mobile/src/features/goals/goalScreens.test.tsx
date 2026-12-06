@@ -1,6 +1,7 @@
 // Task 7B.1 on the real screens: set a goal from Today, see today's plan, study it, edit and
 // remove it. Real router and SQLite database; time is controlled through '@/lib/clock'.
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import { sql } from 'drizzle-orm';
 import { Stack } from 'expo-router';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
 import { Text } from 'react-native';
@@ -23,6 +24,7 @@ import { getToastMessage } from '@/lib/toast';
 
 import { addDays, toDayKey } from './goalPlan';
 import { getGoal, pauseGoal, saveGoal } from './goalService';
+import { planJourney } from './journeyService';
 import { checkGoal } from './workloadService';
 import { ReminderSync } from './components/ReminderSync';
 import { fakeNotifications } from '@/lib/testNotifications';
@@ -826,5 +828,133 @@ describe('a goal with fewer words (C8)', () => {
     expect(screen.queryByTestId('goal-words')).toBeNull();
     await press('Save');
     expect(getGoal(db, 'ja')!.words).toBeNull();
+  });
+});
+
+describe('an adaptive goal (C9)', () => {
+  let station: string;
+  const fmt = (day: string) =>
+    new Date(`${day}T12:00:00`).toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  /** Saves the journey the coach offers for 120 words by Thu, Dec 10 at 5 min a day. */
+  function saveJourney() {
+    const scopes = [{ kind: 'folder' as const, folderId: station }];
+    const journey = planJourney(
+      db,
+      'ja',
+      { scopes, milestoneOn: addDays(today, 6), minutesPerDay: 5 },
+      T0,
+    )!;
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes,
+        words: journey.words,
+        deadline: journey.finishOn,
+        milestoneOn: journey.milestoneOn,
+        minutesPerDay: 5,
+        finalCheck: false,
+      },
+      T0,
+    );
+    return journey;
+  }
+  beforeEach(() => {
+    station = createFolder(db, '駅', T0).id;
+    addCards(120, station);
+  });
+
+  test('Today: the estimate, not a deadline; words started and learned; one study button', async () => {
+    const journey = saveJourney();
+    await openToday();
+    expect(screen.getByTestId('goal-date')).toHaveTextContent(
+      `Every word started by about ${fmt(journey.finishOn!)}`,
+    );
+    expect(screen.getByTestId('goal-status')).toHaveTextContent('Started 0 of 120');
+    expect(screen.getByTestId('goal-learned')).toHaveTextContent('0 of 120 words learned');
+    expect(screen.queryByText(/On track|behind/i)).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^(Start|Continue) studying$/ })).toHaveLength(1);
+  });
+
+  test('details: both steps, no days left, and no final check', async () => {
+    const journey = saveJourney();
+    await openToday();
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    expect(screen.getByTestId('details-deadline')).toHaveTextContent(
+      `Every word started by about ${fmt(journey.finishOn!)}`,
+    );
+    expect(screen.getByTestId('details-step1')).toHaveTextContent(
+      `Step 1 · by Thu, Dec 10: about ${journey.milestoneWords} words started`,
+    );
+    expect(screen.getByTestId('details-step2')).toHaveTextContent(
+      `Step 2 · about ${fmt(journey.finishOn!)}: all 120 words started`,
+    );
+    expect(screen.queryByText(/days? left/)).toBeNull();
+    expect(screen.queryByText(/final check/i)).toBeNull();
+  });
+
+  test('with no estimate yet, it says a date will follow', async () => {
+    saveJourney();
+    // As when reviews fill the time all year: today's plan worked out, no estimate.
+    db.run(
+      sql`UPDATE study_plans SET deadline = NULL, estimated_on = ${today}, new_words_today = 0`,
+    );
+    await openToday();
+    expect(screen.getByTestId('goal-date')).toHaveTextContent(
+      'A date for every word will follow as you study',
+    );
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    expect(screen.getByTestId('details-step2')).toHaveTextContent(
+      "Step 2 · all 120 words: a date once there's room",
+    );
+  });
+
+  test('the form: no deadline, final check or "No limit"; a new daily time keeps the plan adaptive', async () => {
+    const journey = saveJourney();
+    await openToday();
+    await openSavedGoalForm();
+    expect(screen.getByTestId('goal-adaptive')).toHaveTextContent(
+      `Every word started by about ${fmt(journey.finishOn!)}` +
+        'Your plan adjusts itself as you study: reviews come first, and new words are added as your daily time allows.',
+    );
+    expect(screen.queryByTestId('goal-deadline')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'No limit' })).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: '10 min' }));
+    await press('Save');
+    expect(getGoal(db, 'ja')).toMatchObject({
+      deadline: null,
+      milestoneOn: journey.milestoneOn,
+      minutesPerDay: 10,
+      finalCheck: false,
+    });
+    expect(getGoal(db, 'ja')!.words).toHaveLength(120);
+  });
+
+  test('saving from the form turns off a final check left on from before (no last day)', async () => {
+    saveJourney();
+    db.run(sql`UPDATE study_plans SET final_check = 1`);
+    await openToday();
+    await openSavedGoalForm();
+    await press('Save');
+    expect(getGoal(db, 'ja')!.finalCheck).toBe(false);
+  });
+
+  test('the form: other places make it an ordinary goal with a deadline again', async () => {
+    addCards(3, null);
+    saveJourney();
+    await openToday();
+    await openSavedGoalForm();
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Inbox' }));
+    await act(async () => {});
+    expect(screen.queryByTestId('goal-adaptive')).toBeNull();
+    expect(screen.getByTestId('goal-deadline')).toBeTruthy();
+    expect(screen.getByRole('switch')).toBeTruthy();
   });
 });

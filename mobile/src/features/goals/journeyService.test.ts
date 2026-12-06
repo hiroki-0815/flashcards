@@ -118,7 +118,7 @@ describe('the journey the coach offers', () => {
     const words = addWords(120);
     const journey = planJourney(db, 'ja', tight(), T0)!;
     expect([...journey.words].sort()).toEqual(words.map((w) => w.id).sort());
-    expect(journey.finishOn > journey.milestoneOn).toBe(true);
+    expect(journey.finishOn! > journey.milestoneOn).toBe(true);
     expect(Math.max(...journey.forecast.days.map((d) => d.minutes))).toBeLessThanOrEqual(5);
     expect(journey.forecast.days.reduce((sum, d) => sum + d.newWords, 0)).toBe(120);
     expect(journey.forecast.allStartedOn).toBe(journey.finishOn);
@@ -150,7 +150,7 @@ describe('the journey the coach offers', () => {
       gradeCard(db, w.id, 'good', new Date(2026, 9, 20, 9));
     }
     const busy = planJourney(db, 'ja', tight(), T0)!;
-    expect(busy.finishOn > calm.finishOn).toBe(true);
+    expect(busy.finishOn! > calm.finishOn!).toBe(true);
   });
 
   test('no journey when the goal already fits, without a time limit, or without words', () => {
@@ -161,6 +161,48 @@ describe('the journey the coach offers', () => {
     expect(
       planJourney(db, 'ja', { ...tight(), scopes: [{ kind: 'folder', folderId: empty.id }] }, T0),
     ).toBeNull();
+  });
+
+  test('offered even when no date can be worked out within a year: reviews first, no estimate', () => {
+    addWords(20);
+    // 1,500 forgotten words at 1 min a day: reviews fill every day of the year.
+    const old = addWords(1500, null, '古');
+    for (const w of old) gradeCard(db, w.id, 'easy', atDay(-30));
+    for (const w of old) gradeCard(db, w.id, 'again', atDay(-1));
+    const journey = planJourney(db, 'ja', { ...tight(), minutesPerDay: 1 }, T0)!;
+    expect(journey).not.toBeNull();
+    expect(journey.finishOn).toBeNull();
+    expect(journey.words).toHaveLength(20);
+    expect(journey.milestoneWords).toBe(0);
+    // Saved, it is an adaptive goal with no estimate.
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: stationScope(),
+        words: journey.words,
+        deadline: journey.finishOn,
+        milestoneOn: journey.milestoneOn,
+        minutesPerDay: 1,
+      },
+      T0,
+    );
+    expect(getGoal(db, 'ja')).toMatchObject({ deadline: null, estimatedFinish: null });
+  });
+
+  test("what the coach shows is the plan's forecast: today's new words, its days, never over the minutes", () => {
+    addWords(120);
+    const journey = planJourney(db, 'ja', tight(), T0)!;
+    const { forecast, preview } = journey;
+    expect(preview.dailyNew).toBe(forecast.days[0].newWords);
+    expect(preview.feasibility.fits).toBe(true);
+    // Through the estimate: one day per forecast day up to it.
+    expect(preview.days.at(-1)!.day).toBe(journey.finishOn);
+    expect(preview.days.map((d) => d.newCards)).toEqual(
+      forecast.days.slice(0, preview.days.length).map((d) => d.newWords),
+    );
+    expect(preview.busiestMinutes).toBeLessThanOrEqual(5);
+    expect(preview.total).toBe(120);
   });
 
   test('planning saves nothing and changes no progress', () => {
@@ -382,7 +424,7 @@ describe('the estimate follows real progress', () => {
     const before = { reviews: reviewRows(), logs: logCount() };
     const move = refreshAdaptiveDay(db, 'ja', atDay(1, 7))!;
     expect(move.from).toBe(journey.finishOn);
-    expect(move.to < journey.finishOn).toBe(true);
+    expect(move.to < journey.finishOn!).toBe(true);
     const goal = getGoal(db, 'ja')!;
     expect(goal).toMatchObject({
       estimatedFinish: move.to,
@@ -401,7 +443,7 @@ describe('the estimate follows real progress', () => {
     const journey = startJourney();
     getTodayPlan(db, 'ja', T0);
     const move = refreshAdaptiveDay(db, 'ja', atDay(5, 7))!; // nothing studied for 5 days
-    expect(move.to > journey.finishOn).toBe(true);
+    expect(move.to > journey.finishOn!).toBe(true);
     const goal = getGoal(db, 'ja')!;
     expect(goal.minutesPerDay).toBe(5);
     const forecast = forecastAdaptiveGoal(db, 'ja', { ...goal, minutesPerDay: 5 }, atDay(5, 7));
@@ -417,7 +459,7 @@ describe('the estimate follows real progress', () => {
       {
         scopes: stationScope(),
         words: journey.words,
-        deadline: addDays(journey.finishOn, 30),
+        deadline: addDays(journey.finishOn!, 30),
         milestoneOn: journey.milestoneOn,
         minutesPerDay: 5,
       },

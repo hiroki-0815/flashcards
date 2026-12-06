@@ -88,7 +88,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Study goals (e.g. 50 cards in 2 weeks) with a daily plan on Today | MVP-2 | done (the goal's daily share is built into today's list; a compact goal card on Today; a goal details screen with today's new words and reviews, progress, the schedule and the final check) |
 | Goal form: several places, minutes a day, whether it fits (busiest day), achievable alternatives, pause / resume | MVP-2 | done |
 | Goals with fewer words: when a goal doesn't fit, focus on the words that do (chosen by the app); the rest stay for a later goal | MVP-2 | replaced by learning journeys (goals saved this way keep working) |
-| Learning journey: when a goal doesn't fit, keep every word in two steps at the learner's minutes (step 1 by the chosen day, then an estimated finish that follows real progress) | MVP-2 | in progress (data, service and coach done; Today and goal details next) |
+| Learning journey: when a goal doesn't fit, keep every word in two steps at the learner's minutes (step 1 by the chosen day, then an estimated finish that follows real progress) | MVP-2 | done as one adaptive plan (no deadline; an estimate of when every word is introduced, or none yet); automatic completion is being investigated |
 | Deadline top-up: in a goal's last 3 days, words likely forgotten by the deadline come back early, within the daily minutes | MVP-2 | done |
 | Final check on a goal's last day: every goal card once, then "recalled 42 of 50" | MVP-2 | done |
 | Memory target setting (Standard 90 % / High 95 %) for how soon words come back | MVP-2 | done |

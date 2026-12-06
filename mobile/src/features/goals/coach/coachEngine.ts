@@ -10,7 +10,7 @@ import type { StudyScope } from '@/features/study/studyScope';
 import { addDays, daysBetween, fromDayKey, toDayKey, type DayKey } from '../goalPlan';
 import { cardsOf, countsFor } from '../goalService';
 import { planJourney } from '../journeyService';
-import { previewGoal, type GoalPreview } from '../workloadService';
+import { previewAdaptive, previewGoal, type GoalPreview } from '../workloadService';
 import { draftScopes, goalPlaces, type GoalPlaceInput } from './coachPlaces';
 import type { CoachAnswers, CoachFacts, CoachJourney, PlanFacts } from './coachState';
 
@@ -27,8 +27,11 @@ export type CoachPlan = {
   reviewOnlyDays: number;
   /** Words in the goal. */
   words: number;
-  /** A journey (the learner chose it): step 1 on the chosen deadline, then the finish. */
-  journey: { milestoneOn: DayKey; milestoneWords: number; finishOn: DayKey } | null;
+  /**
+   * A journey (the learner chose it): step 1 on the chosen day, then the estimate of when every
+   * word is introduced (null: none yet).
+   */
+  journey: { milestoneOn: DayKey; milestoneWords: number; finishOn: DayKey | null } | null;
 };
 
 export type CoachEngine = {
@@ -69,23 +72,26 @@ export function createCoachEngine(
   const previewOf = (answers: CoachAnswers): GoalPreview | null => {
     if (!answers.placeIds?.length || !answers.deadline) return null;
     const minutes = answers.minutes ?? null;
-    // A journey is planned to its finish with its fixed words (as it will be saved).
-    const deadline = answers.journey?.finishOn ?? answers.deadline;
-    const words = answers.journey?.words ?? null;
-    const key = JSON.stringify([answers.placeIds, deadline, minutes, words]);
+    const { journey } = answers;
+    const key = JSON.stringify([answers.placeIds, answers.deadline, minutes, journey ?? null]);
     let preview = previews.get(key);
     if (!preview) {
-      preview = previewGoal(
-        db,
-        language,
-        {
-          scopes: draftScopes(answers.placeIds),
-          words,
-          deadline,
-          minutesPerDay: minutes,
-        },
-        now,
-      );
+      const scopes = draftScopes(answers.placeIds);
+      // A journey is the adaptive plan with its fixed words (as it will be saved).
+      preview =
+        journey && typeof minutes === 'number'
+          ? previewAdaptive(
+              db,
+              language,
+              { scopes, words: journey.words, minutesPerDay: minutes },
+              now,
+            ).preview
+          : previewGoal(
+              db,
+              language,
+              { scopes, words: null, deadline: answers.deadline, minutesPerDay: minutes },
+              now,
+            );
       previews.set(key, preview);
     }
     return preview;
@@ -139,15 +145,14 @@ export function createCoachEngine(
       const fit = preview.feasibility;
       const first = preview.days[0];
       plan = {
-        days: daysBetween(today, answers.journey?.finishOn ?? answers.deadline) + 1,
+        days: answers.journey ? preview.days.length : daysBetween(today, answers.deadline) + 1,
         dailyNew: preview.dailyNew,
         busiestMinutes: preview.busiestMinutes,
         overdueReviews: preview.overdue.reviews,
         overdueMinutes: preview.overdue.minutes,
-        // A chosen journey keeps the minutes by design (adaptive: reviews first, new words as
-        // room allows); its plan card moves to that forecast with the coach's next step.
-        fits: fit.fits || answers.journey != null,
-        minutesNeeded: fit.fits || answers.journey ? null : fit.minutesNeeded,
+        // A chosen journey is the adaptive plan: it keeps the minutes by design.
+        fits: fit.fits,
+        minutesNeeded: fit.fits ? null : fit.minutesNeeded,
         todayNew: first?.newCards ?? 0,
         todayMinutes: (first?.minutes ?? 0) + preview.overdue.minutes,
         words: preview.total,
@@ -170,7 +175,7 @@ export function createCoachEngine(
       reviewOnlyDays++;
     return {
       preview,
-      days: daysBetween(today, answers.journey?.finishOn ?? answers.deadline) + 1,
+      days: answers.journey ? preview.days.length : daysBetween(today, answers.deadline) + 1,
       totalNew: preview.days.reduce((sum, d) => sum + d.newCards, 0),
       totalReviews: preview.days.reduce((sum, d) => sum + d.reviews, 0) + preview.overdue.reviews,
       reviewOnlyDays: reviewOnlyDays === preview.days.length ? 0 : reviewOnlyDays,

@@ -15,7 +15,12 @@ import { addDays, fromDayKey, toDayKey, type DayKey } from './goalPlan';
 import { updatePlan } from './goalRepository';
 import { cardsOf, countsForGoal, getGoal, goalCards, type StudyGoal } from './goalService';
 import { finishMoves, wordsStartedBy } from './journey';
-import { checkGoal, forecastAdaptiveGoal } from './workloadService';
+import {
+  checkGoal,
+  forecastAdaptiveGoal,
+  previewAdaptive,
+  type GoalPreview,
+} from './workloadService';
 
 /** A journey the coach offers: every word, the learner's minutes, two steps. */
 export type Journey = {
@@ -24,10 +29,15 @@ export type Journey = {
   /** Step 1: the learner's day, and about how many words are started by then. */
   milestoneOn: DayKey;
   milestoneWords: number;
-  /** Step 2: the estimated day every word is introduced (the saved goal's estimate). */
-  finishOn: DayKey;
+  /**
+   * Step 2: the estimated day every word is introduced (the saved goal's estimate), or null
+   * when none can be worked out within a year (reviews first; the date comes later).
+   */
+  finishOn: DayKey | null;
   /** The plan (it keeps the minutes). */
   forecast: AdaptiveForecast;
+  /** The same plan as the coach shows it. */
+  preview: GoalPreview;
 };
 
 /** New words of the forecast as the day-by-day list wordsStartedBy reads. */
@@ -36,8 +46,8 @@ const newByDay = (forecast: AdaptiveForecast) =>
 
 /**
  * A two-step journey for a goal that does not fit by `milestoneOn` at `minutesPerDay`, or
- * null: it already fits, there is no limit, no words, or no estimate within a year (the coach
- * offers such plans in the next step). Step 1 and the estimate come from one forecast.
+ * null: it already fits, there is no limit, or no words. Always offered otherwise, also with
+ * no estimate within a year. Step 1 and the estimate come from one forecast.
  */
 export function planJourney(
   db: Db,
@@ -51,8 +61,7 @@ export function planJourney(
   if (words.length === 0) return null;
   const shape = { scopes: goal.scopes, words, minutesPerDay };
   if (checkGoal(db, language, { ...shape, deadline: milestoneOn }, now).fits) return null;
-  const forecast = forecastAdaptiveGoal(db, language, shape, now);
-  if (forecast.allStartedOn === null) return null;
+  const { forecast, preview } = previewAdaptive(db, language, shape, now);
   const counts = countsForGoal(db, language, shape, now);
   return {
     words,
@@ -64,6 +73,7 @@ export function planJourney(
     ),
     finishOn: forecast.allStartedOn,
     forecast,
+    preview,
   };
 }
 
