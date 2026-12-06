@@ -8,9 +8,16 @@ import type { Card } from '@/features/cards/cardRepository';
 /** null = the language's Inbox; undefined = every card of the language; else these folders. */
 export type FolderFilter = readonly string[] | null | undefined;
 
-export type CardWithProgress = { card: Card; due: Date; state: number };
+export type CardWithProgress = {
+  card: Card;
+  due: Date;
+  state: number;
+  /** FSRS memory stability in days (0 for a new card) and the last answer (null: none). */
+  stability: number;
+  lastReview: Date | null;
+};
 
-/** Active cards of one language (optionally of some folders) with their due date and state. */
+/** Active cards of one language (optionally of some folders) with their progress. */
 export function listCardsWithProgress(
   db: DbOrTx,
   language: LearningLanguage,
@@ -24,7 +31,13 @@ export function listCardsWithProgress(
         : inArray(cards.folderId, [...folder]);
   return (
     db
-      .select({ card: cards, due: reviewStates.due, state: reviewStates.state })
+      .select({
+        card: cards,
+        due: reviewStates.due,
+        state: reviewStates.state,
+        stability: reviewStates.stability,
+        lastReview: reviewStates.lastReview,
+      })
       .from(cards)
       .leftJoin(reviewStates, eq(reviewStates.cardId, cards.id))
       .where(and(eq(cards.language, language), isNull(cards.deletedAt), inFolder))
@@ -34,6 +47,8 @@ export function listCardsWithProgress(
         card: row.card,
         due: row.due ?? row.card.createdAt,
         state: row.state ?? 0,
+        stability: row.stability ?? 0,
+        lastReview: row.lastReview ?? null,
       }))
   );
 }

@@ -215,8 +215,11 @@ export const studySessions = sqliteTable(
   ],
 );
 
-/** A study plan's life (Phase 7B): one active or paused plan per learning language. */
-export const PLAN_STATUSES = ['active', 'paused', 'ended', 'cancelled'] as const;
+/**
+ * A study plan's life (Phase 7B): one active or paused plan per learning language. 'completed'
+ * (since migration 0015): every word reached "memory established" (goals/memory criteria).
+ */
+export const PLAN_STATUSES = ['active', 'paused', 'ended', 'cancelled', 'completed'] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 const planStatusList = sql.raw(PLAN_STATUSES.map((s) => `'${s}'`).join(', '));
 
@@ -261,6 +264,12 @@ export const studyPlans = sqliteTable(
     // An adaptive goal's new words for the day `estimated_on` (in all, those already started
     // that day included): decided once a day, so it stays put across sessions and restarts.
     newWordsToday: integer('new_words_today'),
+    // Memory milestones (since 0016): the highest share of the goal's words with "memory
+    // established" reached so far (0, 90, 95 or 100 %; never goes down), and the highest one
+    // celebrated (each is celebrated once). 100 = the goal was completed. Checked in code.
+    memoryMilestone: integer('memory_milestone').notNull().default(0),
+    celebratedMilestone: integer('celebrated_milestone').notNull().default(0),
+    // When the plan ended, was cancelled or was completed.
     endedAt: integer('ended_at', { mode: 'timestamp_ms' }),
     ...timestamps,
   },

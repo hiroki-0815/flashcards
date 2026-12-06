@@ -81,6 +81,7 @@ test('a saved goal is read back, starting today', () => {
     estimatedOn: null,
     finishMovedFrom: null,
     newWordsToday: null,
+    memoryMilestone: 0,
   });
 });
 
@@ -96,7 +97,7 @@ test('50 cards by 14 days from now: 5 new cards today, with the folder name', ()
   expect(getGoalProgress(db, 'ja', T0)).toMatchObject({
     places: [{ folderName: '駅', missing: false }],
     placesGone: false,
-    counts: { total: 50, notStarted: 50, startedToday: 0, learned: 0 },
+    counts: { total: 50, notStarted: 50, startedToday: 0, established: 0 },
     plan: { daysLeft: 14, dailyNew: 5, doneToday: 0, status: 'on-track' },
   });
 });

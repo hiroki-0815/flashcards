@@ -49,11 +49,11 @@ beforeEach(async () => {
 const engine = () =>
   createCoachEngine(db, 'ja', NOW, { allCards: 'All cards', inbox: 'Inbox', separator: ', ' });
 
-test('the library: all cards, how many learned, how many due today', () => {
+test('the library: all cards, how many with memory established, how many due today', () => {
   const { library } = engine().factsOf({ finalCheck: false });
   expect(library.total).toBe(18);
   expect(library.dueToday).toBe(2);
-  expect(library.learned).toBe(1);
+  expect(library.established).toBe(1);
 });
 
 test('due today means due before midnight tonight: a card due at midnight waits for tomorrow', () => {

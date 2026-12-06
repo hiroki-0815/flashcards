@@ -4,7 +4,7 @@
 // is the day every word is introduced (or none while it can't be worked out). Once a day the
 // plan is worked out again from real progress: today's new words (then fixed for the day) and
 // the estimate, which moves earlier or later. Nothing here promises memorization: "started"
-// words are introduced, "learned" words have reached long-term review.
+// words are introduced (初回学習); "established" words meet the memory criteria (記憶の定着).
 import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { listCardsFirstStudiedSince } from '@/features/study/studyQueueRepository';
@@ -135,8 +135,8 @@ export type JourneyProgress = {
   total: number;
   /** Introduced (studied at least once). */
   started: number;
-  /** Reached long-term review. */
-  learned: number;
+  /** Memory established now (study/memory.ts). */
+  established: number;
   /**
    * Step 1: before the chosen day, about how many words the plan starts by then (from the
    * same forecast as the finish); after it, how many were really started by then.
@@ -162,7 +162,7 @@ export function getJourneyProgress(
     finishOn: goal.estimatedFinish,
     total: counts.total,
     started,
-    learned: counts.learned,
+    established: counts.established,
     milestone: {
       passed,
       words: passed

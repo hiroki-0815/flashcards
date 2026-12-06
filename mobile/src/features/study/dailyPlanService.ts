@@ -11,6 +11,7 @@ import {
   goalShapesToday,
   isAdaptive,
 } from '@/features/goals/goalService';
+import { checkGoalCompletion } from '@/features/goals/completionService';
 import { refreshAdaptiveDay } from '@/features/goals/journeyService';
 import { getTopUpCardIds } from '@/features/goals/topUpService';
 import { learnerPace } from '@/features/goals/workloadService';
@@ -73,7 +74,9 @@ export function getTodayPlan(
   const studiedToday = new Set(answersToday.map((a) => a.cardId));
   const pace = learnerPace(db, language, now);
 
-  // An adaptive goal's day is worked out first (once a day): today's new words.
+  // The goal first: completed once every word's memory is established (then today's list is
+  // the library's reviews as usual), and an adaptive goal's day (once a day: today's new words).
+  checkGoalCompletion(db, language, now);
   refreshAdaptiveDay(db, language, now);
   const progress = getGoalProgress(db, language, now);
   const active = goalShapesToday(progress);

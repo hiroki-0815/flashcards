@@ -84,7 +84,7 @@ beforeEach(() => {
     old: { name: '復習', total: 12, notStarted: 0, dueToday: 0 },
     empty: { name: '空', total: 0, notStarted: 0, dueToday: 0 },
   };
-  library = { total: 82, learned: 9, dueToday: 4 };
+  library = { total: 82, established: 9, dueToday: 4 };
   overdue = 0;
   reviewLoad = 0;
   journeys = true;
@@ -125,12 +125,12 @@ describe('the coach leads', () => {
   });
 
   test('no reviews due: no line about them', () => {
-    library = { total: 82, learned: 9, dueToday: 0 };
+    library = { total: 82, established: 9, dueToday: 0 };
     expect(keys(run(START))).toEqual(['greet', 'askPlaces']);
   });
 
   test('an empty library: it asks for cards first instead of a plan', () => {
-    library = { total: 0, learned: 0, dueToday: 0 };
+    library = { total: 0, established: 0, dueToday: 0 };
     expect(last(run(START))).toMatchObject({
       lines: [{ key: 'greetEmpty' }],
       ask: { kind: 'addCards' },

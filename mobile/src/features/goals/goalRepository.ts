@@ -1,5 +1,5 @@
 // Data access for study plans (Phase 7B): Drizzle queries only, no rules.
-import { and, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 
 import {
   cards,
@@ -120,4 +120,51 @@ export function listSessionAnswers(db: DbOrTx, sessionId: string) {
     .where(eq(reviewLogs.sessionId, sessionId))
     .orderBy(reviewLogs.reviewedAt)
     .all();
+}
+
+/**
+ * Records a memory milestone reached by an active plan, in one statement (atomic, and the same
+ * call twice changes nothing): the milestone only goes up; at 100 the plan is completed, with
+ * its time. A paused or finished plan is left alone.
+ */
+export function raisePlanMilestone(db: DbOrTx, planId: string, milestone: number, now: Date) {
+  db.update(studyPlans)
+    .set({
+      memoryMilestone: milestone,
+      ...(milestone === 100 ? { status: 'completed' as const, endedAt: now } : {}),
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(studyPlans.id, planId),
+        eq(studyPlans.status, 'active'),
+        lt(studyPlans.memoryMilestone, milestone),
+      ),
+    )
+    .run();
+}
+
+/** The language's most recent plan with a milestone reached but not yet celebrated. */
+export function findUncelebratedPlan(db: DbOrTx, language: LearningLanguage): PlanRow | undefined {
+  return db
+    .select()
+    .from(studyPlans)
+    .where(
+      and(
+        eq(studyPlans.language, language),
+        inArray(studyPlans.status, ['active', 'paused', 'completed']),
+        gt(studyPlans.memoryMilestone, studyPlans.celebratedMilestone),
+      ),
+    )
+    .orderBy(desc(studyPlans.updatedAt))
+    .limit(1)
+    .get();
+}
+
+/** Marks a milestone as celebrated (never lowers it; repeating it changes nothing). */
+export function markPlanCelebrated(db: DbOrTx, planId: string, milestone: number) {
+  db.update(studyPlans)
+    .set({ celebratedMilestone: sql`MAX(${studyPlans.celebratedMilestone}, ${milestone})` })
+    .where(eq(studyPlans.id, planId))
+    .run();
 }

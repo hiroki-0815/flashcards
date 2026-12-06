@@ -123,7 +123,7 @@ export function createCoachEngine(
   const library = countsFor(db, language, [{ kind: 'library' }], now);
   const libraryFacts = {
     total: library.total,
-    learned: library.learned,
+    established: library.established,
     dueToday: dueToday([{ kind: 'library' }]),
   };
 

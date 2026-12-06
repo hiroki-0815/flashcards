@@ -18,6 +18,16 @@ const add = (term: string, language: 'ja' | 'en' = 'ja') =>
   createCard(db, { term, language }, at(1, 8));
 
 /** Answers Good each time the card is due until it reaches the Review stage. */
+/** Answers "good" whenever due until stability reaches 21 days; returns when that happened. */
+function establish(cardId: string, start: Date): Date {
+  let now = start;
+  while (getProgress(db, cardId, now).stability < 21 || getProgress(db, cardId, now).state !== 2) {
+    gradeCard(db, cardId, 'good', now);
+    now = new Date(Math.max(getProgress(db, cardId, now).due.getTime(), now.getTime() + 1000));
+  }
+  return now;
+}
+
 function learn(cardId: string, start: Date) {
   let now = start;
   while (getProgress(db, cardId, now).state !== 2) {
@@ -31,7 +41,7 @@ test('an empty library: nothing waiting, no streak, nothing learned', () => {
     streak: 0,
     studiedToday: false,
     cardsStudiedToday: 0,
-    learned: 0,
+    established: 0,
     total: 0,
   });
 });
@@ -64,21 +74,29 @@ test('answers for a card deleted later still count toward the streak', () => {
   expect(getTodayStats(db, 'ja', NOW).streak).toBe(1);
 });
 
-test('learned counts cards in long-term review; a forgotten card drops out until relearned', () => {
+test('memory established: reaching long-term review alone is not enough (stability under 21 days)', () => {
   const a = add('改札');
   add('駅');
   learn(a.id, at(1, 9));
-  const learnedAt = getProgress(db, a.id).due;
-  expect(getTodayStats(db, 'ja', learnedAt)).toMatchObject({ learned: 1, total: 2 });
-  gradeCard(db, a.id, 'again', learnedAt);
-  expect(getTodayStats(db, 'ja', learnedAt)).toMatchObject({ learned: 0, total: 2 });
+  const reviewAt = getProgress(db, a.id).due;
+  expect(getProgress(db, a.id, reviewAt).stability).toBeLessThan(21);
+  expect(getTodayStats(db, 'ja', reviewAt)).toMatchObject({ established: 0, total: 2 });
 });
 
-test('deleted cards are not in learned or the total', () => {
+test('memory established after reviews on time; a forgotten card drops out', () => {
   const a = add('改札');
-  learn(a.id, at(1, 9));
-  deleteCard(db, a.id, at(4, 8));
-  expect(getTodayStats(db, 'ja', NOW)).toMatchObject({ learned: 0, total: 0 });
+  add('駅');
+  const at21 = establish(a.id, at(-200, 9));
+  expect(getTodayStats(db, 'ja', at21)).toMatchObject({ established: 1, total: 2 });
+  gradeCard(db, a.id, 'again', at21);
+  expect(getTodayStats(db, 'ja', at21)).toMatchObject({ established: 0, total: 2 });
+});
+
+test('deleted cards are not in established or the total', () => {
+  const a = add('改札');
+  const done = establish(a.id, at(-200, 9));
+  deleteCard(db, a.id, done);
+  expect(getTodayStats(db, 'ja', done)).toMatchObject({ established: 0, total: 0 });
 });
 
 test('each learning language has its own numbers', () => {

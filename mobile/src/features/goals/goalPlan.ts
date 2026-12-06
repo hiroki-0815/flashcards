@@ -62,8 +62,8 @@ export type GoalCounts = {
   notStarted: number;
   /** First studied today (they count toward today's target). */
   startedToday: number;
-  /** Reached the long-term Review stage. */
-  learned: number;
+  /** "Memory established" now (study/memory.ts): current, may go down when a word is forgotten. */
+  established: number;
 };
 
 export type GoalStatus =

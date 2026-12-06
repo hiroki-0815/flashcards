@@ -10,11 +10,11 @@ import {
   toDayKey,
 } from './goalPlan';
 
-const counts = (total: number, notStarted: number, startedToday = 0, learned = 0) => ({
+const counts = (total: number, notStarted: number, startedToday = 0, established = 0) => ({
   total,
   notStarted,
   startedToday,
-  learned,
+  established,
 });
 
 describe('days', () => {

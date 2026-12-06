@@ -87,7 +87,7 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
     : paused
       ? t('goals.paused')
       : ended
-        ? t('goals.result', { learned: counts.learned, total: counts.total })
+        ? t('goals.result', { learned: counts.established, total: counts.total })
         : adaptive
           ? plan.status === 'all-started'
             ? t('goals.adaptiveAllStarted')
@@ -142,10 +142,10 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
           </Text>
         </View>
         <View className="gap-1.5">
-          <LearnedBar learned={counts.learned} total={counts.total} />
+          <LearnedBar learned={counts.established} total={counts.total} />
           <View className="flex-row items-start justify-between gap-3">
             <Text testID="goal-learned" className="text-sm text-inkMuted">
-              {t('goals.learnedOf', { learned: counts.learned, total: counts.total })}
+              {t('goals.learnedOf', { learned: counts.established, total: counts.total })}
             </Text>
             <Text
               testID="goal-status"

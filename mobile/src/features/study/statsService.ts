@@ -4,7 +4,9 @@ import type { Db } from '@/db/types';
 import { countAllCards } from '@/features/cards/cardService';
 
 import { startOfLocalDay } from './queue';
-import { countCardsAnsweredSince, countLearnedCards, listAnswerTimes } from './statsRepository';
+import { isMemoryEstablished } from './memory';
+import { countCardsAnsweredSince, listAnswerTimes } from './statsRepository';
+import { listCardsWithProgress } from './studyQueueRepository';
 import { currentStreak } from './streak';
 
 // What is left today (reviews and new words) comes from today's list (dailyPlanService).
@@ -15,8 +17,8 @@ export type TodayStats = {
   studiedToday: boolean;
   /** Different cards answered today, practice included. */
   cardsStudiedToday: number;
-  /** Cards that reached the long-term Review stage, and all cards. */
-  learned: number;
+  /** Cards with memory established now (memory.ts), and all cards. */
+  established: number;
   total: number;
 };
 
@@ -30,7 +32,9 @@ export function getTodayStats(
     streak: currentStreak(listAnswerTimes(db, language), now),
     studiedToday: cardsStudiedToday > 0,
     cardsStudiedToday,
-    learned: countLearnedCards(db, language),
+    established: listCardsWithProgress(db, language, undefined).filter((row) =>
+      isMemoryEstablished(row, now),
+    ).length,
     total: countAllCards(db, language),
   };
 }

@@ -69,7 +69,7 @@ export function GoalDetailsScreen() {
     : paused
       ? t('goals.paused')
       : ended
-        ? t('goals.result', { learned: counts.learned, total: counts.total })
+        ? t('goals.result', { learned: counts.established, total: counts.total })
         : adaptive
           ? plan.status === 'all-started'
             ? t('goals.adaptiveAllStarted')
@@ -190,19 +190,19 @@ export function GoalDetailsScreen() {
           <View
             accessible
             accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: Math.max(counts.total, 1), now: counts.learned }}
+            accessibilityValue={{ min: 0, max: Math.max(counts.total, 1), now: counts.established }}
             className="h-2 overflow-hidden rounded-full bg-field"
           >
             {/* Width from data: Tailwind has no class for an arbitrary percentage. */}
             <View
               className="h-full rounded-full bg-ink"
               style={{
-                width: `${counts.total ? (100 * counts.learned) / counts.total : 0}%`,
+                width: `${counts.total ? (100 * counts.established) / counts.total : 0}%`,
               }}
             />
           </View>
           <Text testID="details-learned" className="text-base text-ink">
-            {t('goals.learnedOf', { learned: counts.learned, total: counts.total })}
+            {t('goals.learnedOf', { learned: counts.established, total: counts.total })}
           </Text>
           <Text testID="details-started" className="text-sm text-inkMuted">
             {t('goals.startedOf', { started, total: counts.total })}

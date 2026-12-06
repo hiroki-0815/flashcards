@@ -49,7 +49,8 @@ export const isAnswered = (answers: CoachAnswers, slot: CoachSlot) =>
 
 // ---- Facts: the learner's numbers, from the planning engine (read by the app) --------------
 
-export type LibraryFacts = { total: number; learned: number; dueToday: number };
+/** `established`: words with memory established now (study/memory.ts). */
+export type LibraryFacts = { total: number; established: number; dueToday: number };
 /** The chosen places together (cards counted once). */
 export type PlaceFacts = { name: string; total: number; notStarted: number; dueToday: number };
 /** The plan for the chosen places and deadline (and minutes, if answered). */
@@ -425,7 +426,7 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
         });
       }
       const lines: CoachLine[] = [
-        { key: 'greet', params: { count: library.total, learned: library.learned } },
+        { key: 'greet', params: { count: library.total, learned: library.established } },
       ];
       if (library.dueToday > 0)
         lines.push({ key: 'greetDue', params: { count: library.dueToday } });

@@ -243,7 +243,7 @@ describe('a saved adaptive goal', () => {
       finishOn: journey.finishOn,
       total: 120,
       started: 0,
-      learned: 0,
+      established: 0,
       milestone: { passed: false, words: journey.milestoneWords },
       movedFrom: null,
     });
@@ -263,12 +263,12 @@ describe('a saved adaptive goal', () => {
     expect(getJourneyProgress(db, 'ja', T0)!.total).toBe(119);
   });
 
-  test('started and learned are told apart', () => {
+  test('started (初回学習) and memory established (記憶の定着) are told apart', () => {
     const words = addWords(120);
     startJourney();
-    gradeCard(db, words[0].id, 'easy', T0); // straight to long-term review
+    gradeCard(db, words[0].id, 'easy', T0); // straight to long-term review: not established yet
     gradeCard(db, words[1].id, 'good', T0); // still learning
-    expect(getJourneyProgress(db, 'ja', T0)).toMatchObject({ started: 2, learned: 1 });
+    expect(getJourneyProgress(db, 'ja', T0)).toMatchObject({ started: 2, established: 0 });
   });
 
   test('after the chosen day, step 1 shows the words really started by then (no failure)', () => {
@@ -622,7 +622,7 @@ describe('after every word is introduced', () => {
     expect(goalShapesToday(progress)).toBe(true);
     // The words' reviews keep coming (FSRS as always).
     expect(getTodayPlan(db, 'ja', atDay(3, 7)).reviewsLeft).toBeGreaterThan(0);
-    expect(getJourneyProgress(db, 'ja', atDay(3, 7))).toMatchObject({ started: 30, learned: 0 });
+    expect(getJourneyProgress(db, 'ja', atDay(3, 7))).toMatchObject({ started: 30, established: 0 });
   });
 });
 

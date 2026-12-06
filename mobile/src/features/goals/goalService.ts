@@ -8,6 +8,7 @@ import type { LearningLanguage, PlanScope, PlanStatus } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { getFolder } from '@/features/library/folderService';
 import { NEW_WORDS_PER_DAY } from '@/features/study/dailyPlan';
+import { isMemoryEstablished } from '@/features/study/memory';
 import { startOfLocalDay } from '@/features/study/queue';
 import {
   listCardsFirstStudiedSince,
@@ -74,6 +75,8 @@ export type StudyGoal = {
   finishMovedFrom: DayKey | null;
   /** An adaptive goal's new words for `estimatedOn` (in all, those started that day included). */
   newWordsToday: number | null;
+  /** The highest memory milestone reached (0, 90 or 95; completionService). */
+  memoryMilestone: number;
 };
 
 /** Whether the goal is adaptive (reviews first, new words as room allows, no deadline). */
@@ -118,9 +121,6 @@ export type GoalProgress = {
 
 /** A goal's shape, saved or not: its places and, for a smaller goal, its words. */
 export type GoalCards = { scopes: StudyScope[]; words?: string[] | null };
-
-/** Review state 2 = Review (the long-term stage; same as "learned" on Today). */
-const LEARNED_STATE = 2;
 
 const toScope = (target: PlanTargetRow): StudyScope =>
   target.kind === 'library'
@@ -172,6 +172,7 @@ function toGoal(db: Db, row: PlanRow): StudyGoal | null {
     finishMovedFrom: adaptive ? dayOrNull(row.finishMovedFrom) : null,
     newWordsToday:
       adaptive && row.newWordsToday !== null && row.newWordsToday >= 0 ? row.newWordsToday : null,
+    memoryMilestone: row.memoryMilestone,
   };
 }
 
@@ -244,7 +245,7 @@ function countsOfRows(
     total: rows.length,
     notStarted: rows.filter((row) => row.state === 0).length,
     startedToday: rows.filter((row) => firstToday.has(row.card.id)).length,
-    learned: rows.filter((row) => row.state === LEARNED_STATE).length,
+    established: rows.filter((row) => isMemoryEstablished(row, now)).length,
   };
 }
 
@@ -343,14 +344,11 @@ export function saveGoal(
       words,
       deadline: milestoneOn ? null : input.deadline,
       estimatedFinish: milestoneOn ? input.deadline : null,
+      memoryMilestone: currentGoal?.memoryMilestone ?? 0,
     }
   );
 }
 
-/**
- * An adaptive goal's chosen day for a goal being saved, or null. Given, it must be a real day;
- * left out, an adaptive goal keeps it (stays adaptive) while its places stay the same.
- */
 /**
  * Whether a saved goal stays adaptive when the form saves it with `scopes`: it does while its
  * places stay the same (other places make an ordinary goal with a deadline).
@@ -359,6 +357,10 @@ export function staysAdaptive(current: StudyGoal | null, scopes: StudyScope[]): 
   return !!current?.milestoneOn && sameScopes(current.scopes, scopes);
 }
 
+/**
+ * An adaptive goal's chosen day for a goal being saved, or null. Given, it must be a real day;
+ * left out, an adaptive goal keeps it (stays adaptive) while its places stay the same.
+ */
 function milestoneToSave(input: GoalInput, current: StudyGoal | null): DayKey | null {
   if (input.milestoneOn !== undefined) {
     if (input.milestoneOn === null) return null;

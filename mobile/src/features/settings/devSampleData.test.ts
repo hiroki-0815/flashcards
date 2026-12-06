@@ -32,7 +32,7 @@ test('fills the Japanese library with words in folders and the Inbox', () => {
   expect(listAllCards(db, 'en')).toEqual([]);
 });
 
-test('gives a mix of new, learned and due cards, and a streak alive today', () => {
+test('gives a mix of new, memory-established and due cards, and a streak alive today', () => {
   loadSampleData(db, 'ja', NOW, 0);
   const stats = getTodayStats(db, 'ja', NOW);
   expect(stats.streak).toBe(5);
@@ -40,8 +40,8 @@ test('gives a mix of new, learned and due cards, and a streak alive today', () =
   const plan = getTodayPlan(db, 'ja', NOW);
   expect(plan.newLeft).toBeGreaterThan(0);
   expect(plan.reviewsLeft).toBeGreaterThan(0);
-  expect(stats.learned).toBeGreaterThan(0);
-  expect(stats.learned).toBeLessThan(stats.total);
+  expect(stats.established).toBeGreaterThan(0);
+  expect(stats.established).toBeLessThan(stats.total);
 });
 
 test('running it twice adds nothing new and keeps the first history', () => {

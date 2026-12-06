@@ -125,7 +125,7 @@ export function TodayScreen() {
         </View>
       </View>
 
-      <GoalCard learned={stats.learned} total={stats.total} />
+      <GoalCard learned={stats.established} total={stats.total} />
     </ScrollView>
   );
 }
