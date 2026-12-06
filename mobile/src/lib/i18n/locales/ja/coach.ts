@@ -51,6 +51,10 @@ export const coach: JapaneseTranslation['coach'] = {
     'プランを設定しました！今日は新しいカード{{count}}枚、約{{minutes}}分です。最初のセッションを始めましょうか？',
   confirmedReviews: 'プランを設定しました！今日は復習の日です（約{{minutes}}分）。始めましょうか？',
   more: 'もっと見る…',
+  pickPlace: '上からフォルダを選んでください',
+  useAllCards: 'すべてのカードにする',
+  useOnePlace: 'このフォルダにする',
+  usePlaces: 'この{{count}}つのフォルダにする',
   done: '決定',
   pickDate: '日付を選ぶ',
   useDate: '{{date}}にする',
@@ -102,5 +106,6 @@ export const coach: JapaneseTranslation['coach'] = {
   typeReminders: '入力もできます：7時半と21時…',
   typePlan: '変更を入力：1日20分にして…',
   send: '送信',
+  typing: 'コーチが入力中…',
   reading: '答えを読み取っています…',
 };

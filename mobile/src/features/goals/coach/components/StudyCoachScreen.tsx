@@ -1,9 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack } from 'expo-router';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,10 +17,13 @@ import { useHeaderHeight } from '@/lib/headerHeight';
 import colors from '@/theme/colors';
 
 import { useFormatDay } from '../../components/useFormatDay';
+import { shouldFollowNewest } from '../chatScroll';
+import { revealSteps } from '../coachPacing';
 import { draftScopes } from '../coachPlaces';
 import { slotsOf, type CoachAsk, type CoachEntry } from '../coachState';
 import { answerLabel, coachText } from '../coachText';
 import type { Asking } from '../interpretTyped';
+import { useReveal } from '../useReveal';
 import { useStudyCoach } from '../useStudyCoach';
 import { CoachPlanCard } from './CoachPlanCard';
 import {
@@ -31,6 +33,8 @@ import {
   PlacePicker,
   RemindersPicker,
 } from './CoachOptions';
+import { SlideIn } from './SlideIn';
+import { TypingBubble } from './TypingBubble';
 
 /**
  * The Study Coach: one continuous conversation that leads the learner to a study plan. The
@@ -46,9 +50,28 @@ export function StudyCoachScreen() {
   const headerHeight = useHeaderHeight();
   const { state, engine, plan, send } = coach;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  /** The scroll view's height (measured), to know when the conversation no longer fits. */
+  const viewHeight = useRef(0);
   const nameById = new Map(engine.places.map((p) => [p.id, p.name]));
   const placeName = (id: string) => nameById.get(id) ?? '';
   const lastCoach = [...state.entries].reverse().find((e) => e.from === 'coach');
+  // The coach "types" each line before it appears, like a chat.
+  const steps = useMemo(
+    () =>
+      revealSteps(
+        state.entries.map((entry) =>
+          entry.from === 'learner'
+            ? { id: entry.id, from: 'learner' as const }
+            : {
+                id: entry.id,
+                from: 'coach' as const,
+                texts: entry.lines.map((line) => coachText(line, t, formatDay)),
+              },
+        ),
+      ),
+    [state.entries, t, formatDay],
+  );
+  const reveal = useReveal(steps);
 
   const startStudying = () => {
     const ids = state.answers.placeIds ?? [];
@@ -155,7 +178,7 @@ export function StudyCoachScreen() {
       const slot = slotsOf(entry.change)[0];
       const editable = !state.confirmed && slot !== undefined;
       return (
-        <View key={entry.id} className="items-end">
+        <SlideIn key={entry.id} className="items-end">
           <Pressable
             testID="coach-answer"
             disabled={!editable}
@@ -167,24 +190,25 @@ export function StudyCoachScreen() {
             <Text className="shrink text-base text-surface">{label}</Text>
             {editable ? <Ionicons name="pencil-outline" size={13} color={colors.subtle} /> : null}
           </Pressable>
-        </View>
+        </SlideIn>
       );
     }
-    // While a typed answer is being read, the options wait (so two answers can't cross).
-    const active = entry === lastCoach && entry.ask !== null && !coach.reading;
+    const lines = entry.lines.slice(0, reveal.linesOf(entry.id));
+    // The options come once the coach has finished speaking; while a typed answer is being
+    // read they wait (so two answers can't cross).
+    const active =
+      entry === lastCoach &&
+      entry.ask !== null &&
+      !coach.reading &&
+      lines.length === entry.lines.length;
     return (
-      <View key={entry.id} className="gap-3">
-        <View
-          testID="coach-message"
-          className="max-w-[90%] gap-1.5 self-start rounded-2xl bg-surface px-4 py-3"
-        >
-          {entry.lines.map((line, i) => (
-            <Text key={i} className="text-base leading-6 text-ink">
-              {coachText(line, t, formatDay)}
-            </Text>
-          ))}
-        </View>
-        {active ? options(entry.ask!) : null}
+      <View key={entry.id} testID="coach-message" className="gap-1.5">
+        {lines.map((line, i) => (
+          <SlideIn key={i} className="max-w-[90%] self-start rounded-2xl bg-surface px-4 py-3">
+            <Text className="text-base leading-6 text-ink">{coachText(line, t, formatDay)}</Text>
+          </SlideIn>
+        ))}
+        {active ? <SlideIn className="pt-1.5">{options(entry.ask!)}</SlideIn> : null}
       </View>
     );
   };
@@ -204,14 +228,20 @@ export function StudyCoachScreen() {
           className="flex-1 bg-field"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerClassName="gap-4 p-4 pb-12"
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+          onLayout={(e) => {
+            viewHeight.current = e.nativeEvent.layout.height;
+          }}
+          onContentSizeChange={(_, height) => {
+            if (shouldFollowNewest(height, viewHeight.current, headerHeight)) {
+              scroll.current?.scrollToEnd({ animated: true });
+            }
+          }}
         >
           {state.entries.map(renderEntry)}
           {coach.reading ? (
-            <View testID="coach-reading" className="flex-row items-center gap-2 self-start px-2">
-              <ActivityIndicator color={colors.inkMuted} />
-              <Text className="text-sm text-inkMuted">{t('coach.reading')}</Text>
-            </View>
+            <TypingBubble testID="coach-reading" accessibilityLabel={t('coach.reading')} />
+          ) : reveal.typing ? (
+            <TypingBubble testID="coach-typing" accessibilityLabel={t('coach.typing')} />
           ) : null}
           {coach.saveError ? (
             <Text accessibilityRole="alert" className="text-base text-danger">

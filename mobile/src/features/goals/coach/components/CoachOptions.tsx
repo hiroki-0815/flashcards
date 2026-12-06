@@ -92,7 +92,16 @@ export function PlacePicker({
       </View>
       <ActionButton
         primary
-        label={t('coach.done')}
+        // Says what the tap does: "Use these 2 folders", not just "Done".
+        label={
+          chosen.length === 0
+            ? t('coach.pickPlace')
+            : chosen.includes(LIBRARY_PLACE)
+              ? t('coach.useAllCards')
+              : chosen.length === 1
+                ? t('coach.useOnePlace')
+                : t('coach.usePlaces', { count: chosen.length })
+        }
         disabled={chosen.length === 0}
         onPress={() => onDone(places.map((p) => p.id).filter((id) => chosen.includes(id)))}
       />

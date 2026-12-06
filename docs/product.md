@@ -91,7 +91,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Final check on a goal's last day: every goal card once, then "recalled 42 of 50" | MVP-2 | done |
 | Memory target setting (Standard 90 % / High 95 %) for how soon words come back | MVP-2 | done |
 | Goal reminders at chosen times, even when the app is closed (local notifications, only on days with cards to study; none once that day's study is done) | MVP-2 | done |
-| Study Coach: a coach that leads you to a study plan in one conversation (tap answers, or type dates, minutes and times; folders are picked by tapping; change any answer, see the plan and why it works, confirm, start studying) | MVP-2 | done |
+| Study Coach: a coach that leads you to a study plan in one conversation (tap answers, or type dates, minutes and times; folders are picked by tapping; change any answer, see the plan and why it works, confirm, start studying; the coach types like a chat partner: dots, then one line at a time) | MVP-2 | done |
 | Photo capture: objects and Japanese text → word candidates | MVP-2 | planned |
 | Cloud backup and sync | Later | deferred |
 | Anonymous cloud sign-in (in the background, no sign-in screen; needed for AI) | MVP-2 | done |

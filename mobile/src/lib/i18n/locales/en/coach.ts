@@ -66,6 +66,10 @@ export const coach = {
   confirmedReviews:
     'Your plan is set! Today is for reviews, about {{minutes}} min. Ready to start?',
   more: 'More…',
+  pickPlace: 'Pick a folder above',
+  useAllCards: 'Use all cards',
+  useOnePlace: 'Use this folder',
+  usePlaces: 'Use these {{count}} folders',
   done: 'Done',
   pickDate: 'Pick a date',
   useDate: 'Use {{date}}',
@@ -122,5 +126,6 @@ export const coach = {
   typeReminders: 'Or type it: 7:30 and 21:00…',
   typePlan: 'Type a change: make it 20 min a day…',
   send: 'Send',
+  typing: 'The coach is typing…',
   reading: 'Reading your answer…',
 };

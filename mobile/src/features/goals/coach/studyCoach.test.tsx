@@ -25,6 +25,7 @@ import { addDays, toDayKey } from '../goalPlan';
 import { getGoal } from '../goalService';
 import { previewGoal } from '../workloadService';
 
+import { MAX_TYPING_MS, typingDelay } from './coachPacing';
 const mockDb: { current?: Db } = {};
 jest.mock('@/db/client', () => ({
   get db() {
@@ -35,6 +36,21 @@ jest.mock('expo-sqlite', () => jest.requireActual('@/db/testChangeListeners').ex
 const mockClock = { ms: new Date(2026, 11, 5, 9, 0).getTime() }; // Sat 5 Dec 2026, 09:00
 jest.mock('@/lib/clock', () => ({ now: () => new Date(mockClock.ms) }));
 /** The server (C4): each test sets what `interpret-goal` answers; nothing is called otherwise. */
+// The coach's typing pauses (coachPacing.ts): off for most tests, so each message is there at
+// once; 'chat pacing' below turns them on and steps through time.
+const mockPacing = { real: false };
+jest.mock('./coachPacing', () => {
+  const actual = jest.requireActual<typeof import('./coachPacing')>('./coachPacing');
+  return {
+    ...actual,
+    revealSteps: (entries: Parameters<typeof actual.revealSteps>[0]) =>
+      actual
+        .revealSteps(entries)
+        .map((step) =>
+          mockPacing.real || step.kind === 'learner' ? step : { ...step, delayMs: 0 },
+        ),
+  };
+});
 const mockServer: {
   answer: () => Promise<{ data: unknown; error: unknown }>;
   calls: { name: string; body: Record<string, unknown> }[];
@@ -65,6 +81,7 @@ function addCards(n: number, folderId: string | null, prefix = '語') {
 }
 
 beforeEach(async () => {
+  mockPacing.real = false;
   db = (await createTestDrizzle()).db;
   mockDb.current = db;
   setLearningLanguage(db, 'ja');
@@ -104,7 +121,7 @@ const coachSaid = (text: string | RegExp) =>
 /** 駅, 2 weeks, 15 min, no reminders. */
 async function choosePlan() {
   await tap(/^駅 · 30$/, 'checkbox');
-  await tap('Done');
+  await tap('Use this folder');
   await tap('2 weeks');
   await tap('15 min');
   await tap('No reminders');
@@ -131,13 +148,13 @@ test('"Set a study goal" opens the Study Coach, which speaks first with the lear
   // Options right there: every place with cards, with its count.
   expect(screen.getByRole('checkbox', { name: 'All cards · 72' })).toBeOnTheScreen();
   expect(screen.getByRole('checkbox', { name: '駅 · 30' })).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Pick a folder above' })).toBeDisabled();
 });
 
 test('tapping through: each answer acknowledged, the plan shown, saved only on confirm, then study', async () => {
   await openCoach();
   await tap(/^駅 · 30$/, 'checkbox');
-  await tap('Done');
+  await tap('Use this folder');
   coachSaid('駅: 30 cards, all new.');
   coachSaid('By when would you like to know them?');
 
@@ -193,21 +210,25 @@ test('tapping through: each answer acknowledged, the plan shown, saved only on c
 
 test('several folders together; "All cards" stands alone', async () => {
   await openCoach();
+  // The button says what it will do; with nothing picked it can't be tapped.
+  expect(screen.getByRole('button', { name: 'Pick a folder above' })).toBeDisabled();
   await tap(/^駅 · 30$/, 'checkbox');
+  expect(screen.getByRole('button', { name: 'Use this folder' })).toBeEnabled();
   await tap(/^食べ物 · 40$/, 'checkbox');
   expect(screen.getByRole('checkbox', { name: '駅 · 30' })).toBeChecked();
   await tap('All cards · 72', 'checkbox');
   expect(screen.getByRole('checkbox', { name: '駅 · 30' })).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Use all cards' })).toBeEnabled();
   await tap(/^駅 · 30$/, 'checkbox');
   await tap(/^食べ物 · 40$/, 'checkbox');
-  await tap('Done');
+  await tap('Use these 2 folders');
   coachSaid('食べ物, 駅: 70 cards, all new.');
 });
 
 test('a goal that does not fit: explained, with alternatives that fit', async () => {
   await openCoach();
   await tap('All cards · 72', 'checkbox');
-  await tap('Done');
+  await tap('Use all cards');
   await tap('1 week');
   await tap('5 min');
   coachSaid(
@@ -223,7 +244,7 @@ test('a goal that does not fit: explained, with alternatives that fit', async ()
 test('keeping a tight goal anyway is allowed', async () => {
   await openCoach();
   await tap('All cards · 72', 'checkbox');
-  await tap('Done');
+  await tap('Use all cards');
   await tap('1 week');
   await tap('5 min');
   await tap('Keep 5 min anyway');
@@ -259,7 +280,7 @@ test('a row of the plan can be tapped to change it too', async () => {
 test('a date can be picked day by day', async () => {
   await openCoach();
   await tap(/^駅 · 30$/, 'checkbox');
-  await tap('Done');
+  await tap('Use this folder');
   await tap('Pick a date');
   expect(screen.getByTestId('deadline-picked')).toHaveTextContent('Fri, Dec 18');
   await tap('One day later');
@@ -271,7 +292,7 @@ test('a date can be picked day by day', async () => {
 test('reminder times ask for notifications once; they are in the plan and saved', async () => {
   await openCoach();
   await tap(/^駅 · 30$/, 'checkbox');
-  await tap('Done');
+  await tap('Use this folder');
   await tap('2 weeks');
   await tap('15 min');
   await tap('07:30', 'checkbox');
@@ -289,7 +310,7 @@ test('notifications refused: no times are taken, it says why, and "No reminders"
   fakeNotifications.answerWhenAsked = 1;
   await openCoach();
   await tap(/^駅 · 30$/, 'checkbox');
-  await tap('Done');
+  await tap('Use this folder');
   await tap('2 weeks');
   await tap('15 min');
   await tap('07:30', 'checkbox');
@@ -370,14 +391,14 @@ describe('typed answers (C4)', () => {
   const toDeadline = async () => {
     await openCoach();
     await tap(/^駅 · 30$/, 'checkbox');
-    await tap('Done');
+    await tap('Use this folder');
   };
 
   test('folders are tap-only: no text box on that question', async () => {
     await openCoach();
     expect(screen.queryByTestId('coach-input')).toBeNull();
     await tap(/^駅 · 30$/, 'checkbox');
-    await tap('Done');
+    await tap('Use this folder');
     expect(screen.getByTestId('coach-input')).toBeOnTheScreen();
   });
 
@@ -520,3 +541,52 @@ function textOf(element: { props: { children?: unknown } }): string {
           : '';
   return walk(element.props.children);
 }
+
+describe('chat pacing', () => {
+  const later = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  };
+  /** Lets the coach finish typing, one line's pause at a time. */
+  const finishTyping = async () => {
+    for (let i = 0; i < 20 && screen.queryByTestId('coach-typing'); i++) await later(MAX_TYPING_MS);
+  };
+  const GREETING =
+    "Hi! Let's make your study plan together. You have 72 cards, and you've learned 0 so far.";
+  beforeEach(() => {
+    mockPacing.real = true;
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  test('the coach types first: the dots, then each line, then the options', async () => {
+    await openCoach();
+    expect(screen.getByTestId('coach-typing')).toBeOnTheScreen();
+    expect(screen.queryByText(GREETING)).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+
+    await later(typingDelay(GREETING));
+    expect(screen.getByText(GREETING)).toBeOnTheScreen();
+    // More to say: still typing, and nothing to tap yet.
+    expect(screen.getByTestId('coach-typing')).toBeOnTheScreen();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+
+    await finishTyping();
+    expect(screen.queryByTestId('coach-typing')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: /^駅 · 30$/ })).toBeOnTheScreen();
+  });
+
+  test("the learner's answer shows at once; the coach's reply is typed after it", async () => {
+    await openCoach();
+    await finishTyping();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Use this folder');
+    expect(screen.getAllByTestId('coach-answer').at(-1)).toHaveTextContent(/^駅/);
+    expect(screen.getByTestId('coach-typing')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: '2 weeks' })).toBeNull();
+    await finishTyping();
+    expect(screen.queryByTestId('coach-typing')).toBeNull();
+    expect(screen.getByRole('button', { name: '2 weeks' })).toBeOnTheScreen();
+  });
+});
