@@ -953,3 +953,102 @@ describe('going back and starting over (C11)', () => {
     expect(restartButton()).toBeNull();
   });
 });
+
+describe('recommendations on request (C11)', () => {
+  const type = async (text: string) => {
+    await fireEvent.changeText(screen.getByTestId('coach-input'), text);
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+    await act(async () => {});
+  };
+  const PRESETS = [
+    { days: 7, label: '1 week' },
+    { days: 14, label: '2 weeks' },
+    { days: 30, label: '1 month' },
+  ];
+
+  test('no deadline in mind: the time first, then a date that fits it, taken with a tap', async () => {
+    await openCoach();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Use this folder');
+    await type("I don't know");
+    expect(mockServer.calls).toHaveLength(0);
+    coachSaid(
+      "No problem. Tell me how much time you can study a day, and I'll suggest a realistic deadline.",
+    );
+    // No minutes recommended: there is nothing to work one out from yet.
+    expect(screen.queryByRole('button', { name: / · Recommended$/ })).toBeNull();
+    await tap('5 min');
+    // The engine's choice: the first of the usual deadlines that fits 5 min a day.
+    const fit = PRESETS.find(
+      (p) => preview([station], addDays(today, p.days - 1), 5).feasibility.fits,
+    )!;
+    coachSaid(
+      new RegExp(
+        `^At 5 min a day, I'd aim for \\w{3}, \\w{3} \\d+: even the busiest day fits in your time\\.$`,
+      ),
+    );
+    expect(screen.queryByRole('button', { name: `${fit.label} · Recommended` })).toBeOnTheScreen();
+    expect(getGoal(db, 'ja')).toBeNull();
+    // Nothing was chosen for the learner: the reminders come only after the tap.
+    expect(
+      screen.queryByText('Should I remind you to study? Pick up to 3 times, or none.'),
+    ).toBeNull();
+    await tap(`${fit.label} · Recommended`);
+    coachSaid('Should I remind you to study? Pick up to 3 times, or none.');
+    await tap('No reminders');
+    expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 5 min a day');
+    expect(screen.getByTestId('plan-deadline')).toHaveTextContent(
+      new RegExp(`^By \\w{3}, \\w{3} \\d+ · ${fit.days} days$`),
+    );
+  });
+
+  test('more than a month needed: that day is offered first, marked; tapped, it is the deadline', async () => {
+    addCards(300, food, '多');
+    await openCoach();
+    await tap(/^食べ物 · 340$/, 'checkbox');
+    await tap('Use this folder');
+    await type('わからない');
+    await tap('5 min');
+    const recommended = screen.getByRole('button', { name: / · Recommended$/ });
+    expect(recommended).toHaveTextContent(/^\w{3}, \w{3} \d+ · Recommended$/); // a date, not a usual choice
+    await fireEvent.press(recommended);
+    await act(async () => {});
+    await tap('No reminders');
+    await fireEvent.press(screen.getByTestId('coach-confirm'));
+    await act(async () => {});
+    // The engine's earliest day that fits 5 min a day: it fits, the day before does not.
+    const chosen = getGoal(db, 'ja')!.deadline!;
+    expect(chosen > addDays(today, 29)).toBe(true);
+    expect(preview([food], chosen, 5).feasibility.fits).toBe(true);
+    expect(preview([food], addDays(chosen, -1), 5).feasibility.fits).toBe(false);
+  });
+
+  test('"おすすめは？" for the minutes: the plan\'s time again; nothing chosen, answers kept', async () => {
+    await openCoach();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Use this folder');
+    await tap('2 weeks');
+    await type('おすすめは？');
+    expect(mockServer.calls).toHaveLength(0);
+    const p = preview([station], addDays(today, 13), null);
+    expect(
+      screen.getAllByText(
+        `Your plan needs about ${p.busiestMinutes} min on its busiest day, so I recommend ${recommendedMinutes(p.busiestMinutes)} min a day.`,
+      ),
+    ).toHaveLength(2); // once when asked, once on request
+    expect(
+      screen.queryByText('Should I remind you to study? Pick up to 3 times, or none.'),
+    ).toBeNull();
+    await tap(`${recommendedMinutes(p.busiestMinutes)} min · Recommended`);
+    coachSaid('Should I remind you to study? Pick up to 3 times, or none.');
+  });
+
+  test('with the plan on screen: "what do you recommend?" says to start it; it is not saved', async () => {
+    await openCoach();
+    await choosePlan();
+    await type('What do you recommend?');
+    coachSaid("This plan fits your time. I'd start it as it is.");
+    expect(screen.getByTestId('coach-confirm')).toBeOnTheScreen();
+    expect(getGoal(db, 'ja')).toBeNull();
+  });
+});

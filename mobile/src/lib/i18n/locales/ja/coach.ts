@@ -60,6 +60,25 @@ export const coach: JapaneseTranslation['coach'] = {
   restartNo: '続ける',
   restartCancelled: 'では、続きから進めましょう。',
   startOver: 'やり直す',
+  recommendDeadlineLater:
+    '大丈夫です。1日に学習できる時間を教えてください。それに合わせて、無理のない期限をおすすめします。',
+  recommendDeadline:
+    '1日{{minutes}}分なら、{{date}}までがおすすめです。いちばん忙しい日も、この時間に収まります。',
+  recommendDeadlineNone:
+    '1日{{minutes}}分では、1年以内にすべての単語が収まる日はありません。期限を選んでもらえれば、時間に合うペースを提案します。',
+  recommendDeadlineNoLimit:
+    '1日の時間に上限がないので、いつでも大丈夫です。期限が先になるほど、1日の量は少なくなります。',
+  recommendMinutesUnknown:
+    '期限か1日の時間のどちらかがわかれば、もう一方を計算できます。毎日続けやすい時間を選んでください。あとから変えられます。',
+  recommendReminders:
+    'いつも学習する時間に通知があると続けやすくなります。時間を選ぶか、今は「なし」でも大丈夫です。あとから変えられます。',
+  recommendPlan: 'このプランは1日の時間に収まります。このまま始めるのがおすすめです。',
+  recommendFixJourney:
+    'すべての単語を残して、自分のペースで学ぶのがおすすめです（いちばん上の選択肢）。',
+  recommendFixMinutes: '1日の時間を少し増やすのがおすすめです（いちばん上の選択肢）。',
+  recommendFixNone:
+    'この時間に合うペースが見つかりません。1日の時間をタップして変えるか、このまま続けることもできます。',
+  deadlineRecommended: '{{label}}（おすすめ）',
   notUnderstood: 'すみません、うまく読み取れませんでした。選択肢をタップしても答えられます。',
   notReadOffline:
     'オフラインのため読み取れませんでした。接続後に送り直すか、選択肢から選んでください。',

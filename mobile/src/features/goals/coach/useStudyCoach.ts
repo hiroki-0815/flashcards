@@ -22,6 +22,8 @@ import {
 } from './coachState';
 import { askingFor, readTyped } from './interpretTyped';
 
+const COMMAND_EVENT = { back: 'back', restart: 'restartAsk', recommend: 'recommend' } as const;
+
 export function useStudyCoach() {
   const language = useLearningLanguage();
   const { t } = useTranslation();
@@ -87,8 +89,8 @@ export function useStudyCoach() {
           text,
           placeNames: engine.places.filter((p) => p.id !== LIBRARY_PLACE).map((p) => p.name),
         });
-        if ('navigate' in result) {
-          const type = result.navigate === 'back' ? 'back' : 'restartAsk';
+        if ('command' in result) {
+          const type = COMMAND_EVENT[result.command];
           send({ type, text: text.trim() });
           return 'done';
         }

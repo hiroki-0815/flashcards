@@ -98,6 +98,7 @@ export function StudyCoachScreen() {
               <DeadlinePicker
                 today={engine.today}
                 initial={state.answers.deadline}
+                recommended={ask.suggested}
                 onDone={(deadline) => send({ type: 'answer', change: { deadline }, text: null })}
               />
             );

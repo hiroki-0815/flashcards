@@ -7,6 +7,7 @@ import type { Db } from '@/db/types';
 import { getFolderTree } from '@/features/library/folderService';
 import type { StudyScope } from '@/features/study/studyScope';
 
+import { DEADLINE_PRESETS } from '../goalChoices';
 import { addDays, daysBetween, fromDayKey, toDayKey, type DayKey } from '../goalPlan';
 import { cardsOf, countsFor } from '../goalService';
 import { planJourney } from '../journeyService';
@@ -120,6 +121,33 @@ export function createCoachEngine(
     return journeys.get(key) ?? null;
   };
 
+  /**
+   * The deadline to recommend for these places at `minutes` a day: the first of the usual
+   * choices that fits, else the earliest day after them that does (the fit check's search),
+   * else null (no day within a year).
+   */
+  const suggestions = new Map<string, DayKey | null>();
+  const suggestDeadline = (placeIds: string[], minutes: number): DayKey | null => {
+    const key = JSON.stringify([placeIds, minutes]);
+    if (!suggestions.has(key)) {
+      let suggested: DayKey | null = null;
+      let last: GoalPreview | null = null;
+      for (const preset of DEADLINE_PRESETS) {
+        const deadline = addDays(today, preset.days - 1);
+        last = previewOf({ finalCheck: false, placeIds, deadline, minutes });
+        if (last?.feasibility.fits) {
+          suggested = deadline;
+          break;
+        }
+      }
+      if (suggested === null && last && !last.feasibility.fits) {
+        suggested = last.feasibility.earliestDeadline;
+      }
+      suggestions.set(key, suggested);
+    }
+    return suggestions.get(key) ?? null;
+  };
+
   const library = countsFor(db, language, [{ kind: 'library' }], now);
   const libraryFacts = {
     total: library.total,
@@ -164,7 +192,16 @@ export function createCoachEngine(
         reviewsFill: !fit.fits && fit.cardsThatFit === 0,
       };
     }
-    return { library: libraryFacts, places: placeFacts, plan };
+    const facts: CoachFacts = { library: libraryFacts, places: placeFacts, plan };
+    if (
+      answers.deadline === undefined &&
+      placeFacts &&
+      placeFacts.total > 0 &&
+      typeof answers.minutes === 'number'
+    ) {
+      facts.suggestedDeadline = suggestDeadline(answers.placeIds!, answers.minutes);
+    }
+    return facts;
   };
 
   const planOf = (answers: CoachAnswers): CoachPlan | null => {

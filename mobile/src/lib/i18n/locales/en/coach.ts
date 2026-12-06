@@ -79,6 +79,24 @@ export const coach = {
   restartNo: 'Keep going',
   restartCancelled: "Okay, let's pick up where we left off.",
   startOver: 'Start over',
+  recommendDeadlineLater:
+    "No problem. Tell me how much time you can study a day, and I'll suggest a realistic deadline.",
+  recommendDeadline:
+    "At {{minutes}} min a day, I'd aim for {{date}}: even the busiest day fits in your time.",
+  recommendDeadlineNone:
+    "At {{minutes}} min a day, no date within a year fits all these words. Pick a date anyway, and I'll show you a pace that fits.",
+  recommendDeadlineNoLimit:
+    'With no daily limit, any date works: the later it is, the less each day. Pick what suits you.',
+  recommendMinutesUnknown:
+    "I need a deadline or a daily time to work out the other. Pick a time that's easy to keep up every day; you can change it later.",
+  recommendReminders:
+    'A reminder at the time you usually study helps most. Pick one, or none for now; you can change it later.',
+  recommendPlan: "This plan fits your time. I'd start it as it is.",
+  recommendFixJourney: "I'd keep all your words and learn at your own pace: the first option.",
+  recommendFixMinutes: "I'd study a bit longer each day: the first option.",
+  recommendFixNone:
+    "I can't find a pace that fits this time. You can tap your daily time to change it, or keep it anyway.",
+  deadlineRecommended: '{{label}} · Recommended',
   notUnderstood: "Sorry, I didn't quite get that. You can also tap an option.",
   notReadOffline:
     "I can't read typed answers while you're offline. Send it again once you're back online, or tap an option.",

@@ -187,12 +187,12 @@ test('no answer within 15 s: said as a timeout (the text can be sent again), nev
 });
 
 test('"go back" and "start over" are read on the phone, at any step, even offline: no AI call', async () => {
-  expect(await read('minutes', '戻って')).toEqual({ navigate: 'back' });
-  expect(await read('plan', 'start over')).toEqual({ navigate: 'restart' });
+  expect(await read('minutes', '戻って')).toEqual({ command: 'back' });
+  expect(await read('plan', 'start over')).toEqual({ command: 'restart' });
   respond = async () => {
     throw new TypeError('Network request failed');
   };
-  expect(await read('deadline', 'go back please')).toEqual({ navigate: 'back' });
+  expect(await read('deadline', 'go back please')).toEqual({ command: 'back' });
   expect(calls).toHaveLength(0);
   const noClient = await readTyped(null, {
     language: 'ja',
@@ -201,5 +201,5 @@ test('"go back" and "start over" are read on the phone, at any step, even offlin
     answers: { finalCheck: false },
     text: '最初からやり直して',
   });
-  expect(noClient).toEqual({ navigate: 'restart' });
+  expect(noClient).toEqual({ command: 'restart' });
 });

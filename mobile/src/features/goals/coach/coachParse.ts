@@ -115,9 +115,11 @@ export function parseAnswer(slot: TypedSlot, text: string, today: DayKey): Coach
   }
 }
 
-// ---- Going back and starting over (read on the phone, never sent to the AI) -----------------
+// ---- Going back, starting over, asking for a recommendation (read on the phone, never sent to
+// the AI) ------------------------------------------------------------------------------------
 
-export type Navigation = 'back' | 'restart';
+/** What a typed message asks the coach to do instead of answering. */
+export type CoachCommand = 'back' | 'restart' | 'recommend';
 
 const BACK_PHRASES = [
   'back',
@@ -178,18 +180,87 @@ const RESTART_PHRASES = [
   'リセット',
   'リスタート',
 ];
+const RECOMMEND_PHRASES = [
+  "i don't know",
+  'i dont know',
+  "don't know",
+  'dont know',
+  'idk',
+  'not sure',
+  "i'm not sure",
+  'im not sure',
+  'no idea',
+  'i have no idea',
+  "i can't decide",
+  'i cant decide',
+  'you decide',
+  'you choose',
+  'you pick',
+  'up to you',
+  "it's up to you",
+  'your call',
+  'help me choose',
+  'help me decide',
+  'what do you recommend',
+  'what would you recommend',
+  'what do you suggest',
+  'what would you suggest',
+  'any recommendation',
+  'any recommendations',
+  'any suggestions',
+  'recommend',
+  'recommend one',
+  'your recommendation',
+  'わからない',
+  '分からない',
+  'わかりません',
+  '分かりません',
+  'わかんない',
+  '分かんない',
+  'よくわからない',
+  'よく分からない',
+  '決められない',
+  '決めていない',
+  '決めてない',
+  'まだ決めてない',
+  'まだ決めていない',
+  '決まってない',
+  '決まっていない',
+  '未定',
+  '迷う',
+  '迷っている',
+  '迷ってる',
+  'おまかせ',
+  'お任せ',
+  'おまかせします',
+  'お任せします',
+  'まかせる',
+  '任せる',
+  '任せます',
+  'おすすめ',
+  'おすすめは',
+  'おすすめはある',
+  'おすすめはありますか',
+  'お勧めは',
+  'オススメは',
+  'オススメ',
+  'どれがいい',
+  'どれがいいですか',
+  'どうしたらいい',
+  'どうすればいい',
+];
 /** Politeness around a phrase ("can we go back please", "戻ってください"), in either language. */
 const LEADING =
   /^(please|can we|can i|could we|could i|let's|lets|let me|i want to|i'd like to|i would like to|wait|hmm|ok|okay|sorry|えっと|ちょっと|すみません|やっぱり)[,、\s]*/u;
 const TRAILING =
-  /[,、\s]*(please|thanks|ください|下さい|お願いします|おねがいします|もらえますか|くれる|して)$/u;
+  /[,、\s]*(please|thanks|ください|下さい|お願いします|おねがいします|もらえますか|くれる|して|です)$/u;
 
 /**
- * "Go back" or "start over" when that is the whole message (with politeness around it), in
- * English or Japanese; else null. A sentence that only contains such words ("back by Friday")
- * is an answer, not navigation.
+ * "Go back", "start over" or "I don't know / what do you recommend?" when that is the whole
+ * message (with politeness around it), in English or Japanese; else null. A sentence that only
+ * contains such words ("back by Friday", "not sure about Friday") is an answer for the AI.
  */
-export function parseNavigation(text: string): Navigation | null {
+export function parseCommand(text: string): CoachCommand | null {
   let clean = normalize(text);
   for (let i = 0; i < 3; i++) {
     const next = clean.replace(LEADING, '').replace(TRAILING, '').trim();
@@ -198,5 +269,6 @@ export function parseNavigation(text: string): Navigation | null {
   }
   if (BACK_PHRASES.includes(clean)) return 'back';
   if (RESTART_PHRASES.includes(clean)) return 'restart';
+  if (RECOMMEND_PHRASES.includes(clean)) return 'recommend';
   return null;
 }

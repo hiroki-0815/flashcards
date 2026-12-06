@@ -74,7 +74,22 @@ function factsOf(answers: CoachAnswers): CoachFacts {
       };
     }
   }
-  return { library, places: placeFacts, plan };
+  const facts: CoachFacts = { library, places: placeFacts, plan };
+  // As the engine: without a deadline, the first of 1 week, 2 weeks, 1 month that fits the
+  // minutes, else the earliest day within a year that does, else null.
+  if (
+    placeFacts &&
+    placeFacts.total > 0 &&
+    !answers.deadline &&
+    typeof answers.minutes === 'number'
+  ) {
+    const fitsIn = (days: number) =>
+      Math.ceil(placeFacts.notStarted / days) * 2 + 1 + reviewLoad <= answers.minutes!;
+    const days =
+      [7, 14, 30].find(fitsIn) ?? Array.from({ length: 335 }, (_, i) => 31 + i).find(fitsIn);
+    facts.suggestedDeadline = days ? addDays(TODAY, days - 1) : null;
+  }
+  return facts;
 }
 
 beforeEach(() => {
@@ -802,3 +817,162 @@ describe('going back and starting over (C11)', () => {
     expect(coachStep(saved, { type: 'restartAsk', text: null }, factsOf)).toBe(saved);
   });
 });
+
+describe('recommendations on request (C11)', () => {
+  const HELP = (text: string | null = null): CoachEvent => ({ type: 'recommend', text });
+  const ask = (state: CoachState) => last(state).ask;
+  const NO_LIMIT = answer({ minutes: null });
+
+  test('deadline unknown: the minutes are asked first (nothing to recommend from yet)', () => {
+    const before = run(START, STATION);
+    const state = coachStep(before, HELP(), factsOf);
+    expect(keys(state)).toEqual(['recommendDeadlineLater', 'askMinutes']);
+    expect(ask(state)).toEqual({ kind: 'question', slot: 'minutes' }); // no minutes invented
+    expect(state.answers).toEqual(before.answers);
+  });
+
+  test('then a deadline that fits the minutes is recommended, marked, not chosen', () => {
+    // 駅: 18 new words. 10 min a day: a week fits (3 a day, 7 min).
+    const state = run(START, STATION, HELP(), TEN_MIN);
+    expect(last(state)).toMatchObject({
+      lines: [{ key: 'recommendDeadline', params: { minutes: 10, date: '2026-12-11' } }],
+      ask: { kind: 'question', slot: 'deadline', suggested: '2026-12-11' },
+    });
+    expect(state.answers.deadline).toBeUndefined();
+  });
+
+  test('taking the recommended deadline goes on as usual: acknowledged, then reminders', () => {
+    const state = run(START, STATION, HELP(), TEN_MIN, answer({ deadline: '2026-12-11' }));
+    expect(keys(state)).toEqual(['ackDeadline', 'ackMinutesFit', 'askReminders']);
+    expect(state.answers).toMatchObject({ deadline: '2026-12-11', minutes: 10 });
+  });
+
+  test('another day can still be chosen; one that does not fit gets the usual choices', () => {
+    const state = run(
+      START,
+      STATION,
+      HELP(),
+      answer({ minutes: 4 }),
+      answer({ deadline: today0() }),
+    );
+    expect(ask(state)?.kind).toBe('fix');
+  });
+
+  test('beyond a month: the earliest day that fits', () => {
+    // 4 min a day: 1 a day (3 min) fits; 2 a day (5 min) does not: 18 days → the 30-day choice.
+    expect(ask(run(START, STATION, HELP(), answer({ minutes: 4 })))).toMatchObject({
+      suggested: addDays(TODAY, 29),
+    });
+    places.station.notStarted = 40; // 2 a day for 30 days does not fit 4 min; 1 a day from day 31
+    expect(ask(run(START, STATION, HELP(), answer({ minutes: 4 })))).toMatchObject({
+      suggested: addDays(TODAY, 39),
+    });
+  });
+
+  test('no day fits within a year: said honestly, no day suggested', () => {
+    const state = run(START, STATION, HELP(), answer({ minutes: 2 })); // 1 word a day needs 3
+    expect(last(state)).toMatchObject({
+      lines: [{ key: 'recommendDeadlineNone', params: { minutes: 2 } }, { key: 'askDeadline' }],
+      ask: { kind: 'question', slot: 'deadline' },
+    });
+    expect((ask(state) as { suggested?: string }).suggested).toBeUndefined();
+  });
+
+  test('no daily limit: any date works; none is suggested', () => {
+    const state = run(START, STATION, HELP(), NO_LIMIT);
+    expect(keys(state)).toEqual(['recommendDeadlineNoLimit', 'askDeadline']);
+    expect((ask(state) as { suggested?: string }).suggested).toBeUndefined();
+  });
+
+  test('changing the deadline with the minutes known: recommended right away, answers kept', () => {
+    const full = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS);
+    const editing = coachStep(full, { type: 'edit', slot: 'deadline' }, factsOf);
+    const state = coachStep(editing, HELP('おまかせ'), factsOf);
+    expect(ask(state)).toMatchObject({ slot: 'deadline', suggested: '2026-12-11' });
+    expect(state.answers).toEqual(full.answers);
+    expect(state.entries.at(-2)).toMatchObject({ from: 'learner', text: 'おまかせ' });
+  });
+
+  test('minutes, with a deadline: the time the plan needs, again (nothing chosen)', () => {
+    const before = run(START, STATION, BY_DEC_20);
+    const state = coachStep(before, HELP(), factsOf);
+    expect(last(state)).toMatchObject({
+      lines: [
+        { key: 'recommendMinutes', params: { needed: 5, minutes: 5 } },
+        { key: 'askMinutes' },
+      ],
+      ask: { kind: 'question', slot: 'minutes', recommended: 5 },
+    });
+    expect(state.answers).toEqual(before.answers);
+  });
+
+  test('minutes, without a deadline either: says what it needs; no number invented', () => {
+    const state = run(START, STATION, HELP(), HELP());
+    expect(keys(state)).toEqual(['recommendMinutesUnknown']);
+    expect(ask(state)).toEqual({ kind: 'question', slot: 'minutes' });
+  });
+
+  test('reminders: a short hint, the same choices', () => {
+    const before = run(START, STATION, BY_DEC_20, TEN_MIN);
+    const state = coachStep(before, HELP(), factsOf);
+    expect(keys(state)).toEqual(['recommendReminders']);
+    expect(ask(state)).toEqual(ask(before));
+  });
+
+  test('the plan that fits: start it as it is', () => {
+    const full = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS);
+    const state = coachStep(full, HELP(), factsOf);
+    expect(keys(state)).toEqual(['recommendPlan']);
+    expect(ask(state)).toEqual({ kind: 'plan' });
+  });
+
+  test('a goal that does not fit: the first option, said; still to be chosen', () => {
+    const tight = run(START, STATION, BY_DEC_20, answer({ minutes: 4 }));
+    expect(keys(coachStep(tight, HELP(), factsOf))).toEqual(['recommendFixJourney']);
+    journeys = false;
+    const noJourney = run(START, STATION, BY_DEC_20, answer({ minutes: 4 }));
+    expect(keys(coachStep(noJourney, HELP(), factsOf))).toEqual(['recommendFixMinutes']);
+  });
+
+  test('a plan kept although it does not fit: the choices that fit come again', () => {
+    const kept = run(
+      START,
+      STATION,
+      BY_DEC_20,
+      answer({ minutes: 4 }),
+      { type: 'keepTight' },
+      NO_REMINDERS,
+    );
+    expect(ask(kept)).toEqual({ kind: 'plan' });
+    const state = coachStep(kept, HELP(), factsOf);
+    expect(ask(state)?.kind).toBe('fix');
+    expect(state.answers).toEqual(kept.answers);
+  });
+
+  test('nothing to recommend on the folders (tap-only) or on "Start over?"', () => {
+    const first = run(START);
+    expect(coachStep(first, HELP(), factsOf)).toBe(first);
+    const asked = run(START, STATION, { type: 'restartAsk', text: null });
+    expect(coachStep(asked, HELP(), factsOf)).toBe(asked);
+  });
+
+  test('nextQuestion: with the deadline later, the minutes come before it', () => {
+    expect(
+      nextQuestion({
+        answers: { finalCheck: false, placeIds: ['station'] },
+        editing: null,
+        deadlineLater: true,
+      }),
+    ).toBe('minutes');
+    expect(
+      nextQuestion({
+        answers: { finalCheck: false, placeIds: ['station'], minutes: 10 },
+        editing: null,
+        deadlineLater: true,
+      }),
+    ).toBe('deadline');
+  });
+});
+
+/** Today as a deadline: 18 new words in one day never fit 4 min. */
+const today0 = () => TODAY;

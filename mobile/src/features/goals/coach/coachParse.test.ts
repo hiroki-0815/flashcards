@@ -1,7 +1,7 @@
 // Study Coach: simple typed answers are read on the phone (no AI call). Requirement: only
 // what is clear is taken; anything unclear returns null (the AI reads it later). Japanese and
 // English, full-width and half-width. Folders are never read from text (tap-only, C4).
-import { normalize, parseAnswer, parseNavigation } from './coachParse';
+import { normalize, parseAnswer, parseCommand } from './coachParse';
 
 const TODAY = '2026-12-05';
 const parse = (slot: Parameters<typeof parseAnswer>[0], text: string) =>
@@ -118,7 +118,7 @@ describe('going back and starting over, read on the phone (C11)', () => {
     'すみません、戻ってください',
     '戻る please',
   ])('"%s" goes back', (text) => {
-    expect(parseNavigation(text)).toBe('back');
+    expect(parseCommand(text)).toBe('back');
   });
 
   test.each([
@@ -134,7 +134,7 @@ describe('going back and starting over, read on the phone (C11)', () => {
     'リセット',
     'please 最初から',
   ])('"%s" starts over', (text) => {
-    expect(parseNavigation(text)).toBe('restart');
+    expect(parseCommand(text)).toBe('restart');
   });
 
   test.each([
@@ -148,6 +148,45 @@ describe('going back and starting over, read on the phone (C11)', () => {
     'ok',
     'please',
   ])('"%s" is not navigation (it may be an answer)', (text) => {
-    expect(parseNavigation(text)).toBeNull();
+    expect(parseCommand(text)).toBeNull();
+  });
+});
+
+describe('asking for a recommendation, read on the phone (C11)', () => {
+  test.each([
+    "I don't know",
+    "I don't know.",
+    "I'm not sure",
+    'not sure',
+    'idk',
+    'You decide',
+    "It's up to you",
+    'What do you recommend?',
+    'what would you suggest?',
+    'わからない',
+    'わかりません',
+    'よくわからない',
+    'まだ決めてない',
+    'おまかせ',
+    'おまかせします',
+    'お任せします',
+    'おすすめは？',
+    'おすすめはありますか？',
+    'オススメは?',
+    'どれがいいですか？',
+    'すみません、わからないです',
+    'わからない please',
+  ])('"%s" asks for a recommendation', (text) => {
+    expect(parseCommand(text)).toBe('recommend');
+  });
+
+  test.each([
+    'not sure about Friday',
+    "I don't know, maybe 20 min",
+    'おすすめの時間で20分',
+    '20分がおすすめ？',
+    'わからないけど金曜まで',
+  ])('"%s" is more than "I don\'t know": an answer for the AI', (text) => {
+    expect(parseCommand(text)).toBeNull();
   });
 });

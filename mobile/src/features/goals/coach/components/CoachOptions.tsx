@@ -137,10 +137,13 @@ export function PlacePicker({
 export function DeadlinePicker({
   today,
   initial,
+  recommended,
   onDone,
 }: {
   today: DayKey;
   initial: DayKey | undefined;
+  /** The day the coach recommends: marked (a usual choice), or offered first (another day). */
+  recommended?: DayKey;
   onDone: (deadline: DayKey) => void;
 }) {
   const { t } = useTranslation();
@@ -151,15 +154,31 @@ export function DeadlinePicker({
   return (
     <View className="gap-3">
       <View className="flex-row flex-wrap gap-2">
-        {DEADLINE_PRESETS.map((preset) => (
+        {recommended &&
+        !DEADLINE_PRESETS.some((p) => addDays(today, p.days - 1) === recommended) ? (
           <Chip
-            key={preset.days}
             role="button"
-            label={t(preset.label)}
+            label={t('coach.deadlineRecommended', { label: formatDay(recommended) })}
             selected={false}
-            onPress={() => onDone(addDays(today, preset.days - 1))}
+            onPress={() => onDone(recommended)}
           />
-        ))}
+        ) : null}
+        {DEADLINE_PRESETS.map((preset) => {
+          const day = addDays(today, preset.days - 1);
+          return (
+            <Chip
+              key={preset.days}
+              role="button"
+              label={
+                day === recommended
+                  ? t('coach.deadlineRecommended', { label: t(preset.label) })
+                  : t(preset.label)
+              }
+              selected={false}
+              onPress={() => onDone(day)}
+            />
+          );
+        })}
         <Chip
           role="button"
           label={t('coach.pickDate')}

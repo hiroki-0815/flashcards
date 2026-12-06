@@ -195,3 +195,61 @@ test("a chosen journey is planned to its finish with exactly its words, not the 
   expect(plan.days).toBe(Math.round((Date.parse(journey.finishOn!) - Date.parse(today)) / DAY) + 1);
   expect(e.factsOf(chosen).plan!.fits).toBe(true);
 });
+
+describe('a deadline recommended for a daily time (C11)', () => {
+  const fitsBy = (placeIds: string[], deadline: string, minutes: number) =>
+    previewGoal(
+      db,
+      'ja',
+      {
+        scopes: placeIds.map((folderId) => ({ kind: 'folder' as const, folderId })),
+        words: null,
+        deadline,
+        minutesPerDay: minutes,
+      },
+      NOW,
+    ).feasibility.fits;
+  const suggest = (placeIds: string[], minutes: number | null) =>
+    engine().factsOf({ placeIds, minutes, finalCheck: false }).suggestedDeadline;
+  const PRESET_DAYS = [7, 14, 30];
+
+  test('the first usual choice (1 week, 2 weeks, 1 month) that fits the minutes', () => {
+    for (const minutes of [1, 2, 3, 5, 15]) {
+      const suggested = suggest([station, food], minutes);
+      const presets = PRESET_DAYS.map((d) => addDays(today, d - 1));
+      const firstFit = presets.find((day) => fitsBy([station, food], day, minutes));
+      if (firstFit) expect(suggested).toBe(firstFit);
+    }
+    // At 15 min a day, a week is enough for 16 words.
+    expect(suggest([station, food], 15)).toBe(addDays(today, 6));
+  });
+
+  test('beyond a month: the earliest day that fits (it fits; the day before does not)', () => {
+    const many = createFolder(db, '多', NOW).id;
+    for (let i = 0; i < 150; i++) createCard(db, { term: `多${i}`, folderId: many }, NOW);
+    const suggested = suggest([many], 2)!;
+    expect(suggested > addDays(today, 29)).toBe(true);
+    expect(fitsBy([many], suggested, 2)).toBe(true);
+    expect(fitsBy([many], addDays(suggested, -1), 2)).toBe(false);
+  });
+
+  test('no day within a year fits (reviews alone fill the time): null, nothing invented', () => {
+    const busy = createFolder(db, '忙', NOW).id;
+    for (let i = 0; i < 60; i++) {
+      const card = createCard(db, { term: `忙${i}`, folderId: busy }, NOW);
+      gradeCard(db, card.id, 'again', NOW);
+    }
+    expect(suggest([station, food], 1)).toBeNull();
+  });
+
+  test('only worked out without a deadline and with a number of minutes', () => {
+    const e = engine();
+    expect(
+      e.factsOf({ placeIds: [station], deadline: today, minutes: 15, finalCheck: false })
+        .suggestedDeadline,
+    ).toBeUndefined();
+    expect(suggest([station], null)).toBeUndefined();
+    expect(e.factsOf({ placeIds: [station], finalCheck: false }).suggestedDeadline).toBeUndefined();
+    expect(suggest([empty], 15)).toBeUndefined();
+  });
+});

@@ -83,6 +83,12 @@ export type CoachFacts = {
   library: LibraryFacts;
   places: PlaceFacts | null;
   plan: PlanFacts | null;
+  /**
+   * With places and minutes a day but no deadline: the deadline to recommend, the first of
+   * the usual choices (1 week, 2 weeks, 1 month) that fits the minutes, else the earliest
+   * day that does; null when no day within a year fits. Left out otherwise (not worked out).
+   */
+  suggestedDeadline?: DayKey | null;
 };
 /** Reads the facts for a set of answers (the app passes the planning engine; tests a fake). */
 export type FactsOf = (answers: CoachAnswers) => CoachFacts;
@@ -137,13 +143,26 @@ export type CoachKey =
   | 'notReadFolders'
   | 'confirmed'
   | 'confirmedReviews'
+  | 'recommendDeadlineLater'
+  | 'recommendDeadline'
+  | 'recommendDeadlineNone'
+  | 'recommendDeadlineNoLimit'
+  | 'recommendMinutesUnknown'
+  | 'recommendReminders'
+  | 'recommendPlan'
+  | 'recommendFixJourney'
+  | 'recommendFixMinutes'
+  | 'recommendFixNone'
   | 'restartConfirm'
   | 'restartCancelled';
 
 /** What the coach's message lets the learner do (only the latest message is active). */
 export type CoachAsk =
-  /** `recommended`: for minutes, the daily time the plan needs (the coach says why). */
-  | { kind: 'question'; slot: CoachSlot; recommended?: number }
+  /**
+   * `recommended`: for minutes, the daily time the plan needs (the coach says why).
+   * `suggested`: for the deadline, the day the engine recommends for the minutes (on request).
+   */
+  | { kind: 'question'; slot: CoachSlot; recommended?: number; suggested?: DayKey }
   /**
    * The goal does not fit: offer what would (either may be null): every word in two steps
    * (recommended), or more minutes a day; or keep it anyway. `words`: the goal's words.
@@ -177,6 +196,11 @@ export type CoachState = {
   editing: CoachSlot | null;
   /** The learner chose to keep minutes that do not fit (until something changes). */
   tightAccepted: boolean;
+  /**
+   * The learner doesn't know the deadline yet: the minutes are asked first, then a deadline
+   * that fits them is recommended.
+   */
+  deadlineLater: boolean;
   confirmed: boolean;
 };
 
@@ -215,6 +239,12 @@ export type CoachEvent =
    * from the plan, reminders; from a goal that doesn't fit, the minutes. Answers are kept.
    */
   | { type: 'back'; text: string | null }
+  /**
+   * "I don't know" / "what do you recommend?" (typed: `text`): the engine's recommendation for
+   * what is asked, never applied without a tap; answers are kept. Not knowing the deadline
+   * asks the minutes first, then suggests a deadline that fits them.
+   */
+  | { type: 'recommend'; text: string | null }
   /** Start over: asked first (`restartAsk`); `restart` clears it all, `restartCancel` goes on. */
   | { type: 'restartAsk'; text: string | null }
   | { type: 'restartCancel' }
@@ -229,14 +259,21 @@ export const initialCoachState = (): CoachState => ({
   entries: [],
   editing: null,
   tightAccepted: false,
+  deadlineLater: false,
   confirmed: false,
 });
 
 /** The next thing to ask: a slot being changed, else the first unanswered one, else the plan. */
-export function nextQuestion(state: Pick<CoachState, 'answers' | 'editing'>): CoachSlot | 'plan' {
+export function nextQuestion(
+  state: Pick<CoachState, 'answers' | 'editing'> & { deadlineLater?: boolean },
+): CoachSlot | 'plan' {
   if (state.editing) return state.editing;
-  return SLOT_ORDER.find((slot) => !isAnswered(state.answers, slot)) ?? 'plan';
+  const order = state.deadlineLater ? DEADLINE_LATER_ORDER : SLOT_ORDER;
+  return order.find((slot) => !isAnswered(state.answers, slot)) ?? 'plan';
 }
+
+/** The order when the learner doesn't know the deadline: the minutes first, to suggest one. */
+const DEADLINE_LATER_ORDER: readonly CoachSlot[] = ['places', 'minutes', 'deadline', 'reminders'];
 
 const ASK_KEY: Record<CoachSlot, CoachKey> = {
   places: 'askPlaces',
@@ -382,7 +419,47 @@ function reply(
       ask: { kind: 'plan' },
     };
   }
+  if (next === 'deadline' && state.deadlineLater) {
+    return { id, ...deadlineSuggestion(state.answers, lines, facts, state.editing === 'deadline') };
+  }
   return { id, ...question(state, next, lines, facts) };
+}
+
+/**
+ * Asks for the deadline with the engine's suggestion for the minutes (`facts` read without a
+ * deadline). Nothing is chosen for the learner: the day is marked among the options.
+ */
+function deadlineSuggestion(
+  answers: CoachAnswers,
+  lines: CoachLine[],
+  facts: CoachFacts,
+  editing: boolean,
+): Omit<Extract<CoachEntry, { from: 'coach' }>, 'id'> {
+  const ask: CoachLine = { key: editing ? EDIT_KEY.deadline : ASK_KEY.deadline };
+  const { minutes } = answers;
+  if (minutes === null) {
+    return {
+      from: 'coach',
+      lines: [...lines, { key: 'recommendDeadlineNoLimit' }, ask],
+      ask: { kind: 'question', slot: 'deadline' },
+    };
+  }
+  const suggested = facts.suggestedDeadline;
+  if (minutes === undefined || suggested === undefined) {
+    return { from: 'coach', lines: [...lines, ask], ask: { kind: 'question', slot: 'deadline' } };
+  }
+  if (suggested === null) {
+    return {
+      from: 'coach',
+      lines: [...lines, { key: 'recommendDeadlineNone', params: { minutes } }, ask],
+      ask: { kind: 'question', slot: 'deadline' },
+    };
+  }
+  return {
+    from: 'coach',
+    lines: [...lines, { key: 'recommendDeadline', params: { minutes, date: suggested } }],
+    ask: { kind: 'question', slot: 'deadline', suggested },
+  };
 }
 
 /**
@@ -423,6 +500,59 @@ const withEntry = (state: CoachState, entry: NewEntry): CoachState => ({
   ...state,
   entries: [...state.entries, { ...entry, id: state.entries.length } as CoachEntry],
 });
+
+/** The coach's recommendation for what is asked now (see the `recommend` event). */
+function recommend(state: CoachState, text: string | null, factsOf: FactsOf): CoachState {
+  const ask = currentAsk(state);
+  if (!ask || ask.kind === 'start' || ask.kind === 'addCards' || ask.kind === 'restart') {
+    return state;
+  }
+  if (ask.kind === 'question' && ask.slot === 'places') return state; // tap-only, no typing
+  const said = text === null ? state : withEntry(state, { from: 'learner', change: {}, text });
+  const { answers } = said;
+  const facts = factsOf(answers);
+  const again = (lines: CoachLine[]) => withEntry(said, { from: 'coach', lines, ask });
+
+  if (ask.kind === 'question') {
+    switch (ask.slot) {
+      case 'deadline': {
+        if (answers.minutes === undefined) {
+          // Not enough to work out a date: the minutes first, then a deadline that fits them.
+          const next = { ...said, deadlineLater: true, editing: null };
+          return withEntry(
+            next,
+            question(next, 'minutes', [{ key: 'recommendDeadlineLater' }], factsOf(answers)),
+          );
+        }
+        const withoutDeadline = factsOf({ ...answers, deadline: undefined });
+        return withEntry(
+          said,
+          deadlineSuggestion(answers, [], withoutDeadline, said.editing === 'deadline'),
+        );
+      }
+      case 'minutes': {
+        if (facts.plan && facts.plan.busiestMinutes > 0) {
+          return withEntry(said, question(said, 'minutes', [], facts));
+        }
+        // No deadline yet (or nothing to do): no number to recommend.
+        return again([{ key: 'recommendMinutesUnknown' }]);
+      }
+      case 'reminders':
+        return again([{ key: 'recommendReminders' }]);
+    }
+  }
+  if (ask.kind === 'fix') {
+    if (ask.journey) return again([{ key: 'recommendFixJourney' }]);
+    if (ask.minutes !== null) return again([{ key: 'recommendFixMinutes' }]);
+    return again([{ key: 'recommendFixNone' }]);
+  }
+  // The plan: if it was kept although it doesn't fit, the choices that fit come again.
+  if (state.tightAccepted && facts.plan && !facts.plan.fits) {
+    const next = { ...said, tightAccepted: false };
+    return withEntry(next, reply(next, [], facts, true));
+  }
+  return again([{ key: 'recommendPlan' }]);
+}
 
 /**
  * The question "back" reopens from what is asked now: the one before it; from the plan,
@@ -474,7 +604,12 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
     }
 
     case 'answer': {
-      const wasComplete = nextQuestion({ answers: state.answers, editing: null }) === 'plan';
+      const wasComplete =
+        nextQuestion({
+          answers: state.answers,
+          editing: null,
+          deadlineLater: state.deadlineLater,
+        }) === 'plan';
       let answers: CoachAnswers = { ...state.answers, ...definedOnly(event.change) };
       // A journey was worked out for these places, deadline and minutes: a change to any of
       // them needs a new plan (offered again if it still does not fit).
@@ -558,6 +693,9 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
       const next = { ...said, editing: target };
       return withEntry(next, question(next, target, [], factsOf(next.answers)));
     }
+
+    case 'recommend':
+      return recommend(state, event.text, factsOf);
 
     case 'restartAsk': {
       const ask = currentAsk(state);
