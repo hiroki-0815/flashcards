@@ -3,6 +3,8 @@ export const settings = {
   learningHint: 'The language of your cards. Each language keeps its own cards and folders.',
   appLanguageTitle: 'App language',
   appLanguageSystem: 'Same as iPhone',
+  sessionHint:
+    "A session ends when today's words are done, or after this many minutes. Your progress is always kept.",
   memoryTitle: 'Memory target',
   memoryStandard: 'Standard (90 %)',
   memoryHigh: 'High (95 %)',

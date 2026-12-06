@@ -39,6 +39,18 @@ export type SessionProgress = {
 };
 
 /**
+ * What a session is: today's list (the whole library), extra practice after it, one folder
+ * from Library, or a goal's final check.
+ */
+export type SessionKind = 'today' | 'extra' | 'folder' | 'final-check';
+
+export function kindOf(session: Pick<SessionProgress, 'purpose' | 'mode' | 'scope'>): SessionKind {
+  if (session.purpose === 'final-check') return 'final-check';
+  if (session.mode === 'all') return 'extra';
+  return session.scope.kind === 'library' ? 'today' : 'folder';
+}
+
+/**
  * Remembers where a session is (after each answer). Only one session per language can be
  * resumed: saving one ends any other unfinished one. `finished` ends this one too.
  */
@@ -126,13 +138,13 @@ export function findResumableSession(
   db: Db,
   language: LearningLanguage,
   now: Date = new Date(),
-): { id: string; cardsLeft: number } | null {
+): { id: string; cardsLeft: number; kind: SessionKind } | null {
   const row = findLatestUnfinishedSession(db, language);
   if (!row || row.updatedAt < startOfLocalDay(now)) return null;
   const loaded = loadSession(db, row.id);
   if (!loaded) return null;
   const cardsLeft = loaded.cards.length - loaded.session.position;
-  return cardsLeft > 0 ? { id: row.id, cardsLeft } : null;
+  return cardsLeft > 0 ? { id: row.id, cardsLeft, kind: kindOf(loaded.session) } : null;
 }
 
 /** When the language's last study session ended (null if none has): changes only when one ends. */

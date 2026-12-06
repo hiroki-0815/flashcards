@@ -46,7 +46,11 @@ const session = (cardIds: string[], overrides: Partial<SessionProgress> = {}): S
 test('an interrupted session resumes at the next card with its time and settings', () => {
   const ids = threeCards();
   saveSessionProgress(db, session(ids), false, at(4, 8, 1));
-  expect(findResumableSession(db, 'ja', at(4, 9))).toEqual({ id: 's1', cardsLeft: 2 });
+  expect(findResumableSession(db, 'ja', at(4, 9))).toEqual({
+    id: 's1',
+    cardsLeft: 2,
+    kind: 'today',
+  });
   const loaded = loadSession(db, 's1');
   expect(loaded?.cards.map((c) => c.term)).toEqual(['改札', '駅', 'ホーム']);
   expect(loaded?.session).toMatchObject({
@@ -78,6 +82,21 @@ test('a folder or Inbox session resumes with the same scope', () => {
     at(4, 8),
   );
   expect(loadSession(db, 's2')?.session.scope).toEqual({ kind: 'folder', folderId: 'f1' });
+});
+
+test("the offer says what was interrupted: today's list, extra practice, a folder or a final check", () => {
+  const ids = threeCards();
+  const kindAfter = (overrides: Partial<SessionProgress>) => {
+    saveSessionProgress(db, session(ids, overrides), false, at(4, 8, 1));
+    return findResumableSession(db, 'ja', at(4, 9))?.kind;
+  };
+  expect(kindAfter({ id: 'a' })).toBe('today');
+  expect(kindAfter({ id: 'b', mode: 'all' })).toBe('extra');
+  expect(kindAfter({ id: 'c', scope: { kind: 'folder', folderId: null } })).toBe('folder');
+  expect(kindAfter({ id: 'd', scope: { kind: 'folder', folderId: 'f1' } })).toBe('folder');
+  expect(kindAfter({ id: 'e', purpose: 'final-check', planId: 'p1', mode: 'all' })).toBe(
+    'final-check',
+  );
 });
 
 test('progress saved again replaces the earlier position (one row per session)', () => {
@@ -123,7 +142,7 @@ test('starting a new session ends the old unfinished one: only one is offered', 
   const ids = threeCards();
   saveSessionProgress(db, session(ids), false, at(4, 8));
   saveSessionProgress(db, session(ids, { id: 's2', position: 0 }), false, at(4, 8, 5));
-  expect(findResumableSession(db, 'ja', at(4, 9))).toEqual({ id: 's2', cardsLeft: 3 });
+  expect(findResumableSession(db, 'ja', at(4, 9))).toMatchObject({ id: 's2', cardsLeft: 3 });
   expect(loadSession(db, 's1')).toBeNull();
 });
 

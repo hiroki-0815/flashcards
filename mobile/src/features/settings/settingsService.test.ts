@@ -71,7 +71,7 @@ describe('app language', () => {
     expect(getSettings(db)).toEqual({
       learningLanguage: 'ja',
       appLanguage: 'en',
-      sessionMinutes: 5,
+      sessionMinutes: null,
       memoryTarget: 'standard',
     });
   });
@@ -144,13 +144,18 @@ test('clearing the learning language (dev tool) shows the question again and kee
   setLearningLanguage(db, 'ja');
   setAppLanguage(db, 'en');
   clearLearningLanguage(db);
-  expect(getSettings(db)).toEqual({ learningLanguage: null, appLanguage: 'en', sessionMinutes: 5, memoryTarget: 'standard' });
+  expect(getSettings(db)).toEqual({
+    learningLanguage: null,
+    appLanguage: 'en',
+    sessionMinutes: null,
+    memoryTarget: 'standard',
+  });
   expect(sqlite.prepare('SELECT * FROM cards').all()).toEqual(before);
 });
 
-describe('study session length (Task 4.5)', () => {
-  test('5 minutes until the learner picks one', () => {
-    expect(getSettings(db).sessionMinutes).toBe(5);
+describe('study session length (Task 4.5; unified study: until done by default)', () => {
+  test('until done (null) until the learner picks a length', () => {
+    expect(getSettings(db).sessionMinutes).toBeNull();
   });
 
   test.each([3, 5, 10, null] as const)('the choice %p is kept', (minutes) => {
@@ -158,17 +163,20 @@ describe('study session length (Task 4.5)', () => {
     expect(getSettings(db).sessionMinutes).toBe(minutes);
   });
 
-  test('"no limit" is kept, not mistaken for the default', () => {
-    setSessionMinutes(db, null);
-    setSessionMinutes(db, 3);
+  test('a chosen length is kept, and "until done" can be chosen again', () => {
+    setSessionMinutes(db, 5);
+    expect(getSettings(db).sessionMinutes).toBe(5);
     setSessionMinutes(db, null);
     expect(getSettings(db).sessionMinutes).toBeNull();
   });
 
-  test.each(['7', '0', '-5', 'abc', ''])('an unknown stored value %p reads as 5 minutes', (raw) => {
-    storeRaw('session_minutes', raw);
-    expect(getSettings(db).sessionMinutes).toBe(5);
-  });
+  test.each(['7', '0', '-5', 'abc', ''])(
+    'an unknown stored value %p reads as until done',
+    (raw) => {
+      storeRaw('session_minutes', raw);
+      expect(getSettings(db).sessionMinutes).toBeNull();
+    },
+  );
 });
 
 describe('memory target (Phase 7B P2)', () => {

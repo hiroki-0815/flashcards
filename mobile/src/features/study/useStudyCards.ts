@@ -4,6 +4,7 @@ import { countAllCards } from '@/features/cards/cardService';
 import { useLearningLanguage } from '@/features/settings/useLearningLanguage';
 import { now } from '@/lib/clock';
 
+import { getTodayPlan } from './dailyPlanService';
 import { getTodayStats } from './statsService';
 import type { StudyScope } from './studyQueueService';
 
@@ -21,4 +22,13 @@ export function useTodayStats() {
 export function useLibraryCardCount() {
   const language = useLearningLanguage();
   return useLiveRead(() => countAllCards(db, language), ['cards'], language);
+}
+
+/** Tables today's list reads: cards, progress, answers and the goal. */
+const PLAN_TABLES = [...PROGRESS_TABLES, 'folders', 'study_plans', 'study_plan_targets'];
+
+/** Today's list for the language being learned (live): done, left, minutes. */
+export function useTodayPlan() {
+  const language = useLearningLanguage();
+  return useLiveRead(() => getTodayPlan(db, language, now()), PLAN_TABLES, language);
 }

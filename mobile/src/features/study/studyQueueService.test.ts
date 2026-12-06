@@ -6,7 +6,7 @@ import type { Db } from '@/db/types';
 import { createCard, deleteCard } from '@/features/cards/cardService';
 import { createFolder } from '@/features/library/folderService';
 
-import { NEW_CARDS_PER_DAY } from './queue';
+import { NEW_WORDS_PER_DAY as NEW_CARDS_PER_DAY } from './dailyPlan';
 import { gradeCard, getProgress } from './reviewService';
 import { countDueCards, getDueCards, getStudyCards, type StudyScope } from './studyQueueService';
 
@@ -130,7 +130,9 @@ test('a session goes through every card: today’s first, then cards not due yet
     fresh.slice(0, NEW_CARDS_PER_DAY).map((c) => c.term),
   );
   expect(order[NEW_CARDS_PER_DAY]).toBe('改札'); // "Easy" card: still there, after today's
-  expect(order.slice(NEW_CARDS_PER_DAY + 1)).toEqual(['w20', 'w21']);
+  expect(order.slice(NEW_CARDS_PER_DAY + 1)).toEqual(
+    fresh.slice(NEW_CARDS_PER_DAY).map((c) => c.term),
+  ); // the 2 beyond today's allowance
 });
 
 test('a folder session goes through all of that folder’s cards, due or not', () => {

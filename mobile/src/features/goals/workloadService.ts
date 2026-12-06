@@ -13,6 +13,7 @@ import {
   estimatePace,
   forecastWorkload,
   type DayForecast,
+  type Pace,
   type WorkloadForecast,
   type WorkloadInput,
 } from './workload';
@@ -22,6 +23,13 @@ const PACE_DAYS = 30;
 
 type GoalShape = { scopes: StudyScope[]; deadline: DayKey; startedOn?: DayKey };
 
+/** How fast this learner studies, from the last 30 days of answers. */
+export function learnerPace(db: Db, language: LearningLanguage, now: Date): Pace {
+  return estimatePace(
+    listAnswersSince(db, language, new Date(now.getTime() - PACE_DAYS * 86_400_000)),
+  );
+}
+
 export function workloadInput(
   db: Db,
   language: LearningLanguage,
@@ -29,7 +37,6 @@ export function workloadInput(
   now: Date,
 ): WorkloadInput {
   const counts = countsFor(db, language, goal.scopes, now);
-  const since = new Date(now.getTime() - PACE_DAYS * 86_400_000);
   const started = listStartedProgress(db, language).map(
     ({ cardId: _cardId, updatedAt: _updatedAt, ...progress }) => progress,
   );
@@ -41,7 +48,7 @@ export function workloadInput(
     startedToday: counts.startedToday,
     started,
     retention: getDesiredRetention(db),
-    pace: estimatePace(listAnswersSince(db, language, since)),
+    pace: learnerPace(db, language, now),
   };
 }
 

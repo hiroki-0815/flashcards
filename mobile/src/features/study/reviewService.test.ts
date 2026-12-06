@@ -166,7 +166,7 @@ describe('memory target (Phase 7B P2)', () => {
     expect(nextGap(b.id)).toBeLessThan(standardGap);
   });
 
-  test('changing the target keeps every card\'s progress and due date as they are', () => {
+  test("changing the target keeps every card's progress and due date as they are", () => {
     const card = createCard(db, { term: '改札' }, T0);
     gradeCard(db, card.id, 'good', T1);
     gradeCard(db, card.id, 'good', T2);

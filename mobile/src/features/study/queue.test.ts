@@ -1,11 +1,6 @@
 // Task 4.4: what a session studies today. Times are in the phone's local time zone.
-import {
-  buildQueue,
-  NEW_CARDS_PER_DAY,
-  orderAllCards,
-  startOfLocalDay,
-  type QueueItem,
-} from './queue';
+import { NEW_WORDS_PER_DAY as NEW_CARDS_PER_DAY } from './dailyPlan';
+import { buildQueue, orderAllCards, startOfLocalDay, type QueueItem } from './queue';
 
 // 9:00 local on 4 Dec 2026.
 const NOW = new Date(2026, 11, 4, 9, 0);

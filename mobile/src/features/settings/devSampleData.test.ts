@@ -2,6 +2,7 @@
 import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
 import { createCard, listAllCards } from '@/features/cards/cardService';
+import { getTodayPlan } from '@/features/study/dailyPlanService';
 import { getTodayStats } from '@/features/study/statsService';
 
 import { loadSampleData } from './devSampleData';
@@ -28,7 +29,9 @@ test('gives a mix of new, learned and due cards, and a streak alive today', () =
   const stats = getTodayStats(db, 'ja', NOW);
   expect(stats.streak).toBe(5);
   expect(stats.studiedToday).toBe(false);
-  expect(stats.newDue).toBeGreaterThan(0);
+  const plan = getTodayPlan(db, 'ja', NOW);
+  expect(plan.newLeft).toBeGreaterThan(0);
+  expect(plan.reviewsLeft).toBeGreaterThan(0);
   expect(stats.learned).toBeGreaterThan(0);
   expect(stats.learned).toBeLessThan(stats.total);
 });

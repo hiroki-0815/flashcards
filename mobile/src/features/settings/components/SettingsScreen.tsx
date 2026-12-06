@@ -14,7 +14,12 @@ import {
 import { showToast } from '@/lib/toast';
 import colors from '@/theme/colors';
 
-import type { AppLanguageChoice, MemoryTarget } from '../settingsService';
+import {
+  SESSION_MINUTES_CHOICES,
+  type AppLanguageChoice,
+  type MemoryTarget,
+  type SessionMinutes,
+} from '../settingsService';
 import { useSettings } from '../useSettings';
 
 type Choice<T> = { value: T; label: string };
@@ -65,6 +70,9 @@ function ChoiceSection<T extends string>({
   );
 }
 
+/** Session lengths as choice values ('until' = until done). */
+const sessionValue = (minutes: SessionMinutes) => (minutes === null ? 'until' : String(minutes));
+
 export function SettingsScreen() {
   const { t } = useTranslation();
   const {
@@ -74,6 +82,8 @@ export function SettingsScreen() {
     chooseAppLanguage,
     memoryTarget,
     chooseMemoryTarget,
+    sessionMinutes,
+    chooseSessionMinutes,
     resetLearningLanguage,
     loadSamples,
   } = useSettings();
@@ -83,7 +93,9 @@ export function SettingsScreen() {
   // Development only: a real reminder in 10 seconds (lock the phone to see the banner).
   const testReminder = async () => {
     const sent = await sendTestReminder();
-    showToast(sent ? 'DEV: reminder in 10 s – lock the phone' : 'DEV: notifications are not allowed');
+    showToast(
+      sent ? 'DEV: reminder in 10 s – lock the phone' : 'DEV: notifications are not allowed',
+    );
   };
 
   // Development only: proves the app reaches the backend as a signed-in device (6.3).
@@ -125,6 +137,21 @@ export function SettingsScreen() {
         ]}
         selected={appLanguage}
         onSelect={chooseAppLanguage}
+      />
+      <ChoiceSection<string>
+        testID="settings-session-length"
+        title={t('study.sessionLength')}
+        hint={t('settings.sessionHint')}
+        choices={SESSION_MINUTES_CHOICES.map((minutes) => ({
+          value: sessionValue(minutes),
+          label: minutes === null ? t('study.untilDone') : t('study.minutes', { count: minutes }),
+        }))}
+        selected={sessionValue(sessionMinutes)}
+        onSelect={(value) =>
+          chooseSessionMinutes(
+            SESSION_MINUTES_CHOICES.find((m) => sessionValue(m) === value) ?? null,
+          )
+        }
       />
       <ChoiceSection<MemoryTarget>
         testID="settings-memory-target"

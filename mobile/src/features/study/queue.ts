@@ -1,8 +1,5 @@
 // Which cards a study session shows, and in what order. Pure: no database or React.
 
-/** How many never-studied cards a day may introduce (per learning language). */
-export const NEW_CARDS_PER_DAY = 20;
-
 export type QueueItem = {
   id: string;
   /** When the card is next due (review_states.due). */

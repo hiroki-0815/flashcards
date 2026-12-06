@@ -3,7 +3,6 @@ import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
 import { createCard, deleteCard } from '@/features/cards/cardService';
 
-import { NEW_CARDS_PER_DAY } from './queue';
 import { getProgress, gradeCard } from './reviewService';
 import { getTodayStats } from './statsService';
 
@@ -29,8 +28,6 @@ function learn(cardId: string, start: Date) {
 
 test('an empty library: nothing waiting, no streak, nothing learned', () => {
   expect(getTodayStats(db, 'ja', NOW)).toEqual({
-    reviewsDue: 0,
-    newDue: 0,
     streak: 0,
     studiedToday: false,
     cardsStudiedToday: 0,
@@ -39,17 +36,7 @@ test('an empty library: nothing waiting, no streak, nothing learned', () => {
   });
 });
 
-test('new cards waiting are counted as new, within the daily limit', () => {
-  for (let i = 0; i < NEW_CARDS_PER_DAY + 5; i++) add(`w${i}`);
-  expect(getTodayStats(db, 'ja', NOW)).toMatchObject({ newDue: NEW_CARDS_PER_DAY, reviewsDue: 0 });
-});
-
-test('studied cards due today are reviews; new and review counts add up to the session', () => {
-  const a = add('改札');
-  gradeCard(db, a.id, 'again', at(4, 8)); // due again in minutes: a review today
-  add('駅');
-  expect(getTodayStats(db, 'ja', NOW)).toMatchObject({ reviewsDue: 1, newDue: 1 });
-});
+// What is left today (reviews and new words) is today's list: dailyPlanService.test.ts.
 
 test('studied today counts different cards, practice and repeats included once', () => {
   const a = add('改札');
@@ -102,7 +89,6 @@ test('each learning language has its own numbers', () => {
     streak: 0,
     cardsStudiedToday: 0,
     total: 1,
-    newDue: 1,
   });
   expect(getTodayStats(db, 'ja', NOW)).toMatchObject({ streak: 1, cardsStudiedToday: 1, total: 1 });
 });

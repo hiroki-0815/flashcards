@@ -8,9 +8,10 @@ import { answerFeedback, flipFeedback, sessionEndFeedback } from '@/lib/haptics'
 import { goBackOr } from '@/lib/navigation';
 
 import { formatClock, secondsLeft } from '../sessionTimer';
-import { studyAgain } from '../studyLinks';
+import { openExtraPractice, studyAgain } from '../studyLinks';
 import type { StudyScope } from '../studyQueueService';
 import { useGradeCard } from '../useGrading';
+import { kindOf } from '../studySessionService';
 import { useSessionClock, useSessionRun, useSessionStore } from '../useSessionRun';
 import { useStudySession, type QueueStep } from '../useStudySession';
 import { AnswerButtons } from './AnswerButtons';
@@ -79,14 +80,18 @@ export function StudySession({
   scope,
   resumeId,
   checkPlanId,
+  extra = false,
 }: {
   scope: StudyScope;
   resumeId?: string;
   /** A goal's id: run its final check (every goal card once). */
   checkPlanId?: string;
+  /** Extra practice after today's list. */
+  extra?: boolean;
 }) {
   const { t } = useTranslation();
-  const run = useSessionRun(scope, resumeId, checkPlanId);
+  const run = useSessionRun(scope, resumeId, checkPlanId, extra);
+  const kind = kindOf(run.session);
   const isCheck = run.session.purpose === 'final-check';
   const checkResult = useFinalCheckResult(isCheck ? run.session.planId : null);
   const gradeCard = useGradeCard();
@@ -170,9 +175,32 @@ export function StudySession({
       return {
         title: t('study.finalCheckDone'),
         message: checkResult
-          ? t('study.finalCheckResult', { recalled: checkResult.recalled, count: checkResult.total })
+          ? t('study.finalCheckResult', {
+              recalled: checkResult.recalled,
+              count: checkResult.total,
+            })
           : undefined,
       };
+    }
+    if (kind === 'today') {
+      // Today's list is done (or was already): extra practice is there if wanted.
+      return {
+        title: t('study.todayDoneTitle'),
+        message:
+          session.total > 0
+            ? t('study.doneMessage', { count: session.answeredCount })
+            : t('study.nothingLeftToday'),
+        action: { label: t('study.extraPractice'), onPress: () => openExtraPractice() },
+      };
+    }
+    if (kind === 'extra') {
+      return session.total > 0
+        ? {
+            title: t('study.doneTitle'),
+            message: t('study.doneMessage', { count: session.answeredCount }),
+            action: { label: t('study.practiceMore'), onPress: () => openExtraPractice() },
+          }
+        : { title: t('study.noExtraTitle'), message: t('study.noExtraMessage') };
     }
     if (session.total > 0) {
       return {

@@ -11,6 +11,7 @@ import { useLiveRead } from '@/db/useLiveRead';
 import { now } from '@/lib/clock';
 
 import { elapsedOf, pauseTimer, resumeTimer, startTimer, type SessionTimer } from './sessionTimer';
+import { getExtraPracticeCards, getTodayCards } from './dailyPlanService';
 import { getStudyCards, type StudyScope } from './studyQueueService';
 import {
   endSession,
@@ -23,10 +24,15 @@ import {
 
 /**
  * The cards and settings of one session, fixed when it starts (answers and edits elsewhere
- * never reshuffle it): a new session, a resumed one (`resumeId`), or a goal's final check
- * (`checkPlanId`: every goal card once, no time limit).
+ * never reshuffle it): a new session, a resumed one (`resumeId`), extra practice (`extra`), or
+ * a goal's final check (`checkPlanId`: every goal card once, no time limit).
  */
-export function useSessionRun(scope: StudyScope, resumeId?: string, checkPlanId?: string) {
+export function useSessionRun(
+  scope: StudyScope,
+  resumeId?: string,
+  checkPlanId?: string,
+  extra = false,
+) {
   const language = useLearningLanguage();
   const [run] = useState((): { cards: Card[]; session: SessionProgress } => {
     if (resumeId) {
@@ -36,15 +42,19 @@ export function useSessionRun(scope: StudyScope, resumeId?: string, checkPlanId?
     const minutes = getSettings(db).sessionMinutes;
     const cards = checkPlanId
       ? getFinalCheckCards(db, language, checkPlanId)
-      : getStudyCards(db, scope, language, now());
+      : extra
+        ? getExtraPracticeCards(db, language, now())
+        : scope.kind === 'library'
+          ? getTodayCards(db, language, now())
+          : getStudyCards(db, scope, language, now());
     return {
       cards,
       session: {
         id: newId(),
         language,
-        scope: checkPlanId ? { kind: 'library' } : scope,
-        // Every session now goes through all cards in study order ('all' was the old practice mode).
-        mode: 'due',
+        scope: checkPlanId || extra ? { kind: 'library' } : scope,
+        // 'due': today's list or a folder; 'all': extra practice.
+        mode: extra ? 'all' : 'due',
         purpose: checkPlanId ? 'final-check' : 'study',
         planId: checkPlanId ?? null,
         timeLimitSec: checkPlanId || minutes === null ? null : minutes * 60,

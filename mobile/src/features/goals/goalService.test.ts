@@ -9,7 +9,7 @@ import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
 import { createCard, getCard } from '@/features/cards/cardService';
 import { createFolder, deleteFolder } from '@/features/library/folderService';
-import { NEW_CARDS_PER_DAY } from '@/features/study/queue';
+import { NEW_WORDS_PER_DAY as NEW_CARDS_PER_DAY } from '@/features/study/dailyPlan';
 import { getProgress, gradeCard } from '@/features/study/reviewService';
 import { getDueCards } from '@/features/study/studyQueueService';
 import { isAppError } from '@/lib/errors';
@@ -39,7 +39,11 @@ beforeEach(async () => {
 
 function addCards(n: number, folderId: string | null = null, language: 'ja' | 'en' = 'ja') {
   return Array.from({ length: n }, (_, i) =>
-    createCard(db, { term: `語${i}`, folderId, language }, new Date(T0.getTime() - 60_000 * (n - i))),
+    createCard(
+      db,
+      { term: `語${i}`, folderId, language },
+      new Date(T0.getTime() - 60_000 * (n - i)),
+    ),
   );
 }
 
@@ -56,7 +60,12 @@ function errorCode(fn: () => unknown) {
 test('a saved goal is read back, starting today', () => {
   const station = createFolder(db, '駅', T0);
   addCards(3, station.id);
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(13) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(13) },
+    T0,
+  );
   expect(getGoal(db, 'ja')).toEqual({
     id: expect.any(String),
     status: 'active',
@@ -72,7 +81,12 @@ test('a saved goal is read back, starting today', () => {
 test('50 cards by 14 days from now: 5 new cards today, with the folder name', () => {
   const station = createFolder(db, '駅', T0);
   addCards(50, station.id);
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(13) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(13) },
+    T0,
+  );
   expect(getGoalProgress(db, 'ja', T0)).toMatchObject({
     places: [{ folderName: '駅', missing: false }],
     placesGone: false,
@@ -87,7 +101,12 @@ test('a folder goal includes its subfolders, and only its own cards', () => {
   addCards(2, station.id);
   addCards(3, transfer.id);
   addCards(4, null); // Inbox: not part of the goal
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(6) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(6) },
+    T0,
+  );
   expect(getGoalProgress(db, 'ja', T0)!.counts.total).toBe(5);
 });
 
@@ -113,7 +132,12 @@ test('cards studied today count toward today, only if they are new and in the go
   gradeCard(db, goalCards[2].id, 'again', T0);
   gradeCard(db, goalCards[2].id, 'good', atDay(0, 10)); // answered twice: one card
   gradeCard(db, other.id, 'good', T0); // not in the goal
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(6) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(6) },
+    T0,
+  );
 
   expect(getGoalProgress(db, 'ja', atDay(0, 11))!.counts).toMatchObject({
     total: 10,
@@ -122,7 +146,7 @@ test('cards studied today count toward today, only if they are new and in the go
   });
 });
 
-test('the next day, yesterday\'s cards no longer count as today\'s', () => {
+test("the next day, yesterday's cards no longer count as today's", () => {
   const cards = addCards(10, null);
   saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: null }], deadline: inDays(9) }, T0);
   gradeCard(db, cards[0].id, 'good', T0);
@@ -141,7 +165,12 @@ test('each learning language has its own goal', () => {
 test('saving again changes the same goal (one row) and restarts its plan from today', () => {
   addCards(5, null);
   const first = saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: inDays(4) }, T0);
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: null }], deadline: inDays(20) }, atDay(2));
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: null }], deadline: inDays(20) },
+    atDay(2),
+  );
   expect(getGoal(db, 'ja')).toMatchObject({
     id: first.id,
     scopes: [{ kind: 'folder', folderId: null }],
@@ -192,7 +221,15 @@ test('several places count each card once, even when they overlap', () => {
     T0,
   );
   expect(getGoalProgress(db, 'ja', T0)!.counts.total).toBe(5);
-  saveGoal(db, 'ja', { scopes: [{ kind: 'library' }, { kind: 'folder', folderId: station.id }], deadline: inDays(6) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    {
+      scopes: [{ kind: 'library' }, { kind: 'folder', folderId: station.id }],
+      deadline: inDays(6),
+    },
+    T0,
+  );
   expect(getGoalProgress(db, 'ja', T0)!.counts.total).toBe(9);
 });
 
@@ -225,7 +262,10 @@ describe('pause, resume and end', () => {
     endGoal(db, 'ja', atDay(5));
     expect(getGoal(db, 'ja')).toBeNull();
     expect(
-      sqlite.prepare('SELECT status FROM study_plans ORDER BY created_at').all().map((r) => r.status),
+      sqlite
+        .prepare('SELECT status FROM study_plans ORDER BY created_at')
+        .all()
+        .map((r) => r.status),
     ).toEqual(['cancelled', 'ended']);
   });
 
@@ -243,7 +283,12 @@ describe('rejected goals', () => {
   test('a place without cards: goal/no-cards', () => {
     const empty = createFolder(db, '空', T0);
     const save = () =>
-      saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: empty.id }], deadline: inDays(5) }, T0);
+      saveGoal(
+        db,
+        'ja',
+        { scopes: [{ kind: 'folder', folderId: empty.id }], deadline: inDays(5) },
+        T0,
+      );
     expect(errorCode(save)).toBe('goal/no-cards');
     expect(getGoal(db, 'ja')).toBeNull();
   });
@@ -254,10 +299,12 @@ describe('rejected goals', () => {
     expect(errorCode(() => saveGoal(db, 'ja', { scopes: [scope], deadline: inDays(-1) }, T0))).toBe(
       'goal/deadline-past',
     );
-    expect(errorCode(() => saveGoal(db, 'ja', { scopes: [scope], deadline: 'next week' }, T0))).toBe(
-      'goal/deadline-past',
+    expect(
+      errorCode(() => saveGoal(db, 'ja', { scopes: [scope], deadline: 'next week' }, T0)),
+    ).toBe('goal/deadline-past');
+    expect(errorCode(() => saveGoal(db, 'ja', { scopes: [scope], deadline: today }, T0))).toBe(
+      'no error',
     );
-    expect(errorCode(() => saveGoal(db, 'ja', { scopes: [scope], deadline: today }, T0))).toBe('no error');
   });
 
   test('a deleted folder: folder/not-found', () => {
@@ -265,15 +312,25 @@ describe('rejected goals', () => {
     addCards(2, gone.id);
     deleteFolder(db, gone.id, T0);
     const save = () =>
-      saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: gone.id }], deadline: inDays(5) }, T0);
+      saveGoal(
+        db,
+        'ja',
+        { scopes: [{ kind: 'folder', folderId: gone.id }], deadline: inDays(5) },
+        T0,
+      );
     expect(errorCode(save)).toBe('folder/not-found');
   });
 });
 
-test('deleting the goal\'s folder later keeps the goal, marked as having no place left', () => {
+test("deleting the goal's folder later keeps the goal, marked as having no place left", () => {
   const station = createFolder(db, '駅', T0);
   addCards(2, station.id);
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(5) }, T0);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: inDays(5) },
+    T0,
+  );
   deleteFolder(db, station.id, T0);
   expect(getGoalProgress(db, 'ja', T0)).toMatchObject({
     placesGone: true,
@@ -290,7 +347,13 @@ test('one deleted place of several: the others still count, and the goal is not 
   saveGoal(
     db,
     'ja',
-    { scopes: [{ kind: 'folder', folderId: station.id }, { kind: 'folder', folderId: work.id }], deadline: inDays(5) },
+    {
+      scopes: [
+        { kind: 'folder', folderId: station.id },
+        { kind: 'folder', folderId: work.id },
+      ],
+      deadline: inDays(5),
+    },
     T0,
   );
   deleteFolder(db, station.id, T0);
@@ -329,10 +392,12 @@ describe('the daily new-card limit', () => {
     expect(getDueCards(db, { kind: 'library' }, 'ja', T0)).toHaveLength(30);
   });
 
-  test('a goal needing fewer never lowers it', () => {
+  test('a goal needing fewer: its own share, no usual allowance on top (unified study)', () => {
     addCards(30, null);
     saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: inDays(29) }, T0);
-    expect(newCardsPerDay(db, 'ja', T0)).toBe(NEW_CARDS_PER_DAY);
+    // 30 cards over the 24 days for new cards (the last fifth of 30 days is review only).
+    expect(newCardsPerDay(db, 'ja', T0)).toBe(2);
+    expect(getDueCards(db, { kind: 'library' }, 'ja', T0)).toHaveLength(2);
   });
 });
 

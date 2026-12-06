@@ -37,6 +37,7 @@ let db: Db;
 let sqlite: DatabaseSync;
 const T0 = new Date(Date.UTC(2026, 11, 3, 8));
 const T1 = new Date(Date.UTC(2026, 11, 3, 9));
+const DAY = 86_400_000;
 
 beforeEach(async () => {
   ({ db, sqlite } = await createTestDrizzle());
@@ -91,11 +92,17 @@ function addKaisatsu(now = T0) {
 }
 
 describe('Today', () => {
-  test('shows how many cards are due today and a Start studying button', async () => {
+  test("shows today's words left, the progress and one Start studying button", async () => {
     addKaisatsu();
     createCard(db, { term: '駅' });
     await openToday();
-    expect(screen.getByText('2 cards to study today')).toBeOnTheScreen();
+    expect(screen.getByTestId('today-left')).toHaveTextContent('2 words left today');
+    expect(screen.getByTestId('today-progress')).toHaveTextContent('0/2');
+    expect(screen.getByRole('progressbar', { name: '0 of 2 words studied today' })).toHaveProp(
+      'accessibilityValue',
+      { min: 0, max: 2, now: 0 }, // the ring starts empty
+    );
+    expect(screen.getAllByRole('button', { name: /studying/ })).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Start studying' })).toBeOnTheScreen();
   });
 
@@ -111,104 +118,28 @@ describe('Today', () => {
     expect(screen.queryByRole('button', { name: 'Start studying' })).toBeNull();
     createCard(db, { term: '駅' });
     await databaseChanged('cards');
-    expect(screen.getByText('1 card to study today')).toBeOnTheScreen();
+    expect(screen.getByTestId('today-left')).toHaveTextContent('1 word left today');
   });
 });
 
-describe('Today: study a folder', () => {
-  const places = () =>
-    screen
-      .getAllByTestId('study-place')
-      .map((row) => [
-        row.props.accessibilityLabel,
-        row.props.accessibilityState?.disabled ?? false,
-      ]);
-
-  test('lists the Inbox, then each folder of the language being learned in Library order', async () => {
+describe('Today: folders (unified study)', () => {
+  test('Today has no folder list: one button for the whole day', async () => {
     const station = createFolder(db, '駅');
-    const food = createFolder(db, '食べ物');
-    const travel = createFolder(db, 'Travel', undefined, 'en');
     createCard(db, { term: '改札', folderId: station.id });
-    createCard(db, { term: 'お茶', folderId: food.id });
-    createCard(db, { term: 'trip', folderId: travel.id, language: 'en' });
     createCard(db, { term: 'カメラ' });
     await openToday();
-    expect(places()).toEqual([
-      ['Study Inbox', false],
-      ['Study 食べ物', false], // by name, as in the Library (食 sorts before 駅)
-      ['Study 駅', false],
-    ]);
+    expect(screen.queryByTestId('study-place')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Study 駅' })).toBeNull();
   });
 
-  test('folders without cards, and an empty Inbox, are not listed', async () => {
-    const station = createFolder(db, '駅');
-    createFolder(db, '食べ物'); // empty
-    createCard(db, { term: '改札', folderId: station.id });
-    await openToday();
-    expect(places()).toEqual([['Study 駅', false]]);
-  });
-
-  test('a folder appears once it gets a card', async () => {
-    const station = createFolder(db, '駅');
-    const food = createFolder(db, '食べ物');
-    createCard(db, { term: '改札', folderId: station.id });
-    await openToday();
-    createCard(db, { term: 'お茶', folderId: food.id });
-    await databaseChanged('cards');
-    expect(places()).toEqual([
-      ['Study 食べ物', false],
-      ['Study 駅', false],
-    ]);
-  });
-
-  test('subfolders with cards are listed right under their parent', async () => {
-    const station = createFolder(db, '駅');
-    const transfer = createFolder(db, '乗り換え', undefined, 'ja', station.id);
-    createFolder(db, '新幹線', undefined, 'ja', station.id); // empty: not listed
-    const food = createFolder(db, '食べ物');
-    createCard(db, { term: '乗車', folderId: transfer.id });
-    createCard(db, { term: 'お茶', folderId: food.id });
-    await openToday();
-    expect(places()).toEqual([
-      ['Study 食べ物', false],
-      ['Study 駅', false], // has cards through its subfolder
-      ['Study 乗り換え', false],
-    ]);
-  });
-
-  test('a subfolder can be studied on its own; its parent covers both', async () => {
+  test('a subfolder can be studied on its own from the Library; its parent covers both', async () => {
     const station = createFolder(db, '駅');
     const transfer = createFolder(db, '乗り換え', undefined, 'ja', station.id);
     createCard(db, { term: '駅前', folderId: station.id }, T0);
     createCard(db, { term: '乗車', folderId: transfer.id }, T0);
-    await openToday();
-    await press('Study 乗り換え');
+    await openToday(`/folder/${transfer.id}`);
+    await press('Study');
     expect(within(front()!).getByText('乗車')).toBeOnTheScreen();
-    await press('Show answer');
-    await answer('Good');
-    expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
-  });
-
-  test('tapping a folder starts studying just that folder', async () => {
-    const station = createFolder(db, '駅');
-    createCard(db, { term: '改札', folderId: station.id });
-    createCard(db, { term: 'カメラ' });
-    await openToday();
-    await press('Study 駅');
-    expect(screen).toHavePathname('/study/session');
-    expect(within(front()!).getByText('改札')).toBeOnTheScreen();
-    await press('Show answer');
-    await answer('Good');
-    expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
-  });
-
-  test('tapping the Inbox starts studying just the Inbox', async () => {
-    const station = createFolder(db, '駅');
-    createCard(db, { term: '改札', folderId: station.id });
-    createCard(db, { term: 'カメラ' });
-    await openToday();
-    await press('Study Inbox');
-    expect(within(front()!).getByText('カメラ')).toBeOnTheScreen();
     await press('Show answer');
     await answer('Good');
     expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
@@ -275,7 +206,7 @@ describe('a study session', () => {
 
     await press('Show answer');
     await answer('Good');
-    expect(screen.getByText('Done!')).toBeOnTheScreen();
+    expect(screen.getByText('Done for today!')).toBeOnTheScreen();
     expect(screen.getByText('You went through 2 cards.')).toBeOnTheScreen();
 
     await press('Close');
@@ -363,8 +294,9 @@ describe('answering (Again / Hard / Good / Easy)', () => {
 
   test('the back of the card says which try this is', async () => {
     const card = addKaisatsu();
-    gradeCard(db, card.id, 'again');
-    gradeCard(db, card.id, 'good');
+    // Two tries on an earlier day (words studied today are done for today).
+    gradeCard(db, card.id, 'again', new Date(Date.now() - 3 * DAY));
+    gradeCard(db, card.id, 'good', new Date(Date.now() - 3 * DAY + 60_000));
     await startStudying();
     await press('Show answer');
     expect(screen.getByTestId('try-number')).toHaveTextContent('Try 3');
@@ -377,7 +309,7 @@ describe('answering (Again / Hard / Good / Easy)', () => {
     await answer('Hard');
     expect(getProgress(db, card.id).reps).toBe(1);
     expect(countReviewLogs(db, card.id)).toBe(1);
-    expect(screen.getByText('Done!')).toBeOnTheScreen();
+    expect(screen.getByText('Done for today!')).toBeOnTheScreen();
   });
 
   test('closing mid-session keeps the answers already given', async () => {
@@ -426,9 +358,10 @@ describe('the card screen shows how often the card was tried', () => {
 
 describe('today’s cards (4.4)', () => {
   /** Answers a card so it is not due again until a later day. */
+  /** A word learned on an earlier day and not due for a while. */
   const learnedAway = (term: string) => {
     const card = createCard(db, { term }, T0);
-    gradeCard(db, card.id, 'easy');
+    gradeCard(db, card.id, 'easy', new Date(Date.now() - DAY));
     return card;
   };
 
@@ -449,28 +382,42 @@ describe('today’s cards (4.4)', () => {
     expect(screen.getByText('You went through 2 cards.')).toBeOnTheScreen();
   });
 
-  test('a card answered "Easy" still comes in the next session, after today’s cards', async () => {
+  test("today's list is only today's words; a known word not due waits for extra practice", async () => {
     learnedAway('改札');
     createCard(db, { term: '駅' }, T1);
     await startStudying();
-    expect(within(front()!).getByText('駅')).toBeOnTheScreen(); // due today: first
+    expect(within(front()!).getByText('駅')).toBeOnTheScreen();
     await press('Show answer');
     await answer('Good');
-    expect(within(front()!).getByText('改札')).toBeOnTheScreen(); // not due, still there
-    await press('Show answer');
-    await answer('Good');
-    expect(screen.getByText('You went through 2 cards.')).toBeOnTheScreen();
+    expect(screen.getByText('Done for today!')).toBeOnTheScreen();
+    expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
+    await press('Extra practice');
+    expect(within(front()!).getByText('改札')).toBeOnTheScreen();
   });
 
-  test('with nothing due, Today says so and Start studying still goes through every card', async () => {
+  test('with nothing due, Today says the day is done and offers extra practice', async () => {
     learnedAway('改札');
     await openToday();
-    expect(screen.getByText(/All caught up for today/)).toBeOnTheScreen();
-    await press('Start studying');
+    expect(screen.getByTestId('today-left')).toHaveTextContent('Done for today');
+    expect(screen.queryByRole('button', { name: /studying/ })).toBeNull();
+    await press('Extra practice');
     expect(within(front()!).getByText('改札')).toBeOnTheScreen();
     await press('Show answer');
     await answer('Good');
     expect(getProgress(db, getCardId('改札')).reps).toBe(2); // every answer counts
+    expect(screen.getByText('Done!')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Practice more' })).toBeOnTheScreen();
+  });
+
+  test('extra practice never brings new words, and says when there is nothing to practice', async () => {
+    createCard(db, { term: '改札' }, T0);
+    await startStudying();
+    await press('Show answer');
+    await answer('Easy');
+    await press('Extra practice');
+    // 改札 was studied today and nothing else is known yet.
+    expect(front()).toBeNull();
+    expect(screen.getByText('Nothing to practice yet')).toBeOnTheScreen();
   });
 
   test('a folder with nothing due still studies its cards', async () => {
@@ -478,26 +425,27 @@ describe('today’s cards (4.4)', () => {
     const card = createCard(db, { term: '改札', folderId: station.id }, T0);
     gradeCard(db, card.id, 'easy');
     createCard(db, { term: 'カメラ' }, T0); // in the Inbox, not part of this folder
-    await openToday();
-    await press('Study 駅');
+    await openToday(`/folder/${station.id}`);
+    await press('Study');
     expect(within(front()!).getByText('改札')).toBeOnTheScreen();
     await press('Show answer');
     await answer('Good');
     expect(screen.getByText('You went through 1 card.')).toBeOnTheScreen();
   });
 
-  test('the number next to each place is its card count, and studying does not lower it', async () => {
-    const station = createFolder(db, '駅');
-    createCard(db, { term: '改札', folderId: station.id }, T0);
-    createCard(db, { term: 'ホーム', folderId: station.id }, T1);
+  test('studying moves a word from left to studied on Today right away', async () => {
+    createCard(db, { term: '改札' }, T0);
+    createCard(db, { term: 'ホーム' }, T1);
     await openToday();
-    const countOf = (name: string) =>
-      within(screen.getByRole('button', { name: `Study ${name}` })).getByText(/^\d+$/);
-    expect(countOf('駅')).toHaveTextContent('2');
     gradeCard(db, getCardId('改札'), 'easy');
-    await databaseChanged('review_states');
-    expect(screen.getByText('1 card to study today')).toBeOnTheScreen(); // today's list shrinks
-    expect(countOf('駅')).toHaveTextContent('2'); // the folder still has 2 cards
+    await databaseChanged('review_logs');
+    expect(screen.getByTestId('today-progress')).toHaveTextContent('1/2');
+    expect(screen.getByRole('progressbar', { name: '1 of 2 words studied today' })).toHaveProp(
+      'accessibilityValue',
+      { min: 0, max: 2, now: 1 }, // the ring is half full
+    );
+    expect(screen.getByTestId('today-left')).toHaveTextContent('1 word left today');
+    expect(screen.getByRole('button', { name: 'Continue studying' })).toBeOnTheScreen();
   });
 });
 
@@ -505,27 +453,39 @@ function getCardId(term: string): string {
   return (sqlite.prepare('SELECT id FROM cards WHERE term = ?').get(term) as { id: string }).id;
 }
 
-describe('studying the same cards again the same day', () => {
-  test('Start studying includes cards already studied today', async () => {
+describe('studying the same day again (unified study)', () => {
+  test('words studied today are done for today: not on the list again', async () => {
     const card = createCard(db, { term: '改札' }, T0);
-    gradeCard(db, card.id, 'easy'); // studied today, not due for days
-    await startStudying();
-    expect(within(front()!).getByText('改札')).toBeOnTheScreen();
+    gradeCard(db, card.id, 'again'); // studied today; due again in minutes
+    await openToday();
+    expect(screen.getByTestId('today-left')).toHaveTextContent('Done for today');
+    expect(
+      screen.getByRole('progressbar', { name: '1 of 1 words studied today' }),
+    ).toBeOnTheScreen();
   });
 
-  test('after a session, "Study again" starts another round right away', async () => {
-    createCard(db, { term: '改札' }, T0);
-    await startStudying();
-    await press('Show answer');
-    await answer('Easy');
-    expect(screen.getByText('Done!')).toBeOnTheScreen();
-    await press('Study again');
-    expect(within(front()!).getByText('改札')).toBeOnTheScreen();
+  test('after the list, "Practice more" starts another round of extra practice', async () => {
+    learnedAwayWord('改札');
+    learnedAwayWord('駅');
+    await openToday();
+    await press('Extra practice');
     await press('Show answer');
     await answer('Good');
-    expect(getProgress(db, getCardId('改札')).reps).toBe(2); // both rounds count as tries
+    await press('Show answer');
+    await answer('Good');
+    expect(screen.getByText('Done!')).toBeOnTheScreen();
+    await press('Practice more');
+    // Both were practised today: nothing left for another round.
+    expect(screen.getByText('Nothing to practice yet')).toBeOnTheScreen();
   });
 });
+
+/** A word learned on an earlier day and not due for a while. */
+function learnedAwayWord(term: string) {
+  const card = createCard(db, { term }, T0);
+  gradeCard(db, card.id, 'easy', new Date(Date.now() - DAY));
+  return card;
+}
 
 describe('reading aloud and haptics (4.6)', () => {
   const said = () => jest.mocked(Speech.speak).mock.calls.map(([text, o]) => [text, o?.language]);
@@ -604,9 +564,9 @@ describe('Today: streak and progress (4.7)', () => {
     createCard(db, { term: '駅' }, T1);
     await openToday();
     expect(screen.getByTestId('streak')).toHaveTextContent(/Study today to start a streak$/);
-    expect(screen.getByTestId('studied-today')).toHaveTextContent('0studied today');
-    expect(screen.getByTestId('learned')).toHaveTextContent('0 / 2learned');
-    expect(screen.getByTestId('due-breakdown')).toHaveTextContent('0 to review · 2 new');
+    expect(screen.getByTestId('today-progress')).toHaveTextContent('0/2');
+    expect(screen.getByTestId('library-learned')).toHaveTextContent('0 of 2 words learned');
+    expect(screen.getByTestId('today-left')).toHaveTextContent('2 words left today');
   });
 
   test('yesterday’s study keeps the streak, with a nudge to study today', async () => {
@@ -627,7 +587,9 @@ describe('Today: streak and progress (4.7)', () => {
     await databaseChanged('review_logs');
     expect(screen.getByTestId('streak')).toHaveTextContent(/2-day streak$/);
     expect(screen.queryByText('Study today to keep it going')).toBeNull();
-    expect(screen.getByTestId('studied-today')).toHaveTextContent('1studied today');
+    // The day's one word is done: a check mark, and the ring says 1 of 1.
+    expect(screen.getByRole('progressbar', { name: '1 of 1 words studied today' })).toBeOnTheScreen();
+    expect(screen.getByTestId('today-left')).toHaveTextContent('Done for today');
   });
 });
 

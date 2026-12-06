@@ -9,13 +9,17 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import TodayTab from '@/app/(tabs)/index';
 import StudySessionScreen from '@/app/study/session';
-import { databaseChanged } from '@/db/testChangeListeners';
 import { createTestDrizzle } from '@/db/testDb';
 import type { Db } from '@/db/types';
 import { createCard } from '@/features/cards/cardService';
-import { getSettings, setLearningLanguage } from '@/features/settings/settingsService';
+import {
+  getSettings,
+  setLearningLanguage,
+  setSessionMinutes,
+} from '@/features/settings/settingsService';
 
 import { countReviewLogs } from './reviewStateRepository';
+import { saveSessionProgress } from './studySessionService';
 import '@/lib/i18n';
 
 const mockDb: { current?: Db } = {};
@@ -67,34 +71,32 @@ function addCards(...terms: string[]) {
   return terms.map((term, i) => createCard(db, { term }, new Date(T0.getTime() + i * MIN)));
 }
 
-const choose = async (label: string) => {
-  await fireEvent.press(screen.getByRole('radio', { name: label }));
-  await databaseChanged('app_settings');
-};
+/** The session length, as chosen in Settings (before Today opens). */
+const choose = (minutes: 3 | null) => setSessionMinutes(db, minutes);
 
 describe('session length', () => {
-  test('5 minutes is chosen until the learner picks another; the choice is remembered', async () => {
+  test('"Until done" until the learner picks a length in Settings; Today has no length picker', async () => {
     addCards('改札');
     await openApp();
-    expect(screen.getByRole('radio', { name: '5 min' })).toBeSelected();
-    await choose('10 min');
-    expect(screen.getByRole('radio', { name: '10 min' })).toBeSelected();
-    expect(screen.getByRole('radio', { name: '5 min' })).not.toBeSelected();
-    expect(getSettings(db).sessionMinutes).toBe(10);
+    expect(getSettings(db).sessionMinutes).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    await press('Start studying');
+    expect(screen.queryByTestId('time-left')).toBeNull();
   });
 
   test('the session counts down from the chosen length', async () => {
     addCards('改札');
+    choose(3);
     await openApp();
-    await choose('3 min');
     await press('Start studying');
     expect(screen.getByTestId('time-left')).toHaveTextContent('3:00');
   });
 
-  test('"No limit" shows no countdown and never stops the session', async () => {
+  test('"Until done" shows no countdown and never stops the session', async () => {
     addCards('改札', '駅');
+    choose(3);
+    choose(null);
     await openApp();
-    await choose('No limit');
     await press('Start studying');
     expect(screen.queryByTestId('time-left')).toBeNull();
     later(60 * MIN);
@@ -106,8 +108,8 @@ describe('session length', () => {
 describe('when time is up', () => {
   test('the card on screen is finished first, then the time-up screen', async () => {
     addCards('改札', '駅', 'ホーム');
+    choose(3);
     await openApp();
-    await choose('3 min');
     await press('Start studying');
     await answerCard();
     later(3 * MIN); // time runs out while 駅 is showing
@@ -119,8 +121,8 @@ describe('when time is up', () => {
 
   test('before the time is up, the session goes on', async () => {
     addCards('改札', '駅');
+    choose(3);
     await openApp();
-    await choose('3 min');
     await press('Start studying');
     later(3 * MIN - 1000);
     await answerCard();
@@ -129,8 +131,8 @@ describe('when time is up', () => {
 
   test('"Keep going" continues with the next card and no limit', async () => {
     addCards('改札', '駅', 'ホーム');
+    choose(3);
     await openApp();
-    await choose('3 min');
     await press('Start studying');
     later(4 * MIN);
     await answerCard();
@@ -149,8 +151,8 @@ describe('when time is up', () => {
       return { remove: () => {} };
     });
     addCards('改札', '駅', 'ホーム');
+    choose(3);
     await openApp();
-    await choose('3 min');
     await press('Start studying');
     later(MIN);
     await act(async () => onChange('background')); // phone in the pocket for 20 minutes
@@ -172,16 +174,15 @@ describe('resuming after an interruption', () => {
     await openApp();
   }
 
-  test('Today offers to continue, with the cards left', async () => {
+  test('Today offers to continue, with the words left', async () => {
     await studyOneThenGetInterrupted();
-    const banner = screen.getByTestId('resume-banner');
-    expect(within(banner).getByText('Continue where you left off')).toBeOnTheScreen();
-    expect(within(banner).getByText('2 cards left')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Continue studying' })).toBeOnTheScreen();
+    expect(screen.getByTestId('today-left')).toHaveTextContent('2 words left today');
   });
 
   test('Continue picks up at the next card, and the first answer is not repeated', async () => {
     await studyOneThenGetInterrupted();
-    await press('Continue');
+    await press('Continue studying');
     expect(cardOnScreen()).toBe('駅');
     expect(screen.getByText('2 / 3')).toBeOnTheScreen();
     await answerCard();
@@ -193,21 +194,14 @@ describe('resuming after an interruption', () => {
 
   test('a resumed session keeps the time already used', async () => {
     addCards('改札', '駅', 'ホーム');
+    choose(3);
     await openApp();
-    await choose('3 min');
     await press('Start studying');
     later(2 * MIN);
     await answerCard();
     await openApp();
-    await press('Continue');
+    await press('Continue studying');
     expect(screen.getByTestId('time-left')).toHaveTextContent('1:00');
-  });
-
-  test('Discard removes the offer', async () => {
-    await studyOneThenGetInterrupted();
-    await press('Discard');
-    await databaseChanged('study_sessions');
-    expect(screen.queryByTestId('resume-banner')).toBeNull();
   });
 
   test('closing mid-session on purpose leaves nothing to continue', async () => {
@@ -217,7 +211,9 @@ describe('resuming after an interruption', () => {
     await answerCard();
     await press('Close');
     await openApp();
-    expect(screen.queryByTestId('resume-banner')).toBeNull();
+    // Nothing to resume: Continue starts a fresh session with only the word left.
+    await press('Continue studying');
+    expect(screen.getByText('1 / 1')).toBeOnTheScreen();
   });
 
   test('a finished session leaves nothing to continue, even if the app is closed on the finish screen', async () => {
@@ -225,9 +221,9 @@ describe('resuming after an interruption', () => {
     await openApp();
     await press('Start studying');
     await answerCard('Easy');
-    expect(screen.getByText('Done!')).toBeOnTheScreen();
+    expect(screen.getByText('Done for today!')).toBeOnTheScreen();
     await openApp(); // app closed without tapping Close
-    expect(screen.queryByTestId('resume-banner')).toBeNull();
+    expect(screen.getByTestId('today-left')).toHaveTextContent('Done for today');
     // Recorded as ended when the last card was answered (used for the day's stats later).
     expect(
       sqlite.prepare('SELECT ended_at IS NOT NULL AS ended FROM study_sessions').all(),
@@ -236,14 +232,51 @@ describe('resuming after an interruption', () => {
 
   test('time up: closing the app on the time-up screen leaves nothing to continue', async () => {
     addCards('改札', '駅');
+    choose(3);
     await openApp();
-    await choose('3 min');
     await press('Start studying');
     later(4 * MIN);
     await answerCard();
     expect(screen.getByText("Time's up!")).toBeOnTheScreen();
     await openApp();
-    expect(screen.queryByTestId('resume-banner')).toBeNull();
+    await press('Continue studying');
+    expect(screen.getByText('1 / 1')).toBeOnTheScreen(); // fresh: only 駅 is left
+  });
+
+  test("an interrupted folder session is not resumed from Today: today's list starts", async () => {
+    const [a] = addCards('改札', '駅', 'ホーム');
+    saveSessionProgress(
+      db,
+      {
+        id: 'folder-session',
+        language: 'ja',
+        scope: { kind: 'folder', folderId: null },
+        mode: 'due',
+        purpose: 'study',
+        planId: null,
+        timeLimitSec: null,
+        startedAt: new Date(mockClock.ms),
+        cardIds: [a.id],
+        position: 0,
+        elapsedMs: 0,
+      },
+      false,
+      new Date(mockClock.ms),
+    );
+    await openApp();
+    await press('Start studying');
+    expect(screen.getByText('1 / 3')).toBeOnTheScreen();
+  });
+
+  test('a word answered "Again" and then interrupted is continued, not "done for today"', async () => {
+    addCards('改札');
+    await openApp();
+    await press('Start studying');
+    await answerCard('Again');
+    await openApp();
+    expect(screen.queryByText('Done for today')).toBeNull();
+    await press('Continue studying');
+    expect(cardOnScreen()).toBe('改札');
   });
 
   test('a session not even answered once is not offered', async () => {
@@ -251,13 +284,15 @@ describe('resuming after an interruption', () => {
     await openApp();
     await press('Start studying');
     await openApp();
-    expect(screen.queryByTestId('resume-banner')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start studying' })).toBeOnTheScreen();
   });
 
   test('the next day the old session is not offered', async () => {
     await studyOneThenGetInterrupted();
     later(24 * 60 * MIN);
     await openApp();
-    expect(screen.queryByTestId('resume-banner')).toBeNull();
+    // A new day: yesterday's session is not resumed; today's list starts fresh.
+    await press('Start studying');
+    expect(screen.getByText(/^1 \/ \d+$/)).toBeOnTheScreen();
   });
 });

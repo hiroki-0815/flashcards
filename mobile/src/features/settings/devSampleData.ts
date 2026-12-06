@@ -182,7 +182,8 @@ const HISTORY: ReviewGrade[][] = [
   ['good', 'again', 'good'],
   ['easy', 'good', 'good'],
   ['good', 'good', 'again'],
-  ['good', 'hard', 'good'],
+  // Yesterday ends with "Again" for some words: they are due again today.
+  ['good', 'hard', 'again'],
 ];
 
 /**

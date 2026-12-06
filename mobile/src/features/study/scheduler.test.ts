@@ -240,7 +240,9 @@ describe('predicted recall and early reviews (Phase 7B P5)', () => {
     expect(early.stability).toBeGreaterThanOrEqual(progress.stability);
     expect(early.due.getTime()).toBeGreaterThan(halfway.getTime());
     expect(early.lapses).toBe(progress.lapses);
-    expect(predictRecall(early, progress.due)).toBeGreaterThan(predictRecall(progress, progress.due));
+    expect(predictRecall(early, progress.due)).toBeGreaterThan(
+      predictRecall(progress, progress.due),
+    );
   });
 
   test('an early review gains less than one on time (spacing still matters)', () => {

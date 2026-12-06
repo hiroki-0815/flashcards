@@ -5,7 +5,8 @@ import { newId } from '@/db/ids';
 import type { LearningLanguage, PlanStatus } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { getFolder } from '@/features/library/folderService';
-import { NEW_CARDS_PER_DAY, startOfLocalDay } from '@/features/study/queue';
+import { NEW_WORDS_PER_DAY } from '@/features/study/dailyPlan';
+import { startOfLocalDay } from '@/features/study/queue';
 import {
   listCardsFirstStudiedSince,
   listCardsWithProgress,
@@ -118,7 +119,11 @@ function placeOf(db: Db, scope: StudyScope): GoalPlace {
 }
 
 /** The cards of all places, each once (a deleted folder has none). */
-export function cardsOf(db: Db, language: LearningLanguage, scopes: StudyScope[]): CardWithProgress[] {
+export function cardsOf(
+  db: Db,
+  language: LearningLanguage,
+  scopes: StudyScope[],
+): CardWithProgress[] {
   const byId = new Map<string, CardWithProgress>();
   for (const scope of scopes) {
     for (const row of listCardsWithProgress(db, language, scopeFolders(db, scope))) {
@@ -128,7 +133,12 @@ export function cardsOf(db: Db, language: LearningLanguage, scopes: StudyScope[]
   return [...byId.values()];
 }
 
-export function countsFor(db: Db, language: LearningLanguage, scopes: StudyScope[], now: Date): GoalCounts {
+export function countsFor(
+  db: Db,
+  language: LearningLanguage,
+  scopes: StudyScope[],
+  now: Date,
+): GoalCounts {
   const rows = cardsOf(db, language, scopes);
   const firstToday = listCardsFirstStudiedSince(db, language, startOfLocalDay(now));
   return {
@@ -185,7 +195,11 @@ export function saveGoal(
     const planId = current?.id ?? newId();
     if (current) updatePlan(tx, planId, fields);
     else insertPlan(tx, { id: planId, language, ...fields, createdAt: now });
-    replacePlanTargets(tx, planId, input.scopes.map((scope) => toTarget(planId, scope, now)));
+    replacePlanTargets(
+      tx,
+      planId,
+      input.scopes.map((scope) => toTarget(planId, scope, now)),
+    );
     return planId;
   });
   return toGoal(db, findCurrentPlan(db, language)!) ?? { ...fields, id, scopes: input.scopes };
@@ -194,7 +208,8 @@ export function saveGoal(
 /** Pauses the goal: no daily target or reminders; FSRS reviews go on as usual. */
 export function pauseGoal(db: Db, language: LearningLanguage, now: Date = new Date()) {
   const current = findCurrentPlan(db, language);
-  if (current?.status === 'active') updatePlan(db, current.id, { status: 'paused', updatedAt: now });
+  if (current?.status === 'active')
+    updatePlan(db, current.id, { status: 'paused', updatedAt: now });
 }
 
 /** Resumes a paused goal: what is left is spread over the days remaining, from today. */
@@ -232,11 +247,26 @@ export function getGoalProgress(
   };
 }
 
-/** How many new cards today may bring per language: the usual limit, or more if an active goal needs it. */
+/**
+ * Whether an active goal shapes today's study: active (not paused), its deadline not passed,
+ * and at least one of its places still there.
+ */
+export function goalShapesToday(progress: GoalProgress | null): progress is GoalProgress {
+  return (
+    progress !== null &&
+    progress.goal.status === 'active' &&
+    progress.plan.status !== 'ended' &&
+    !progress.placesGone
+  );
+}
+
+/**
+ * How many new words today brings per language (unified study): an active goal's daily
+ * share, else the usual NEW_WORDS_PER_DAY. Today's list and folder sessions share it.
+ */
 export function newCardsPerDay(db: Db, language: LearningLanguage, now: Date = new Date()): number {
   const progress = getGoalProgress(db, language, now);
-  const goalNeeds = progress?.goal.status === 'active' ? progress.plan.dailyNew : 0;
-  return Math.max(NEW_CARDS_PER_DAY, goalNeeds);
+  return goalShapesToday(progress) ? progress.plan.dailyNew : NEW_WORDS_PER_DAY;
 }
 
 /** What a goal would ask per day, for the form's preview (saves nothing). */
