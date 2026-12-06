@@ -11,7 +11,8 @@ export const coach: JapaneseTranslation['coach'] = {
   askPlaces: '何を覚えたいですか？フォルダを1つ以上選んでください。',
   askDeadline: 'いつまでに覚えたいですか？',
   askMinutes: '1日に何分くらい学習できますか？',
-  recommendMinutes: 'いちばん忙しい日で約{{needed}}分かかるので、1日{{minutes}}分がおすすめです。',
+  recommendMinutes:
+    '学習量が多い日でも約{{needed}}分で終わる見込みです。1日{{minutes}}分の学習がおすすめです。',
   minutesRecommended: '{{minutes}}分（おすすめ）',
   askReminders:
     '学習のリマインダーを送りましょうか？時刻を3つまで選ぶか、「なし」を選んでください。',
