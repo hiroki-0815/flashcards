@@ -430,6 +430,19 @@ describe('typed answers (C4)', () => {
     coachSaid("I've updated your plan.");
   });
 
+  test('typing a folder name points to tapping; nothing is sent; tapping the folders works', async () => {
+    await openCoach();
+    await choosePlan();
+    await type('食べ物も入れて');
+    coachSaid(
+      'Folders are picked by tapping, not typing. To change them, tap the folders you chose above.',
+    );
+    expect(mockServer.calls).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId('plan-places'));
+    await act(async () => {});
+    expect(screen.getByRole('checkbox', { name: /^食べ物 · / })).toBeOnTheScreen();
+  });
+
   test('not understood: it says so, asks again, and the options still work', async () => {
     mockServer.answer = async () => ({ data: { change: {}, understood: false }, error: null });
     await toDeadline();

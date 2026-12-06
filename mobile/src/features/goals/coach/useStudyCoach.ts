@@ -12,7 +12,7 @@ import { supabase } from '@/lib/supabase';
 import { useGoalActions } from '../useGoals';
 import { useNotificationPermission } from '../useReminders';
 import { createCoachEngine } from './coachEngine';
-import { draftScopes } from './coachPlaces';
+import { draftScopes, LIBRARY_PLACE } from './coachPlaces';
 import { coachStep, currentAsk, initialCoachState, type CoachEvent } from './coachState';
 import { askingFor, readTyped } from './interpretTyped';
 
@@ -74,6 +74,7 @@ export function useStudyCoach() {
           asking,
           answers: state.answers,
           text,
+          placeNames: engine.places.filter((p) => p.id !== LIBRARY_PLACE).map((p) => p.name),
         });
         if ('notRead' in result) {
           send({ type: 'notUnderstood', text: text.trim(), reason: result.notRead });

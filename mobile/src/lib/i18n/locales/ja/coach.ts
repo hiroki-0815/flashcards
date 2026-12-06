@@ -43,6 +43,8 @@ export const coach: JapaneseTranslation['coach'] = {
   notUnderstood: 'すみません、うまく読み取れませんでした。選択肢をタップしても答えられます。',
   notReadOffline: 'オフラインなので、入力された答えを読み取れません。選択肢をタップしてください。',
   notReadBusy: 'いまは入力された答えを読み取れません。選択肢をタップしてください。',
+  notReadFolders:
+    'フォルダは入力ではなくタップで選びます。変更するには、上で選んだフォルダをタップしてください。',
   notReadRemindersOff:
     'このアプリの通知がオフなので、リマインダーを送れません。設定アプリでオンにするか、選択肢をタップしてください。',
   confirmed_other:

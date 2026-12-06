@@ -37,6 +37,7 @@ const KEYS: CoachKey[] = [
   'notReadOffline',
   'notReadBusy',
   'notReadRemindersOff',
+  'notReadFolders',
   'confirmed',
   'confirmedReviews',
 ];

@@ -102,6 +102,7 @@ export type CoachKey =
   | 'notReadOffline'
   | 'notReadBusy'
   | 'notReadRemindersOff'
+  | 'notReadFolders'
   | 'confirmed'
   | 'confirmedReviews';
 
@@ -134,14 +135,15 @@ export type CoachState = {
 /**
  * Why typed text gave no answer: `unclear` (nothing usable), `offline` (the AI can't be
  * reached), `busy` (the AI failed or the daily limit is used up), `remindersOff` (times typed,
- * but notifications are off).
+ * but notifications are off), `folders` (text about folders: they are picked by tapping).
  */
-export type NotReadReason = 'unclear' | 'offline' | 'busy' | 'remindersOff';
+export type NotReadReason = 'unclear' | 'offline' | 'busy' | 'remindersOff' | 'folders';
 const NOT_READ_KEY: Record<NotReadReason, CoachKey> = {
   unclear: 'notUnderstood',
   offline: 'notReadOffline',
   busy: 'notReadBusy',
   remindersOff: 'notReadRemindersOff',
+  folders: 'notReadFolders',
 };
 
 export type CoachEvent =

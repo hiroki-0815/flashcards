@@ -55,6 +55,8 @@ export const coach = {
   notUnderstood: "Sorry, I didn't quite get that. You can also tap an option.",
   notReadOffline: "I can't read typed answers while you're offline. Please tap an option.",
   notReadBusy: "I can't read typed answers right now. Please tap an option.",
+  notReadFolders:
+    'Folders are picked by tapping, not typing. To change them, tap the folders you chose above.',
   notReadRemindersOff:
     "Notifications are off for this app, so I can't remind you. You can turn them on in Settings, or tap an option.",
   confirmed_one:

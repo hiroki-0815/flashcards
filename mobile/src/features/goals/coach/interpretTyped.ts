@@ -1,6 +1,7 @@
 // Study Coach C4: reads a typed answer. Simple answers are read on the phone (coachParse.ts);
 // only text it can't read goes to the `interpret-goal` Edge Function
-// (docs/api/interpret-goal.md). Folders are never sent: they are picked with buttons.
+// (docs/api/interpret-goal.md). Folders are never sent: they are picked with buttons, and text
+// about folders gets a pointer to them instead of an AI call.
 import { callFunction, type FunctionCaller } from '@/features/account/callFunction';
 import { isAppError } from '@/lib/errors';
 import type { LearningLanguage } from '@/lib/languages';
@@ -22,6 +23,27 @@ export function askingFor(ask: CoachAsk | null): Asking | null {
 
 export type TypedResult = { change: CoachChange } | { notRead: NotReadReason };
 
+/** Words that mean the learner is talking about folders (compared without width or case). */
+const FOLDER_WORDS = ['folder', 'フォルダ', 'inbox', '未整理', '受信箱'];
+/** Shorter folder names (駅) are too likely to appear in other answers to count. */
+const MIN_NAME_LENGTH = 2;
+
+const fold = (text: string) => text.normalize('NFKC').toLowerCase();
+
+/**
+ * Whether typed text is about folders: it names one of the learner's places (each part of a
+ * path, "Travel / 駅前") or says "folder". Folders are picked by tapping, so such text gets a
+ * pointer to the folder answer instead of going to the AI (folder names stay on the phone).
+ */
+export function mentionsFolders(text: string, placeNames: readonly string[]): boolean {
+  const folded = fold(text);
+  const names = placeNames
+    .flatMap((name) => name.split(' / '))
+    .map((name) => fold(name.trim()))
+    .filter((name) => name.length >= MIN_NAME_LENGTH);
+  return [...FOLDER_WORDS, ...names].some((word) => folded.includes(word));
+}
+
 type ServerAnswer = { change?: CoachChange; understood?: boolean };
 
 /** Only the server's own fields, and never folders (even if a server sent some). */
@@ -42,6 +64,8 @@ export async function readTyped(
     asking: Asking;
     answers: CoachAnswers;
     text: string;
+    /** The Inbox and folders the learner can pick (not "All cards"). */
+    placeNames?: readonly string[];
   },
 ): Promise<TypedResult> {
   const text = input.text.trim();
@@ -51,6 +75,7 @@ export async function readTyped(
     const local = parseAnswer(input.asking, text, input.today);
     if (local) return { change: local };
   }
+  if (mentionsFolders(text, input.placeNames ?? [])) return { notRead: 'folders' };
   const { deadline, minutes, reminderTimes } = input.answers;
   const known = {
     ...(deadline !== undefined ? { deadline } : {}),

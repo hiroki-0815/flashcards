@@ -5,7 +5,7 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 
 import type { FunctionCaller } from '@/features/account/callFunction';
 
-import { askingFor, readTyped } from './interpretTyped';
+import { askingFor, mentionsFolders, readTyped } from './interpretTyped';
 
 const TODAY = '2026-12-05';
 const calls: { name: string; body: Record<string, unknown> }[] = [];
@@ -34,6 +34,7 @@ beforeEach(() => {
   respond = async () => ({ data: { change: {}, understood: false }, error: null });
 });
 
+const PLACES = ['未整理', 'Travel', 'Travel / 駅前', '駅'];
 const read = (asking: Parameters<typeof readTyped>[1]['asking'], text: string, answers = {}) =>
   readTyped(client, {
     language: 'ja',
@@ -41,6 +42,7 @@ const read = (asking: Parameters<typeof readTyped>[1]['asking'], text: string, a
     asking,
     answers: { finalCheck: false, ...answers },
     text,
+    placeNames: PLACES,
   });
 
 test('a simple answer to the open question is read on the phone: no AI call', async () => {
@@ -142,4 +144,30 @@ test('typing is offered for dates, minutes, times and the plan; not for folders 
   expect(askingFor({ kind: 'start' })).toBeNull();
   expect(askingFor({ kind: 'addCards' })).toBeNull();
   expect(askingFor(null)).toBeNull();
+});
+
+test('text naming a folder gets a pointer to tapping, and is not sent to the AI', async () => {
+  expect(await read('plan', '駅前のカードだけにして')).toEqual({ notRead: 'folders' });
+  expect(await read('plan', 'travelも入れて')).toEqual({ notRead: 'folders' }); // case
+  expect(await read('plan', 'ＴＲＡＶＥＬにして')).toEqual({ notRead: 'folders' }); // full width
+  expect(await read('minutes', '未整理を毎日やる')).toEqual({ notRead: 'folders' });
+  expect(calls).toHaveLength(0);
+});
+
+test('saying "folder" (in either language) gets the pointer too', async () => {
+  for (const text of ['別のフォルダにしたい', 'change the folder', 'Inbox only', '受信箱だけ']) {
+    expect(await read('plan', text)).toEqual({ notRead: 'folders' });
+  }
+  expect(calls).toHaveLength(0);
+});
+
+test('a one-letter folder name (駅) is not enough: such text still goes to the AI', async () => {
+  await read('plan', '駅で毎日15分にして');
+  expect(calls).toHaveLength(1);
+});
+
+test('folder names are matched by each part of a path, and "All cards" is not a folder', () => {
+  expect(mentionsFolders('駅前だけ', ['Travel / 駅前'])).toBe(true);
+  expect(mentionsFolders('毎日20分', ['Travel / 駅前'])).toBe(false);
+  expect(mentionsFolders('全部で20分', [])).toBe(false);
 });

@@ -374,11 +374,12 @@ describe('the end', () => {
     });
   });
 
-  test('it says why typed text was not read: offline, busy, notifications off', () => {
+  test('it says why typed text was not read: offline, busy, notifications off, folders', () => {
     const cases = [
       ['offline', 'notReadOffline'],
       ['busy', 'notReadBusy'],
       ['remindersOff', 'notReadRemindersOff'],
+      ['folders', 'notReadFolders'],
     ] as const;
     for (const [reason, key] of cases) {
       const state = run(START, STATION, { type: 'notUnderstood', text: '来週', reason });

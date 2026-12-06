@@ -84,7 +84,9 @@ sequenceDiagram
 
 The typed text and the answers so far (dates, minutes, times) are sent to Google to read the
 text (the only place they go); folder names and card content never are. None of it is logged: logs hold
-function name, status, error code and duration only. Gemini's free tier may use requests to
+function name, status, error code and duration only. The app does not send text that names
+one of the learner's folders (two or more characters, ignoring width and case) or says "folder"
+(フォルダ, Inbox, 未整理, 受信箱): it answers on the phone that folders are picked by tapping. Gemini's free tier may use requests to
 improve Google's products; the paid tier does not.
 
 ## Model
