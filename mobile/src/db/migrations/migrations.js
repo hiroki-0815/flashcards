@@ -14,6 +14,8 @@ import m0009 from './0009_move_goals_to_plans.sql';
 import m0010 from './0010_session_purpose.sql';
 import m0011 from './0011_hot_la_nuit.sql';
 import m0012 from './0012_natural_molly_hayes.sql';
+import m0013 from './0013_motionless_raider.sql';
+import m0014 from './0014_public_titanium_man.sql';
 
   export default {
     journal,
@@ -30,7 +32,9 @@ m0008,
 m0009,
 m0010,
 m0011,
-m0012
+m0012,
+m0013,
+m0014
     }
   }
   

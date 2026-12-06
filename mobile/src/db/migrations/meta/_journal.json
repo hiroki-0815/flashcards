@@ -92,6 +92,20 @@
       "when": 1796547270887,
       "tag": "0012_natural_molly_hayes",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796553268421,
+      "tag": "0013_motionless_raider",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796553269319,
+      "tag": "0014_public_titanium_man",
+      "breakpoints": true
     }
   ]
 }

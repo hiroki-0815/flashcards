@@ -76,8 +76,8 @@ export type GoalStatus =
   | 'behind';
 
 export type GoalPlan = {
-  /** Days left including today; 0 once the deadline has passed. */
-  daysLeft: number;
+  /** Days left including today; 0 once the deadline has passed. Null: no deadline (adaptive). */
+  daysLeft: number | null;
   /** New cards to start today (the rest spread evenly over the days for new cards). */
   dailyNew: number;
   /** New cards started today. */

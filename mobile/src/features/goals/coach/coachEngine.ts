@@ -144,8 +144,10 @@ export function createCoachEngine(
         busiestMinutes: preview.busiestMinutes,
         overdueReviews: preview.overdue.reviews,
         overdueMinutes: preview.overdue.minutes,
-        fits: fit.fits,
-        minutesNeeded: fit.fits ? null : fit.minutesNeeded,
+        // A chosen journey keeps the minutes by design (adaptive: reviews first, new words as
+        // room allows); its plan card moves to that forecast with the coach's next step.
+        fits: fit.fits || answers.journey != null,
+        minutesNeeded: fit.fits || answers.journey ? null : fit.minutesNeeded,
         todayNew: first?.newCards ?? 0,
         todayMinutes: (first?.minutes ?? 0) + preview.overdue.minutes,
         words: preview.total,

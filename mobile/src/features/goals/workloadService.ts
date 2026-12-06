@@ -4,10 +4,20 @@ import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { getDesiredRetention } from '@/features/settings/settingsService';
 
+import { startOfLocalDay } from '@/features/study/queue';
+
+import { forecastAdaptive, type AdaptiveForecast } from './adaptivePlan';
 import { toDayKey, type DayKey } from './goalPlan';
 import { listAnswersSince, listStartedProgress } from './goalRepository';
-import { cardsOf, countsForGoal, getGoal, previewDailyNew, type GoalCards } from './goalService';
-import { checkFeasibility, type Feasibility } from './feasibility';
+import {
+  cardsOf,
+  countsForGoal,
+  getGoal,
+  previewDailyNew,
+  type GoalCards,
+  type StudyGoal,
+} from './goalService';
+import { checkFeasibility, MAX_GOAL_DAYS, type Feasibility } from './feasibility';
 import {
   estimatePace,
   forecastWorkload,
@@ -21,6 +31,13 @@ import {
 const PACE_DAYS = 30;
 
 type GoalShape = GoalCards & { deadline: DayKey; startedOn?: DayKey };
+
+/** Every started card's progress (all goals and folders: their reviews share the day). */
+function startedProgress(db: Db, language: LearningLanguage) {
+  return listStartedProgress(db, language).map(
+    ({ cardId: _cardId, updatedAt: _updatedAt, ...progress }) => progress,
+  );
+}
 
 /** How fast this learner studies, from the last 30 days of answers. */
 export function learnerPace(db: Db, language: LearningLanguage, now: Date): Pace {
@@ -36,9 +53,7 @@ export function workloadInput(
   now: Date,
 ): WorkloadInput {
   const counts = countsForGoal(db, language, goal, now);
-  const started = listStartedProgress(db, language).map(
-    ({ cardId: _cardId, updatedAt: _updatedAt, ...progress }) => progress,
-  );
+  const started = startedProgress(db, language);
   return {
     now,
     startedOn: goal.startedOn ?? toDayKey(now),
@@ -74,6 +89,67 @@ export function checkGoal(
   return checkFeasibility(workloadInput(db, language, goal, now), goal.minutesPerDay);
 }
 
+/**
+ * An adaptive goal's plan from now (see adaptivePlan.ts): a year ahead, with today's answers
+ * so far counted against today's time. Reads only.
+ */
+export function forecastAdaptiveGoal(
+  db: Db,
+  language: LearningLanguage,
+  goal: GoalCards & { minutesPerDay: number },
+  now: Date = new Date(),
+): AdaptiveForecast {
+  return forecastAdaptive({
+    now,
+    started: startedProgress(db, language),
+    notStarted: countsForGoal(db, language, goal, now).notStarted,
+    answeredToday: listAnswersSince(db, language, startOfLocalDay(now)).length,
+    minutesPerDay: goal.minutesPerDay,
+    pace: learnerPace(db, language, now),
+    retention: getDesiredRetention(db),
+    horizon: MAX_GOAL_DAYS,
+  });
+}
+
+/**
+ * An adaptive plan's days as a workload forecast (for the schedule chart and reminders):
+ * reviews that wait are part of the days, so nothing is overdue on top.
+ */
+export function adaptiveAsWorkload(forecast: AdaptiveForecast): WorkloadForecast {
+  const days: DayForecast[] = forecast.days.map((d) => ({
+    day: d.day,
+    newCards: d.newWords,
+    reviews: d.reviews,
+    answers: d.reviewAnswers,
+    minutes: d.minutes,
+  }));
+  return {
+    days,
+    totalMinutes: days.reduce((sum, d) => sum + d.minutes, 0),
+    busiest: days.reduce<DayForecast | null>(
+      (most, d) => (most === null || d.minutes > most.minutes ? d : most),
+      null,
+    ),
+    overdue: { reviews: 0, answers: 0, minutes: 0 },
+  };
+}
+
+/** A saved goal's forecast: to its deadline, or an adaptive goal's plan. */
+export function forecastSavedGoal(
+  db: Db,
+  language: LearningLanguage,
+  goal: StudyGoal,
+  now: Date = new Date(),
+): WorkloadForecast {
+  if (goal.deadline === null) {
+    // Adaptive goals always have minutes a day (see StudyGoal.milestoneOn).
+    return adaptiveAsWorkload(
+      forecastAdaptiveGoal(db, language, { ...goal, minutesPerDay: goal.minutesPerDay ?? 0 }, now),
+    );
+  }
+  return forecastGoal(db, language, { ...goal, deadline: goal.deadline }, now);
+}
+
 /** The forecast for the language's active goal, or null without one (or while paused). */
 export function getGoalWorkload(
   db: Db,
@@ -81,7 +157,7 @@ export function getGoalWorkload(
   now: Date = new Date(),
 ): WorkloadForecast | null {
   const goal = getGoal(db, language);
-  return goal?.status === 'active' ? forecastGoal(db, language, goal, now) : null;
+  return goal?.status === 'active' ? forecastSavedGoal(db, language, goal, now) : null;
 }
 
 /** Everything the goal form shows while the learner fills it in. */

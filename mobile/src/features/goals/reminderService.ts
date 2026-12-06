@@ -13,7 +13,7 @@ import {
 
 import { getGoalProgress } from './goalService';
 import { planReminders, REMINDER_ID_PREFIX, type PlannedReminder } from './reminders';
-import { forecastGoal } from './workloadService';
+import { forecastSavedGoal } from './workloadService';
 
 /** The reminders the goal needs from now (nothing scheduled). */
 export function getPlannedReminders(
@@ -29,7 +29,7 @@ export function getPlannedReminders(
     active: goal.status === 'active',
     deadline: goal.deadline,
     times: goal.reminderTimes,
-    forecast: forecastGoal(db, language, goal, now),
+    forecast: forecastSavedGoal(db, language, goal, now),
   });
 }
 

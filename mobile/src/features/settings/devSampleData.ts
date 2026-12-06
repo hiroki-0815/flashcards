@@ -503,6 +503,8 @@ const SAMPLES: Record<LearningLanguage, SampleFolder[]> = { ja: JAPANESE, en: EN
 const DAY = 24 * 60 * 60 * 1000;
 /** Time between sample answers in a sitting: a realistic pace (an earlier version used 1 min). */
 export const SAMPLE_ANSWER_MS = 10_000;
+/** Answers each sample word gets on its first day (an earlier version gave 1, too few). */
+export const FIRST_DAY_ANSWERS = 3;
 /**
  * Every sample folder holds at least this many words, for trying goals at scale. Real words
  * first, then numbered practice words ("動詞 41"), which stay new (no history).
@@ -583,15 +585,16 @@ export function loadSampleData(
   HISTORY.forEach((grades, d) => {
     const day = new Date(now.getTime() - (HISTORY.length - d) * DAY);
     day.setHours(8, 0, 0, 0);
-    studied.forEach((cardId, i) => {
-      // About 10 seconds an answer, as a learner studies (the app reads its pace from these).
-      gradeCard(
-        db,
-        cardId,
-        grades[i % grades.length],
-        new Date(day.getTime() + i * SAMPLE_ANSWER_MS),
-      );
-    });
+    // A word's first day takes a few answers (its learning steps come back in the session):
+    // the app reads the answers a new word takes from these.
+    const passes = d === 0 ? FIRST_DAY_ANSWERS : 1;
+    for (let pass = 0; pass < passes; pass++) {
+      studied.forEach((cardId, i) => {
+        // About 10 seconds an answer, as a learner studies (the app reads its pace from these).
+        const at = day.getTime() + (pass * studied.length + i) * SAMPLE_ANSWER_MS;
+        gradeCard(db, cardId, pass === 0 ? grades[i % grades.length] : 'good', new Date(at));
+      });
+    }
   });
   return added.length + practice;
 }

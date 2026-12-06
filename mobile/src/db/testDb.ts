@@ -101,9 +101,13 @@ function expoSqliteOnNode(sqlite: DatabaseSync) {
 /** Real Drizzle database (production driver + real migrations) for service/repository tests. */
 export async function createTestDrizzle(): Promise<{ db: Db; sqlite: DatabaseSync }> {
   const sqlite = await createTestDb();
+  return { db: drizzleFor(sqlite), sqlite };
+}
+
+/** The app's Drizzle database over an existing test database (e.g. one just upgraded). */
+export function drizzleFor(sqlite: DatabaseSync): Db {
   // The fake implements only what Drizzle's expo driver uses; the cast is limited to here.
-  const db = drizzle(expoSqliteOnNode(sqlite) as unknown as Parameters<typeof drizzle>[0], {
+  return drizzle(expoSqliteOnNode(sqlite) as unknown as Parameters<typeof drizzle>[0], {
     schema,
   });
-  return { db, sqlite };
 }

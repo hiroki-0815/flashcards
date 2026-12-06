@@ -1,21 +1,21 @@
-// Learning journeys (C9): keep every word the learner wanted, at their daily time. When a goal
-// does not fit by the chosen day, the journey's first step is that day (the words the plan
-// starts by then) and its finish is the earliest day every word fits; the whole engine (today's
-// list, top-ups, final check, reminders) runs on that finish. The finish is estimated again
-// at most once a day, before studying, and moves with real progress (earlier or later); the
-// chosen day, the words and all progress never change. Nothing here promises memorization:
-// "started" words are introduced, "learned" words have reached long-term review.
+// Adaptive goals (C9; "learning journeys" in the coach): keep every word the learner wanted
+// at their daily time. The plan is the adaptive forecast (adaptivePlan.ts): reviews first,
+// new words as room allows. The day the learner chose stays as the first step; the estimate
+// is the day every word is introduced (or none while it can't be worked out). Once a day the
+// plan is worked out again from real progress: today's new words (then fixed for the day) and
+// the estimate, which moves earlier or later. Nothing here promises memorization: "started"
+// words are introduced, "learned" words have reached long-term review.
 import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
-import { startOfLocalDay } from '@/features/study/queue';
 import { listCardsFirstStudiedSince } from '@/features/study/studyQueueRepository';
 import type { StudyScope } from '@/features/study/studyScope';
 
+import type { AdaptiveForecast } from './adaptivePlan';
 import { addDays, fromDayKey, toDayKey, type DayKey } from './goalPlan';
-import { listAnswersSince, updatePlan } from './goalRepository';
+import { updatePlan } from './goalRepository';
 import { cardsOf, countsForGoal, getGoal, goalCards, type StudyGoal } from './goalService';
 import { finishMoves, wordsStartedBy } from './journey';
-import { checkGoal, forecastGoal, previewGoal, type GoalPreview } from './workloadService';
+import { checkGoal, forecastAdaptiveGoal } from './workloadService';
 
 /** A journey the coach offers: every word, the learner's minutes, two steps. */
 export type Journey = {
@@ -24,15 +24,20 @@ export type Journey = {
   /** Step 1: the learner's day, and about how many words are started by then. */
   milestoneOn: DayKey;
   milestoneWords: number;
-  /** Step 2: the estimated finish (the saved goal's deadline). */
+  /** Step 2: the estimated day every word is introduced (the saved goal's estimate). */
   finishOn: DayKey;
-  /** The plan to the finish (it fits the minutes). */
-  preview: GoalPreview;
+  /** The plan (it keeps the minutes). */
+  forecast: AdaptiveForecast;
 };
+
+/** New words of the forecast as the day-by-day list wordsStartedBy reads. */
+const newByDay = (forecast: AdaptiveForecast) =>
+  forecast.days.map((d) => ({ day: d.day, newCards: d.newWords }));
 
 /**
  * A two-step journey for a goal that does not fit by `milestoneOn` at `minutesPerDay`, or
- * null: it already fits, there is no limit, no words, or no finish fits within a year.
+ * null: it already fits, there is no limit, no words, or no estimate within a year (the coach
+ * offers such plans in the next step). Step 1 and the estimate come from one forecast.
  */
 export function planJourney(
   db: Db,
@@ -45,31 +50,35 @@ export function planJourney(
   const words = cardsOf(db, language, goal.scopes).map((row) => row.card.id);
   if (words.length === 0) return null;
   const shape = { scopes: goal.scopes, words, minutesPerDay };
-  const check = checkGoal(db, language, { ...shape, deadline: milestoneOn }, now);
-  if (check.fits || check.earliestDeadline === null) return null;
-  const finishOn = check.earliestDeadline;
-  const preview = previewGoal(db, language, { ...shape, deadline: finishOn }, now);
+  if (checkGoal(db, language, { ...shape, deadline: milestoneOn }, now).fits) return null;
+  const forecast = forecastAdaptiveGoal(db, language, shape, now);
+  if (forecast.allStartedOn === null) return null;
   const counts = countsForGoal(db, language, shape, now);
   return {
     words,
     milestoneOn,
-    milestoneWords: wordsStartedBy(preview.days, milestoneOn, counts.total - counts.notStarted),
-    finishOn,
-    preview,
+    milestoneWords: wordsStartedBy(
+      newByDay(forecast),
+      milestoneOn,
+      counts.total - counts.notStarted,
+    ),
+    finishOn: forecast.allStartedOn,
+    forecast,
   };
 }
 
-/** A move of the estimated finish, for the supportive message. */
+/** A move of the estimate, for the supportive message. */
 export type FinishMove = { from: DayKey; to: DayKey };
 
 /**
- * Estimates the active journey's finish again (at most once a day, and only before anything
- * was studied that day, so today's list never changes mid-session): the earliest day every
- * remaining word fits the learner's minutes, never before the chosen day. Moves it when it is
- * at least 2 days off, earlier or later; the chosen day, the words, the minutes and all
- * progress stay. Returns the move, or null.
+ * Works out the active adaptive goal's day, once a day (the first time today's list is read):
+ * today's new words, fixed for the rest of the day (across sessions and restarts; words
+ * already started today count toward them), and the estimate, moved when it is at least
+ * 2 days off, earlier or later. Not again the same day, so nothing changes mid-session;
+ * again after midnight, a change of day by time zone, or a saved change to the goal. The
+ * chosen day, the words, the minutes and all progress stay. Returns the move, or null.
  */
-export function adjustJourney(
+export function refreshAdaptiveDay(
   db: Db,
   language: LearningLanguage,
   now: Date = new Date(),
@@ -77,34 +86,41 @@ export function adjustJourney(
   const goal = getGoal(db, language);
   if (goal?.status !== 'active' || !goal.milestoneOn || goal.minutesPerDay === null) return null;
   const today = toDayKey(now);
-  if (goal.estimatedOn === today) return null;
-  const mark = (patch: object = {}) =>
-    updatePlan(db, goal.id, { estimatedOn: today, ...patch, updatedAt: now });
-  if (listAnswersSince(db, language, startOfLocalDay(now)).length > 0) {
-    mark(); // studied today already: tomorrow
-    return null;
-  }
-  const from = goal.milestoneOn > today ? goal.milestoneOn : today;
-  const check = checkGoal(
+  if (goal.estimatedOn === today && goal.newWordsToday !== null) return null;
+  const counts = countsForGoal(db, language, goal, now);
+  const forecast = forecastAdaptiveGoal(
     db,
     language,
-    { scopes: goal.scopes, words: goal.words, deadline: from, minutesPerDay: goal.minutesPerDay },
+    { ...goal, minutesPerDay: goal.minutesPerDay },
     now,
   );
-  const next = check.fits ? from : check.earliestDeadline;
-  if (next === null || !finishMoves(goal.deadline, next)) {
-    mark();
-    return null;
-  }
-  // Like saving: the plan starts again today towards the new finish.
-  mark({ deadline: next, startedOn: today, finishMovedFrom: goal.deadline });
-  return { from: goal.deadline, to: next };
+  const newWordsToday = counts.startedToday + (forecast.days[0]?.newWords ?? 0);
+  // Every word introduced: the estimate stays the day it happened (no later than today).
+  const next =
+    counts.notStarted === 0
+      ? goal.estimatedFinish !== null && goal.estimatedFinish <= today
+        ? goal.estimatedFinish
+        : today
+      : forecast.allStartedOn;
+  const from = goal.estimatedFinish;
+  // A move is told only between two estimates, and not on the day the goal was saved.
+  const moved =
+    goal.estimatedOn !== null && from !== null && next !== null && finishMoves(from, next);
+  updatePlan(db, goal.id, {
+    deadline: next,
+    estimatedOn: today,
+    newWordsToday,
+    finishMovedFrom: moved ? from : null,
+    updatedAt: now,
+  });
+  return moved ? { from, to: next } : null;
 }
 
 /** A journey's steps and memory progress, for the goal details. */
 export type JourneyProgress = {
   milestoneOn: DayKey;
-  finishOn: DayKey;
+  /** The estimated day every word is introduced, or null while none can be worked out. */
+  finishOn: DayKey | null;
   /** Words in the journey (deleted words drop out). */
   total: number;
   /** Introduced (studied at least once). */
@@ -116,7 +132,7 @@ export type JourneyProgress = {
    * same forecast as the finish); after it, how many were really started by then.
    */
   milestone: { passed: boolean; words: number };
-  /** The finish moved today: from when (shown once, on that day). */
+  /** The estimate moved today: from when (shown on that day). */
   movedFrom: DayKey | null;
 };
 
@@ -133,7 +149,7 @@ export function getJourneyProgress(
   const passed = today > goal.milestoneOn;
   return {
     milestoneOn: goal.milestoneOn,
-    finishOn: goal.deadline,
+    finishOn: goal.estimatedFinish,
     total: counts.total,
     started,
     learned: counts.learned,
@@ -141,9 +157,20 @@ export function getJourneyProgress(
       passed,
       words: passed
         ? startedByEndOf(db, language, goal, started, goal.milestoneOn)
-        : wordsStartedBy(forecastGoal(db, language, goal, now).days, goal.milestoneOn, started),
+        : wordsStartedBy(
+            newByDay(
+              forecastAdaptiveGoal(
+                db,
+                language,
+                { ...goal, minutesPerDay: goal.minutesPerDay ?? 0 },
+                now,
+              ),
+            ),
+            goal.milestoneOn,
+            started,
+          ),
     },
-    movedFrom: goal.finishMovedFrom && goal.startedOn === today ? goal.finishMovedFrom : null,
+    movedFrom: goal.finishMovedFrom && goal.estimatedOn === today ? goal.finishMovedFrom : null,
   };
 }
 

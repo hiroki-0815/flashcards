@@ -67,8 +67,8 @@ export function GoalDetailsScreen() {
       ? t('goals.paused')
       : ended
         ? t('goals.result', { learned: counts.learned, total: counts.total })
-        : plan.status === 'all-started'
-          ? t('goals.allStarted', { date: formatDay(goal.deadline) })
+        : plan.status === 'all-started' && (goal.deadline ?? goal.estimatedFinish)
+          ? t('goals.allStarted', { date: formatDay((goal.deadline ?? goal.estimatedFinish)!) })
           : plan.status === 'behind'
             ? t('goals.behind', { count: plan.dailyNew })
             : t('goals.onTrack');
@@ -90,14 +90,17 @@ export function GoalDetailsScreen() {
               {t('goals.wordsOf', { count: counts.total, total: progress.wordsInPlaces })}
             </Text>
           ) : null}
-          <Text testID="details-deadline" className="text-base text-inkMuted">
-            {ended
-              ? t('goals.deadline', { date: formatDay(goal.deadline) })
-              : t('goals.deadlineDaysLeft', {
-                  date: formatDay(goal.deadline),
-                  count: plan.daysLeft,
-                })}
-          </Text>
+          {/* An adaptive goal has no deadline (its estimate comes with the UI step). */}
+          {goal.deadline ? (
+            <Text testID="details-deadline" className="text-base text-inkMuted">
+              {ended
+                ? t('goals.deadline', { date: formatDay(goal.deadline) })
+                : t('goals.deadlineDaysLeft', {
+                    date: formatDay(goal.deadline),
+                    count: plan.daysLeft ?? 0,
+                  })}
+            </Text>
+          ) : null}
           <Text
             testID="details-status"
             className={`pt-1 text-base ${active && plan.status === 'behind' ? 'text-danger' : 'text-ink'}`}

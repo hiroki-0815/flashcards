@@ -19,10 +19,16 @@ export type FinalCheckResult = {
   finished: boolean;
 };
 
-/** The final check is offered from the goal's last day on (while the goal is current). */
+/**
+ * The final check is offered from the goal's last day on (while the goal is current). An
+ * adaptive goal has no last day: no final check.
+ */
 export function finalCheckOpen(goal: StudyGoal, now: Date): boolean {
   return (
-    goal.finalCheck && goal.status === 'active' && daysBetween(toDayKey(now), goal.deadline) <= 0
+    goal.finalCheck &&
+    goal.status === 'active' &&
+    goal.deadline !== null &&
+    daysBetween(toDayKey(now), goal.deadline) <= 0
   );
 }
 

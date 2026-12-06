@@ -36,7 +36,8 @@ export function reminderMoment(day: DayKey, time: string): Date {
 export function planReminders(input: {
   now: Date;
   active: boolean;
-  deadline: DayKey;
+  /** No reminders after it; null: no deadline (an adaptive goal). */
+  deadline: DayKey | null;
   times: readonly string[];
   forecast: WorkloadForecast;
 }): PlannedReminder[] {
@@ -48,7 +49,7 @@ export function planReminders(input: {
 
   for (let n = 0; n < REMINDER_DAYS; n++) {
     const day = addDays(today, n);
-    if (day > input.deadline) break;
+    if (input.deadline !== null && day > input.deadline) break;
     const entry = byDay.get(day);
     if (!entry) continue;
     const { d, i } = entry;

@@ -98,6 +98,11 @@ test('the sample history has a realistic pace: about 10 seconds an answer, not a
   expect(learnerPace(db, 'ja', NOW).secondsPerAnswer).toBe(10);
 });
 
+test("sample words take about 3 answers on their first day, as a learner's new words do", () => {
+  loadSampleData(db, 'ja', NOW, 0);
+  expect(learnerPace(db, 'ja', NOW).answersPerNewCard).toBe(3);
+});
+
 test('deleting all data removes every card, folder, goal and answer of both languages; settings stay', () => {
   setLearningLanguage(db, 'ja');
   loadSampleData(db, 'ja', NOW, 0);

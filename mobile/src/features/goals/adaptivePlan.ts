@@ -24,7 +24,10 @@ const LAPSE_EXTRA_ANSWERS = 2;
 const MAX_ANSWERS_PER_DAY = 20;
 const REVIEW = 2;
 
-/** Expected answers for one due card today: a review may be forgotten, then relearned. */
+/**
+ * The answers one due card is counted as, in the forecast and today's list alike: 1, or a
+ * little more for a review (it may be forgotten, then relearned in the same sitting).
+ */
 export function dueCardAnswers(progress: Pick<Progress, 'state'>, retention: number): number {
   return progress.state === REVIEW ? 1 + (1 - retention) * LAPSE_EXTRA_ANSWERS : 1;
 }
@@ -86,7 +89,9 @@ export type AdaptiveInput = {
 
 export type AdaptiveDay = {
   day: DayKey;
-  /** Answers to cards met on earlier days, with the forgetting allowance. */
+  /** Due reviews answered (cards met on earlier days). */
+  reviews: number;
+  /** Their answers, with the forgetting allowance. */
   reviewAnswers: number;
   newWords: number;
   /** Minutes, rounded up: never more than the day's time. */
@@ -152,8 +157,9 @@ function newWordPath(at: Date, dayEnds: number[], first: number, retention: numb
       continue;
     }
     const midday = new Date(Math.max(start, current.due.getTime()));
+    // Costed as a due card is (see dueCardAnswers); answered to find its next due day.
+    later.push(dueCardAnswers(current, retention));
     const done = answerDay(current, midday, end, retention);
-    later.push(done.answers);
     current = done.progress;
   }
   return { afterFirstDay: progress, later };
@@ -188,12 +194,16 @@ export function forecastAdaptive(input: AdaptiveInput): AdaptiveForecast {
   for (let i = 0; i < horizon; i++) {
     const end = dayEnds[i];
     const dayBudget = Math.max(0, i === 0 ? budget - input.answeredToday : budget);
-    // Each due card's answers today, worked out once (learning steps may bring it back).
+    // Each due card is answered (to find its next due day) and costed as today's list costs
+    // it (dueCardAnswers), so the forecast and the list split the time the same way.
     const due = dueInOrder(groups, end).map((g) => ({
       group: g,
       done: answerDay(g.progress, times[i], end, retention),
     }));
-    const dueToday = due.reduce((sum, d) => sum + d.group.count * d.done.answers, 0);
+    const dueToday = due.reduce(
+      (sum, d) => sum + d.group.count * dueCardAnswers(d.group.progress, retention),
+      0,
+    );
 
     // Decided before studying, from what is due (as the real list is).
     let newWords = 0;
@@ -217,18 +227,20 @@ export function forecastAdaptive(input: AdaptiveInput): AdaptiveForecast {
 
     // Reviews in priority order while they fit; the rest wait (a group may split).
     let left = dayBudget - newWords * pace.answersPerNewCard;
+    let reviews = 0;
     let reviewAnswers = 0;
     let waiting = 0;
     const next: Group[] = [];
     const fits = fitInOrder(
-      due.map((d) => ({ count: d.group.count, each: d.done.answers })),
+      due.map((d) => ({ count: d.group.count, each: dueCardAnswers(d.group.progress, retention) })),
       left,
     );
     due.forEach(({ group: g, done }, k) => {
       const fit = fits[k];
       if (fit > 0) {
         next.push({ progress: done.progress, count: fit, order: g.order });
-        reviewAnswers += fit * done.answers;
+        reviews += fit;
+        reviewAnswers += fit * dueCardAnswers(g.progress, retention);
       }
       if (fit < g.count) {
         next.push({ ...g, count: g.count - fit });
@@ -250,6 +262,7 @@ export function forecastAdaptive(input: AdaptiveInput): AdaptiveForecast {
     const answers = reviewAnswers + newWords * pace.answersPerNewCard;
     days.push({
       day: addDays(today, i),
+      reviews,
       reviewAnswers,
       newWords,
       minutes: Math.ceil((answers * pace.secondsPerAnswer) / 60 - 1e-9),

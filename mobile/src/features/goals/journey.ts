@@ -1,5 +1,5 @@
-// Learning journeys (C9): the pure rules. A journey is an ordinary goal whose deadline is the
-// app's estimated finish for every word; the day the learner chose stays as its first step.
+// Adaptive goals (C9 learning journeys): the pure rules. The estimate is the day every word is
+// introduced; the day the learner chose stays as the first step.
 import { daysBetween, type DayKey } from './goalPlan';
 
 /** The estimated finish moves only by at least this many days (small changes are ignored). */

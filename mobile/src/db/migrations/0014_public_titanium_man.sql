@@ -1,0 +1,1 @@
+ALTER TABLE `study_plans` ADD `new_words_today` integer;

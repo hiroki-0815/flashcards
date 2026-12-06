@@ -4,12 +4,20 @@ import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import type { Card } from '@/features/cards/cardRepository';
 import { listAnswersSince } from '@/features/goals/goalRepository';
-import { getGoalProgress, goalCards, goalShapesToday } from '@/features/goals/goalService';
+import { dueCardAnswers, fitInOrder } from '@/features/goals/adaptivePlan';
+import {
+  getGoalProgress,
+  goalCards,
+  goalShapesToday,
+  isAdaptive,
+} from '@/features/goals/goalService';
+import { refreshAdaptiveDay } from '@/features/goals/journeyService';
 import { getTopUpCardIds } from '@/features/goals/topUpService';
 import { learnerPace } from '@/features/goals/workloadService';
+import { getDesiredRetention } from '@/features/settings/settingsService';
 
 import { extraPractice, NEW_WORDS_PER_DAY, planDay, type DailyPlanInput } from './dailyPlan';
-import { startOfLocalDay, type QueueItem } from './queue';
+import { startOfLocalDay, startOfNextLocalDay, type QueueItem } from './queue';
 import { listCardsFirstStudiedSince, listCardsWithProgress } from './studyQueueRepository';
 
 export type TodayPlan = {
@@ -36,6 +44,25 @@ function itemsOf(db: Db, language: LearningLanguage): QueueItem[] {
   }));
 }
 
+/**
+ * How many of today's due reviews an adaptive goal's time takes: in the list's order (most
+ * overdue first), each costed and fitted exactly as the adaptive forecast does
+ * (dueCardAnswers, fitInOrder), so the plan and the day agree. The rest wait, never dropped.
+ */
+function adaptiveReviewBudget(input: DailyPlanInput, answers: number, retention: number): number {
+  const endOfToday = startOfNextLocalDay(input.now).getTime();
+  const due = input.items
+    .filter(
+      (item) =>
+        item.state !== 0 && !input.studiedToday.has(item.id) && item.due.getTime() < endOfToday,
+    )
+    .sort((a, b) => a.due.getTime() - b.due.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return fitInOrder(
+    due.map((item) => ({ count: 1, each: dueCardAnswers(item, retention) })),
+    answers,
+  ).reduce((sum, n) => sum + n, 0);
+}
+
 export function getTodayPlan(
   db: Db,
   language: LearningLanguage,
@@ -46,6 +73,8 @@ export function getTodayPlan(
   const studiedToday = new Set(answersToday.map((a) => a.cardId));
   const pace = learnerPace(db, language, now);
 
+  // An adaptive goal's day is worked out first (once a day): today's new words.
+  refreshAdaptiveDay(db, language, now);
   const progress = getGoalProgress(db, language, now);
   const active = goalShapesToday(progress);
 
@@ -68,7 +97,12 @@ export function getTodayPlan(
         (goal.minutesPerDay * 60) / pace.secondsPerAnswer -
         answersToday.length -
         newLeft * pace.answersPerNewCard;
-      input = { ...input, reviewBudget: Math.floor(answersLeft) };
+      input = {
+        ...input,
+        reviewBudget: isAdaptive(goal)
+          ? adaptiveReviewBudget(input, answersLeft, getDesiredRetention(db))
+          : Math.floor(answersLeft),
+      };
     }
   } else {
     input = {

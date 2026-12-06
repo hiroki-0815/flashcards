@@ -124,7 +124,7 @@ test('a goal that does not fit gives what would: more minutes, or every word in 
   expect(facts.plan!.reviewsFill).toBe(false); // new words fit once spread out
 });
 
-test('reviews of started words alone fill the time: said, and no journey (none could fit)', () => {
+test('reviews of started words alone fill the time: said, and the journey catches up first', () => {
   // 60 words answered just now: their reviews come back within the plan, more than 1 min a day.
   const busy = createFolder(db, '忙', NOW).id;
   for (let i = 0; i < 60; i++) {
@@ -139,7 +139,8 @@ test('reviews of started words alone fill the time: said, and no journey (none c
   });
   expect(facts.plan!.fits).toBe(false);
   expect(facts.plan!.reviewsFill).toBe(true);
-  expect(facts.plan!.journey).toBeNull();
+  // Still a way forward (adaptive pacing): reviews first, the words once there is room.
+  expect(facts.plan!.journey!.words).toHaveLength(16);
 });
 
 test('no plan until places and a deadline are known', () => {

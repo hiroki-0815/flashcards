@@ -6,7 +6,6 @@ import { useLiveRead } from '@/db/useLiveRead';
 
 import { showToast } from '@/lib/toast';
 
-import { deleteAllData, loadSampleData } from './devSampleData';
 import { applyAppLanguage } from './startup';
 import {
   clearLearningLanguage,
@@ -21,6 +20,13 @@ import {
 } from './settingsService';
 
 /** The saved settings (live) and the actions that change them. */
+// Development only: loaded inside __DEV__ so release bundles leave the sample words and the
+// "delete all data" tool out (Metro removes this require when __DEV__ is false).
+const devData = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports -- a static import would always be bundled
+    (require('./devSampleData') as typeof import('./devSampleData'))
+  : null;
+
 export function useSettings() {
   const settings = useLiveRead(() => getSettings(db), ['app_settings']);
   const chooseLearningLanguage = useCallback(
@@ -39,11 +45,13 @@ export function useSettings() {
   const chooseMemoryTarget = useCallback((target: MemoryTarget) => setMemoryTarget(db, target), []);
   // Development only (see SettingsScreen), so its message is not translated.
   const loadSamples = useCallback(() => {
-    const added = loadSampleData(db, settings.learningLanguage ?? 'ja');
+    if (!devData) return;
+    const added = devData.loadSampleData(db, settings.learningLanguage ?? 'ja');
     showToast(`DEV: added ${added} sample cards`);
   }, [settings.learningLanguage]);
   const deleteEverything = useCallback(() => {
-    deleteAllData(db);
+    if (!devData) return;
+    devData.deleteAllData(db);
     showToast('DEV: deleted all cards, folders, goals and history');
   }, []);
   return {

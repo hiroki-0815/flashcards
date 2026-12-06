@@ -298,7 +298,8 @@ test('a learning journey: every word kept, both steps shown, approved once, save
   const goal = getGoal(db, 'ja')!;
   expect(goal).toMatchObject({
     scopes: [{ kind: 'library' }],
-    deadline: expected.finishOn,
+    deadline: null, // adaptive: no deadline, the estimate instead
+    estimatedFinish: expected.finishOn,
     milestoneOn,
     minutesPerDay: 5,
   });

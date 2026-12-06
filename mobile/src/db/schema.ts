@@ -239,8 +239,10 @@ export const studyPlans = sqliteTable(
     // Whole folders, or the listed words (study_plan_cards). Plans made before were 'folders'.
     // No CHECK: adding one would rebuild the table; the goal service checks the value.
     scope: text('scope', { enum: PLAN_SCOPES }).notNull().default('folders'),
-    // The last day of the goal (included).
-    deadline: text('deadline').notNull(),
+    // The last day of an ordinary goal (included). An adaptive goal (milestone_on set) has
+    // none: this holds its estimated day for starting every word, or null while none can be
+    // worked out (nullable since migration 0013).
+    deadline: text('deadline'),
     // The plan's first day: when it was set, changed or resumed.
     startedOn: text('started_on').notNull(),
     // Minutes a day the learner has; null = no limit given.
@@ -256,6 +258,9 @@ export const studyPlans = sqliteTable(
     estimatedOn: text('estimated_on'),
     // The finish before the last move (to tell the learner once); null when not moved.
     finishMovedFrom: text('finish_moved_from'),
+    // An adaptive goal's new words for the day `estimated_on` (in all, those already started
+    // that day included): decided once a day, so it stays put across sessions and restarts.
+    newWordsToday: integer('new_words_today'),
     endedAt: integer('ended_at', { mode: 'timestamp_ms' }),
     ...timestamps,
   },

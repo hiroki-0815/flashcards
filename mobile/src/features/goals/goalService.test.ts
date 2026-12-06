@@ -76,9 +76,11 @@ test('a saved goal is read back, starting today', () => {
     minutesPerDay: null,
     reminderTimes: [],
     finalCheck: false,
-    milestoneOn: null, // an ordinary goal, not a journey
+    milestoneOn: null, // an ordinary goal, not adaptive
+    estimatedFinish: null,
     estimatedOn: null,
     finishMovedFrom: null,
+    newWordsToday: null,
   });
 });
 

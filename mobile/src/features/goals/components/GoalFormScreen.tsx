@@ -64,7 +64,7 @@ export function GoalFormScreen() {
   // A goal with fewer words keeps them until the learner picks other places or every word.
   const [words, setWords] = useState<string[] | null>(() => saved?.words ?? null);
   const [deadline, setDeadline] = useState<DayKey>(() =>
-    saved && saved.deadline >= today ? saved.deadline : addDays(today, 13),
+    saved?.deadline && saved.deadline >= today ? saved.deadline : addDays(today, 13),
   );
   const [minutes, setMinutes] = useState<number | null>(() => saved?.minutesPerDay ?? null);
   const [finalCheck, setFinalCheck] = useState(() => saved?.finalCheck ?? false);

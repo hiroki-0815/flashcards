@@ -48,23 +48,36 @@ export type StudyGoal = {
    * A listed word stays in the goal wherever it moves; a deleted one drops out.
    */
   words: string[] | null;
-  /** The last day of the goal (included). */
-  deadline: DayKey;
+  /**
+   * The last day of an ordinary goal (included). Null for an adaptive goal: it has no
+   * deadline, so nothing tied to one (top-ups, the final check, ending) applies to it.
+   */
+  deadline: DayKey | null;
   /** The plan's first day: when it was set, changed or resumed. */
   startedOn: DayKey;
   minutesPerDay: number | null;
   reminderTimes: string[];
   finalCheck: boolean;
   /**
-   * A learning journey (C9): the day the learner chose, which never moves; `deadline` is then
-   * the app's estimated finish for every word (see journeyService). Null: an ordinary goal.
+   * An adaptive goal (C9; journeys saved before are adaptive too): the day the learner chose,
+   * which never moves. Null: an ordinary goal. An adaptive goal always has minutes a day.
    */
   milestoneOn: DayKey | null;
-  /** The day the finish was last estimated (journeys). */
+  /**
+   * An adaptive goal's estimated day for starting every word (introduced, not remembered), or
+   * null while none can be worked out. Always null for an ordinary goal.
+   */
+  estimatedFinish: DayKey | null;
+  /** The day the adaptive plan was last worked out (today's new words, the estimate). */
   estimatedOn: DayKey | null;
-  /** The finish before its last move, to tell the learner on the day it moved; else null. */
+  /** The estimate before its last move, to tell the learner on that day; else null. */
   finishMovedFrom: DayKey | null;
+  /** An adaptive goal's new words for `estimatedOn` (in all, those started that day included). */
+  newWordsToday: number | null;
 };
+
+/** Whether the goal is adaptive (reviews first, new words as room allows, no deadline). */
+export const isAdaptive = (goal: Pick<StudyGoal, 'milestoneOn'>) => goal.milestoneOn !== null;
 
 export type GoalInput = {
   scopes: StudyScope[];
@@ -74,10 +87,14 @@ export type GoalInput = {
    * Left out: a goal already covering some words keeps them while its places stay the same.
    */
   words?: string[] | null;
-  deadline: DayKey;
   /**
-   * A journey's chosen day (deadline: the estimated finish), or null for an ordinary goal.
-   * Left out: a journey keeps it while its places stay the same and it is not after the deadline.
+   * An ordinary goal's last day (required). For an adaptive goal: its estimated day for
+   * starting every word, or null if none is known.
+   */
+  deadline: DayKey | null;
+  /**
+   * An adaptive goal's chosen day (it needs minutes a day), or null for an ordinary goal.
+   * Left out: an adaptive goal stays adaptive while its places stay the same.
    */
   milestoneOn?: DayKey | null;
   minutesPerDay?: number | null;
@@ -127,24 +144,34 @@ const toTarget = (planId: string, scope: StudyScope, now: Date) => ({
 /** The database has no CHECK on `scope`: anything but 'words' (e.g. edited by hand) is a whole-folder goal. */
 const scopeOf = (row: PlanRow): PlanScope => (row.scope === 'words' ? 'words' : 'folders');
 
+const dayOrNull = (value: string | null): DayKey | null =>
+  value && fromDayKey(value) ? value : null;
+
 function toGoal(db: Db, row: PlanRow): StudyGoal | null {
   // Days were checked when saved; a damaged row (e.g. edited by hand) reads as no goal.
-  if (!fromDayKey(row.deadline) || !fromDayKey(row.startedOn)) return null;
+  if (!fromDayKey(row.startedOn)) return null;
+  const deadline = dayOrNull(row.deadline);
+  // Adaptive: a real chosen day and minutes a day (else, damaged, an ordinary goal if it can).
+  const milestoneOn = row.minutesPerDay !== null ? dayOrNull(row.milestoneOn) : null;
+  if (!milestoneOn && !deadline) return null;
+  const adaptive = milestoneOn !== null;
   return {
     id: row.id,
     status: row.status as StudyGoal['status'],
     scopes: listPlanTargets(db, row.id).map(toScope),
     words: scopeOf(row) === 'words' ? listPlanCardIds(db, row.id) : null,
-    deadline: row.deadline,
+    deadline: adaptive ? null : deadline,
     startedOn: row.startedOn,
     minutesPerDay: row.minutesPerDay,
     reminderTimes: row.reminderTimes,
     finalCheck: row.finalCheck,
-    // Damaged days (edited by hand) read as an ordinary goal.
-    milestoneOn: row.milestoneOn && fromDayKey(row.milestoneOn) ? row.milestoneOn : null,
-    estimatedOn: row.estimatedOn && fromDayKey(row.estimatedOn) ? row.estimatedOn : null,
-    finishMovedFrom:
-      row.finishMovedFrom && fromDayKey(row.finishMovedFrom) ? row.finishMovedFrom : null,
+    milestoneOn,
+    // Journeys saved before keep their finish as the estimate.
+    estimatedFinish: adaptive ? deadline : null,
+    estimatedOn: adaptive ? dayOrNull(row.estimatedOn) : null,
+    finishMovedFrom: adaptive ? dayOrNull(row.finishMovedFrom) : null,
+    newWordsToday:
+      adaptive && row.newWordsToday !== null && row.newWordsToday >= 0 ? row.newWordsToday : null,
   };
 }
 
@@ -235,9 +262,6 @@ export function saveGoal(
   now: Date = new Date(),
 ): StudyGoal {
   const today = toDayKey(now);
-  if (!fromDayKey(input.deadline) || input.deadline < today) {
-    throw new AppError('goal/deadline-past');
-  }
   if (input.scopes.length === 0) throw new AppError('goal/no-cards');
   if (input.scopes.some((scope) => placeOf(db, scope).missing)) {
     throw new AppError('folder/not-found');
@@ -253,6 +277,15 @@ export function saveGoal(
   if (minutes !== null && (!Number.isInteger(minutes) || minutes <= 0)) {
     throw new Error(`Invalid minutes per day: ${minutes}`);
   }
+  if (milestoneOn) {
+    if (minutes === null) throw new Error('An adaptive goal needs minutes a day');
+    if (input.deadline !== null && !fromDayKey(input.deadline)) {
+      throw new Error(`Invalid estimate ${input.deadline}`);
+    }
+  } else if (input.deadline === null || !fromDayKey(input.deadline) || input.deadline < today) {
+    // An ordinary goal needs a real deadline, today or later.
+    throw new AppError('goal/deadline-past');
+  }
   const reminderTimes = [...new Set(input.reminderTimes ?? [])].sort();
   if (reminderTimes.some((time) => !TIME.test(time))) {
     throw new Error(`Invalid reminder time in ${reminderTimes.join(', ')}`);
@@ -261,15 +294,22 @@ export function saveGoal(
   const fields = {
     status: 'active' as const,
     scope: (words ? 'words' : 'folders') as PlanScope,
-    deadline: input.deadline,
+    // An adaptive goal kept through an edit (e.g. new minutes) keeps its estimate: the form's
+    // date is not one (it is worked out again anyway).
+    deadline:
+      milestoneOn && input.milestoneOn === undefined
+        ? (currentGoal?.estimatedFinish ?? null)
+        : input.deadline,
     startedOn: today,
     minutesPerDay: minutes,
     reminderTimes,
     finalCheck: input.finalCheck ?? false,
     milestoneOn,
-    // A journey saved now was estimated now; nothing has moved yet.
-    estimatedOn: milestoneOn ? today : null,
+    // An adaptive goal's day is worked out again (today's new words, the estimate) the next
+    // time today's list is read: a change is an explicit new start. Nothing has moved yet.
+    estimatedOn: null,
     finishMovedFrom: null,
+    newWordsToday: null,
     updatedAt: now,
   };
   const id = db.transaction((tx) => {
@@ -296,25 +336,30 @@ export function saveGoal(
     return planId;
   });
   return (
-    toGoal(db, findCurrentPlan(db, language)!) ?? { ...fields, id, scopes: input.scopes, words }
+    toGoal(db, findCurrentPlan(db, language)!) ?? {
+      ...fields,
+      id,
+      scopes: input.scopes,
+      words,
+      deadline: milestoneOn ? null : input.deadline,
+      estimatedFinish: milestoneOn ? input.deadline : null,
+    }
   );
 }
 
 /**
- * A journey's chosen day for a goal being saved, or null. Given, it must be a real day, not
- * after the deadline (the finish); left out, a journey keeps it while its places stay the same.
+ * An adaptive goal's chosen day for a goal being saved, or null. Given, it must be a real day;
+ * left out, an adaptive goal keeps it (stays adaptive) while its places stay the same.
  */
 function milestoneToSave(input: GoalInput, current: StudyGoal | null): DayKey | null {
   if (input.milestoneOn !== undefined) {
     if (input.milestoneOn === null) return null;
-    // Programming errors, not learner input: the coach only offers a journey it worked out.
-    if (!fromDayKey(input.milestoneOn) || input.milestoneOn > input.deadline) {
-      throw new Error(`Invalid milestone ${input.milestoneOn} for deadline ${input.deadline}`);
-    }
+    // Programming errors, not learner input: the coach only offers a plan it worked out.
+    if (!fromDayKey(input.milestoneOn)) throw new Error(`Invalid milestone ${input.milestoneOn}`);
     return input.milestoneOn;
   }
   const kept = current?.milestoneOn;
-  return kept && sameScopes(current.scopes, input.scopes) && kept <= input.deadline ? kept : null;
+  return kept && sameScopes(current.scopes, input.scopes) ? kept : null;
 }
 
 const sameScopes = (a: StudyScope[], b: StudyScope[]) => {
@@ -360,11 +405,15 @@ export function resumeGoal(db: Db, language: LearningLanguage, now: Date = new D
   }
 }
 
-/** Ends the goal (kept as history): "ended" after its deadline, "cancelled" before. Cards and progress stay. */
+/**
+ * Ends the goal (kept as history): "ended" after an ordinary goal's deadline, else
+ * "cancelled" (an adaptive goal has no deadline: the learner ends it). Cards and progress stay.
+ */
 export function endGoal(db: Db, language: LearningLanguage, now: Date = new Date()) {
   const current = findCurrentPlan(db, language);
   if (!current) return;
-  const status = toDayKey(now) > current.deadline ? 'ended' : 'cancelled';
+  const goal = toGoal(db, current);
+  const status = goal?.deadline && toDayKey(now) > goal.deadline ? 'ended' : 'cancelled';
   updatePlan(db, current.id, { status, endedAt: now, updatedAt: now });
 }
 
@@ -384,8 +433,25 @@ export function getGoalProgress(
     // Nothing left to aim at: every folder deleted, or every listed word.
     placesGone: goal.words ? counts.total === 0 : places.every((place) => place.missing),
     counts,
-    plan: planGoal(counts, goal.startedOn, goal.deadline, toDayKey(now)),
+    plan:
+      goal.deadline === null
+        ? adaptiveDayPlan(goal, counts, toDayKey(now))
+        : planGoal(counts, goal.startedOn, goal.deadline, toDayKey(now)),
     wordsInPlaces: goal.words ? countsFor(db, language, goal.scopes, now).total : counts.total,
+  };
+}
+
+/**
+ * An adaptive goal's day: today's new words as allocated (0 until worked out for today; see
+ * adaptiveService), never "behind" or "ended" (it has no deadline), "all-started" once every
+ * word is introduced (reviews go on, as for every word).
+ */
+function adaptiveDayPlan(goal: StudyGoal, counts: GoalCounts, today: DayKey): GoalPlan {
+  return {
+    daysLeft: null,
+    dailyNew: goal.estimatedOn === today ? (goal.newWordsToday ?? 0) : 0,
+    doneToday: counts.startedToday,
+    status: counts.notStarted === 0 ? 'all-started' : 'on-track',
   };
 }
 

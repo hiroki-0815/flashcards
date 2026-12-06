@@ -803,3 +803,217 @@ describe('learning journeys (C9): milestone columns', () => {
     });
   });
 });
+
+describe('adaptive goals (C9): deadline may be empty (0013 rebuilds study_plans), new_words_today (0014)', () => {
+  /** A database at the last migration before 0013, filled like a phone in use. */
+  async function populatedBefore0013() {
+    const before = readJournal().findIndex((e) => e.tag.startsWith('0013_'));
+    expect(before).toBeGreaterThan(0);
+    const db = await createTestDb(before);
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1');
+    insertCard(db, 'c2', 'f1', '切符');
+    insertCard(db, 'c3', null, '駅');
+    insertReviewState(db, 'c1', { reps: 4 });
+    db.prepare(
+      `INSERT INTO review_logs (id, card_id, rating, state_before, due_before, stability, difficulty,
+         scheduled_days, reviewed_at, created_at, updated_at)
+       VALUES ('l1', 'c1', 3, 0, ?, 0, 0, 0, ?, ?, ?)`,
+    ).run(NOW, NOW, NOW, NOW);
+    const plan = db.prepare(
+      `INSERT INTO study_plans (id, language, status, scope, deadline, started_on, minutes_per_day,
+         reminder_times, final_check, milestone_on, estimated_on, finish_moved_from, ended_at,
+         created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, '2026-12-01', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    // An ordinary goal, a journey (with a moved finish), a paused fewer-words goal (en), and
+    // ended and cancelled history.
+    plan.run(
+      'ordinary',
+      'ja',
+      'active',
+      'folders',
+      '2026-12-20',
+      30,
+      '["07:30","21:00"]',
+      1,
+      null,
+      null,
+      null,
+      null,
+      NOW,
+      NOW + 1,
+    );
+    plan.run(
+      'paused',
+      'en',
+      'paused',
+      'words',
+      '2027-01-05',
+      null,
+      '[]',
+      0,
+      null,
+      null,
+      null,
+      null,
+      NOW,
+      NOW,
+    );
+    plan.run(
+      'journey-old',
+      'ja',
+      'ended',
+      'words',
+      '2026-11-30',
+      10,
+      '[]',
+      0,
+      '2026-11-20',
+      '2026-11-25',
+      '2026-11-28',
+      NOW - 5,
+      NOW,
+      NOW,
+    );
+    plan.run(
+      'cancelled',
+      'en',
+      'cancelled',
+      'folders',
+      '2026-11-10',
+      5,
+      '[]',
+      0,
+      null,
+      null,
+      null,
+      NOW - 9,
+      NOW,
+      NOW,
+    );
+    for (const [id, planId, kind, folderId] of [
+      ['t1', 'ordinary', 'folder', 'f1'],
+      ['t2', 'paused', 'inbox', null],
+      ['t3', 'journey-old', 'library', null],
+    ]) {
+      db.prepare(
+        `INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(id, planId, kind, folderId, NOW, NOW);
+    }
+    for (const [id, planId, cardId] of [
+      ['w1', 'paused', 'c3'],
+      ['w2', 'journey-old', 'c1'],
+      ['w3', 'journey-old', 'c2'],
+    ]) {
+      db.prepare(
+        `INSERT INTO study_plan_cards (id, plan_id, card_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(id, planId, cardId, NOW, NOW);
+    }
+    return { db, before };
+  }
+  const all = (db: DatabaseSync, sql: string) => db.prepare(sql).all();
+  const PLANS = 'SELECT * FROM study_plans ORDER BY id';
+
+  test('every plan keeps every value; the new column is empty', async () => {
+    const { db, before } = await populatedBefore0013();
+    const plans = all(db, PLANS);
+    await upgradeTestDb(db, before);
+    expect(all(db, PLANS)).toEqual(plans.map((p) => ({ ...p, new_words_today: null })));
+  });
+
+  test("targets, goal words, cards, progress and answers are untouched (the rebuild can't cascade)", async () => {
+    const { db, before } = await populatedBefore0013();
+    const tables = [
+      'study_plan_targets',
+      'study_plan_cards',
+      'cards',
+      'review_states',
+      'review_logs',
+      'folders',
+    ];
+    const rows = tables.map((t) => all(db, `SELECT * FROM ${t} ORDER BY rowid`));
+    await upgradeTestDb(db, before);
+    expect(tables.map((t) => all(db, `SELECT * FROM ${t} ORDER BY rowid`))).toEqual(rows);
+  });
+
+  test('targets and goal words still belong to their plans: deleting a plan removes them', async () => {
+    const { db, before } = await populatedBefore0013();
+    await upgradeTestDb(db, before);
+    expect(all(db, 'PRAGMA foreign_key_check')).toEqual([]);
+    for (const table of ['study_plan_targets', 'study_plan_cards']) {
+      expect(all(db, `PRAGMA foreign_key_list(${table})`)).toEqual([
+        expect.objectContaining({
+          table: 'study_plans',
+          from: 'plan_id',
+          to: 'id',
+          on_delete: 'CASCADE',
+        }),
+      ]);
+    }
+    db.prepare("DELETE FROM study_plans WHERE id = 'journey-old'").run();
+    expect(all(db, "SELECT id FROM study_plan_targets WHERE plan_id = 'journey-old'")).toEqual([]);
+    expect(all(db, "SELECT id FROM study_plan_cards WHERE plan_id = 'journey-old'")).toEqual([]);
+    expect(countRows(db, 'cards')).toBe(3); // the words themselves stay
+  });
+
+  test('the indexes are back: one current plan per language, and the others', async () => {
+    const { db, before } = await populatedBefore0013();
+    const indexes = () =>
+      all(
+        db,
+        "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
+      );
+    const beforeIndexes = indexes();
+    await upgradeTestDb(db, before);
+    expect(indexes()).toEqual(beforeIndexes);
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO study_plans (id, language, status, deadline, started_on, created_at, updated_at)
+           VALUES ('second', 'ja', 'active', '2026-12-30', '2026-12-06', ?, ?)`,
+        )
+        .run(NOW, NOW),
+    ).toThrow(/UNIQUE/);
+  });
+
+  test('the checks still hold: language, status and minutes', async () => {
+    const { db, before } = await populatedBefore0013();
+    await upgradeTestDb(db, before);
+    const insert = (language: string, status: string, minutes: number | null) =>
+      db
+        .prepare(
+          `INSERT INTO study_plans (id, language, status, deadline, started_on, minutes_per_day, created_at, updated_at)
+           VALUES ('bad', ?, ?, '2026-12-30', '2026-12-06', ?, ?, ?)`,
+        )
+        .run(language, status, minutes, NOW, NOW);
+    expect(() => insert('fr', 'ended', 10)).toThrow(/CHECK/);
+    expect(() => insert('ja', 'done', 10)).toThrow(/CHECK/);
+    expect(() => insert('ja', 'ended', 0)).toThrow(/CHECK/);
+  });
+
+  test('the table matches a fresh install exactly (columns, checks, defaults)', async () => {
+    const { db, before } = await populatedBefore0013();
+    await upgradeTestDb(db, before);
+    const fresh = await createTestDb();
+    const shape = (d: DatabaseSync) => ({
+      columns: d.prepare('PRAGMA table_info(study_plans)').all(),
+      sql: d.prepare("SELECT sql FROM sqlite_master WHERE name = 'study_plans'").get(),
+    });
+    expect(shape(db)).toEqual(shape(fresh));
+  });
+
+  test('a plan can now have no deadline (an adaptive goal with no estimate yet)', async () => {
+    const db = await createTestDb();
+    db.prepare(
+      `INSERT INTO study_plans (id, language, status, deadline, started_on, milestone_on, new_words_today, created_at, updated_at)
+       VALUES ('adaptive', 'ja', 'active', NULL, '2026-12-06', '2026-12-20', 12, ?, ?)`,
+    ).run(NOW, NOW);
+    expect(db.prepare('SELECT deadline, new_words_today FROM study_plans').get()).toEqual({
+      deadline: null,
+      new_words_today: 12,
+    });
+  });
+});

@@ -18,8 +18,10 @@ export function getTopUpCardIds(
   now: Date = new Date(),
 ): string[] {
   const goal = getGoal(db, language);
-  if (goal?.status !== 'active') return [];
-  const daysLeft = daysBetween(toDayKey(now), goal.deadline) + 1;
+  // An adaptive goal has no deadline to bring reviews forward for.
+  if (goal?.status !== 'active' || goal.deadline === null) return [];
+  const { deadline } = goal;
+  const daysLeft = daysBetween(toDayKey(now), deadline) + 1;
   if (daysLeft < 1 || daysLeft > TOP_UP_DAYS) return [];
 
   const goalIds = new Set(goalCards(db, language, goal).map((row) => row.card.id));
@@ -28,7 +30,7 @@ export function getTopUpCardIds(
     .map(({ cardId, updatedAt: _updatedAt, ...progress }) => ({ id: cardId, progress }));
 
   // Brought forward today = answered today although not due until after the deadline.
-  const endOfDeadline = fromDayKey(goal.deadline)!;
+  const endOfDeadline = fromDayKey(deadline)!;
   endOfDeadline.setDate(endOfDeadline.getDate() + 1);
   const answeredToday = listAnswersSince(db, language, startOfLocalDay(now));
   const doneToday = new Set(
@@ -40,7 +42,7 @@ export function getTopUpCardIds(
   // Within the learner's minutes: what's left today after answers given and work still due.
   let budget: number | null = null;
   if (goal.minutesPerDay !== null) {
-    const input = workloadInput(db, language, goal, now);
+    const input = workloadInput(db, language, { ...goal, deadline }, now);
     const forecast = forecastWorkload(input);
     const stillDue = (forecast.days[0]?.answers ?? 0) + forecast.overdue.answers;
     const capacity = (goal.minutesPerDay * 60) / input.pace.secondsPerAnswer;
@@ -49,7 +51,7 @@ export function getTopUpCardIds(
 
   return pickTopUps({
     now,
-    deadline: goal.deadline,
+    deadline,
     retention: getDesiredRetention(db),
     cards,
     doneToday,
