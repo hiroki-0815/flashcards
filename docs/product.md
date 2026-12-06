@@ -85,7 +85,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Learning language: Japanese or English, one library per language, switchable in Settings | MVP-1 | done |
 | AI help for manual entry (reading, meaning, examples, nuance): "Fill with AI" in the card form | MVP-2 | done |
 | Romaji (Hepburn) under the reading of Japanese cards and under example sentences that have a kana reading (form, card page, study answer) | MVP-2 | done |
-| Study goals (e.g. 50 cards in 2 weeks) with a daily plan on Today | MVP-2 | done (the goal's daily share is built into today's list; a compact goal card on Today; goal details screen in progress) |
+| Study goals (e.g. 50 cards in 2 weeks) with a daily plan on Today | MVP-2 | done (the goal's daily share is built into today's list; a compact goal card on Today; a goal details screen with today's new words and reviews, progress, the schedule and the final check) |
 | Goal form: several places, minutes a day, whether it fits (busiest day), achievable alternatives, pause / resume | MVP-2 | done |
 | Deadline top-up: in a goal's last 3 days, words likely forgotten by the deadline come back early, within the daily minutes | MVP-2 | done |
 | Final check on a goal's last day: every goal card once, then "recalled 42 of 50" | MVP-2 | done |

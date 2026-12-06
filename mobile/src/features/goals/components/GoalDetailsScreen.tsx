@@ -1,0 +1,193 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, Stack } from 'expo-router';
+import { useEffect, type ComponentProps } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+
+import { useTodayPlan } from '@/features/study/useStudyCards';
+import { goBackOr } from '@/lib/navigation';
+import colors from '@/theme/colors';
+
+import { useGoalActions, useGoalProgress, useGoalWorkload } from '../useGoals';
+import { FinalCheckSection } from './FinalCheckSection';
+import { ScheduleChart } from './ScheduleChart';
+import { useFormatDay } from './useFormatDay';
+import { usePlaceName } from './usePlaceName';
+
+const openGoalForm = () => router.push('/goal');
+
+function Row({
+  icon,
+  text,
+  testID,
+}: {
+  icon: ComponentProps<typeof Ionicons>['name'];
+  text: string;
+  testID: string;
+}) {
+  return (
+    <View className="flex-row items-center gap-3 py-1.5">
+      <Ionicons name={icon} size={18} color={colors.inkMuted} />
+      <Text testID={testID} className="flex-1 text-base text-ink">
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * The goal's details (unified study, U4): what Today keeps simple. Today's new words and
+ * reviews, progress, the schedule to the deadline, the final check, and changing, pausing or
+ * ending the goal (in the goal form).
+ */
+export function GoalDetailsScreen() {
+  const { t } = useTranslation();
+  const formatDay = useFormatDay();
+  const progress = useGoalProgress();
+  const today = useTodayPlan();
+  const workload = useGoalWorkload();
+  const { resume } = useGoalActions();
+  const place = usePlaceName(progress);
+
+  // Ended in the form (or another way): nothing left to show here.
+  const gone = progress === null;
+  useEffect(() => {
+    if (gone) goBackOr('/');
+  }, [gone]);
+  if (!progress) return null;
+
+  const { goal, placesGone, counts, plan } = progress;
+  const paused = goal.status === 'paused';
+  const ended = plan.status === 'ended';
+  const active = !paused && !ended && !placesGone;
+  const started = counts.total - counts.notStarted;
+  const statusText = placesGone
+    ? t('goals.placesGone')
+    : paused
+      ? t('goals.paused')
+      : ended
+        ? t('goals.result', { learned: counts.learned, total: counts.total })
+        : plan.status === 'all-started'
+          ? t('goals.allStarted', { date: formatDay(goal.deadline) })
+          : plan.status === 'behind'
+            ? t('goals.behind', { count: plan.dailyNew })
+            : t('goals.onTrack');
+
+  return (
+    <>
+      <Stack.Screen options={{ title: t('goals.yourGoal') }} />
+      <ScrollView
+        className="flex-1 bg-field"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="gap-4 p-4"
+      >
+        <View className="gap-1 rounded-2xl bg-surface p-4">
+          <Text testID="details-place" className="text-xl font-semibold text-ink">
+            {placesGone ? t('goals.newTitle') : place}
+          </Text>
+          <Text testID="details-deadline" className="text-base text-inkMuted">
+            {ended
+              ? t('goals.deadline', { date: formatDay(goal.deadline) })
+              : t('goals.deadlineDaysLeft', {
+                  date: formatDay(goal.deadline),
+                  count: plan.daysLeft,
+                })}
+          </Text>
+          <Text
+            testID="details-status"
+            className={`pt-1 text-base ${active && plan.status === 'behind' ? 'text-danger' : 'text-ink'}`}
+          >
+            {statusText}
+          </Text>
+        </View>
+
+        {active ? (
+          <View className="gap-1 rounded-2xl bg-surface p-4">
+            <Text accessibilityRole="header" className="pb-1 text-sm font-semibold text-inkMuted">
+              {t('goals.todayHeader')}
+            </Text>
+            <Row
+              icon="add-circle-outline"
+              text={
+                plan.dailyNew > 0
+                  ? t('goals.newToday', { done: plan.doneToday, count: plan.dailyNew })
+                  : t('goals.noNewToday')
+              }
+              testID="details-new"
+            />
+            <Row
+              icon="repeat-outline"
+              text={t('goals.reviewsToday', { count: today.reviewsLeft })}
+              testID="details-reviews"
+            />
+            <Row
+              icon="time-outline"
+              text={
+                today.left > 0
+                  ? t('today.minutesLeft', { count: Math.max(1, today.minutes) })
+                  : t('today.doneForToday')
+              }
+              testID="details-minutes"
+            />
+          </View>
+        ) : null}
+
+        <View className="gap-2 rounded-2xl bg-surface p-4">
+          <Text accessibilityRole="header" className="text-sm font-semibold text-inkMuted">
+            {t('goals.progressHeader')}
+          </Text>
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 0, max: Math.max(counts.total, 1), now: counts.learned }}
+            className="h-2 overflow-hidden rounded-full bg-field"
+          >
+            {/* Width from data: Tailwind has no class for an arbitrary percentage. */}
+            <View
+              className="h-full rounded-full bg-ink"
+              style={{
+                width: `${counts.total ? (100 * counts.learned) / counts.total : 0}%`,
+              }}
+            />
+          </View>
+          <Text testID="details-learned" className="text-base text-ink">
+            {t('goals.learnedOf', { learned: counts.learned, total: counts.total })}
+          </Text>
+          <Text testID="details-started" className="text-sm text-inkMuted">
+            {t('goals.startedOf', { started, total: counts.total })}
+          </Text>
+        </View>
+
+        {active && workload ? (
+          <View className="rounded-2xl bg-surface p-4">
+            <ScheduleChart
+              days={workload.days}
+              overdueMinutes={workload.overdue.minutes}
+              testID="details-schedule"
+            />
+          </View>
+        ) : null}
+
+        <FinalCheckSection progress={progress} />
+
+        {paused ? (
+          <Pressable
+            onPress={resume}
+            accessibilityRole="button"
+            className="items-center rounded-xl bg-ink py-3.5 active:opacity-80"
+          >
+            <Text className="text-base font-semibold text-surface">{t('goals.resume')}</Text>
+          </Pressable>
+        ) : null}
+        <Pressable
+          onPress={openGoalForm}
+          accessibilityRole="button"
+          accessibilityHint={t('goals.changeHint')}
+          className="items-center rounded-xl bg-surface py-3.5 active:opacity-70"
+        >
+          <Text className="text-base font-semibold text-ink">{t('goals.change')}</Text>
+        </Pressable>
+      </ScrollView>
+    </>
+  );
+}

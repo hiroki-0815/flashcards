@@ -3,16 +3,15 @@ import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
-import { openFinalCheck } from '@/features/study/studyLinks';
-import { now } from '@/lib/clock';
 import colors from '@/theme/colors';
 
-import { finalCheckOpen } from '../finalCheckService';
-import { useFinalCheckResult, useGoalActions, useGoalProgress } from '../useGoals';
+import { useGoalActions, useGoalProgress } from '../useGoals';
+import { FinalCheckSection } from './FinalCheckSection';
 import { useFormatDay } from './useFormatDay';
+import { usePlaceName } from './usePlaceName';
 
 /** The goal's details: today's share, the schedule, and changing, pausing or ending it. */
-const openGoalDetails = () => router.push('/goal');
+const openGoalDetails = () => router.push('/goal-details');
 /** A new goal is made with the Study Coach. */
 const openCoach = () => router.push('/coach');
 
@@ -45,7 +44,7 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
   const formatDay = useFormatDay();
   const progress = useGoalProgress();
   const { end, resume } = useGoalActions();
-  const checkResult = useFinalCheckResult(progress?.goal.finalCheck ? progress.goal.id : null);
+  const place = usePlaceName(progress);
 
   if (!progress) {
     return (
@@ -76,17 +75,7 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
     );
   }
 
-  const { goal, places, placesGone, counts, plan } = progress;
-  const place = places
-    .filter((p) => !p.missing)
-    .map((p) =>
-      p.scope.kind === 'library'
-        ? t('goals.allCards')
-        : p.scope.folderId === null
-          ? t('library.inboxTitle')
-          : p.folderName!,
-    )
-    .join(' · ');
+  const { goal, placesGone, counts, plan } = progress;
   const paused = goal.status === 'paused';
   const ended = plan.status === 'ended';
   const behind = !paused && !placesGone && plan.status === 'behind';
@@ -149,22 +138,7 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
         </View>
       </Pressable>
 
-      {checkResult?.finished ? (
-        <Text testID="goal-final-result" className="text-base font-semibold text-ink">
-          {t('goals.finalResult', { recalled: checkResult.recalled, count: checkResult.total })}
-        </Text>
-      ) : null}
-      {finalCheckOpen(goal, now()) && !placesGone && counts.total > 0 && !checkResult?.finished ? (
-        <Pressable
-          onPress={() => openFinalCheck(goal.id)}
-          accessibilityRole="button"
-          className="items-center rounded-xl bg-ink py-3 active:opacity-80"
-        >
-          <Text className="text-base font-semibold text-surface">
-            {t('goals.startFinalCheck', { count: counts.total })}
-          </Text>
-        </Pressable>
-      ) : null}
+      <FinalCheckSection progress={progress} />
 
       {action ? (
         <Pressable

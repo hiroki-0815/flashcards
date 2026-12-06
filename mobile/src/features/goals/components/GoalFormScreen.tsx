@@ -89,7 +89,13 @@ export function GoalFormScreen() {
       ? [...MINUTE_CHOICES]
       : [...MINUTE_CHOICES, minutes].sort((a, b) => (a ?? 0) - (b ?? 0));
 
-  const places: { scope: StudyScope; name: string; count: number; depth: number; icon: 'albums-outline' | 'file-tray-outline' | 'folder-outline' }[] = [
+  const places: {
+    scope: StudyScope;
+    name: string;
+    count: number;
+    depth: number;
+    icon: 'albums-outline' | 'file-tray-outline' | 'folder-outline';
+  }[] = [
     {
       scope: { kind: 'library' },
       name: t('goals.allCards'),
@@ -171,7 +177,9 @@ export function GoalFormScreen() {
             {places.map((place, i) => {
               const selected = scopes.some((s) => sameScope(s, place.scope));
               return (
-                <View key={place.scope.kind === 'library' ? 'all' : (place.scope.folderId ?? 'inbox')}>
+                <View
+                  key={place.scope.kind === 'library' ? 'all' : (place.scope.folderId ?? 'inbox')}
+                >
                   {i > 0 ? <View className="ml-12 h-px bg-line" /> : null}
                   <Pressable
                     testID="goal-place"
@@ -252,7 +260,11 @@ export function GoalFormScreen() {
             {minuteChoices.map((choice) => (
               <Chip
                 key={choice ?? 'none'}
-                label={choice === null ? t('goals.noLimit') : t('goals.minutesOption', { minutes: choice })}
+                label={
+                  choice === null
+                    ? t('goals.noLimit')
+                    : t('goals.minutesOption', { minutes: choice })
+                }
                 selected={choice === minutes}
                 onPress={() => change(() => setMinutes(choice))}
               />
@@ -315,7 +327,10 @@ export function GoalFormScreen() {
             </Text>
             {preview.overdue.reviews > 0 ? (
               <Text testID="goal-overdue" className="text-sm text-inkMuted">
-                {t('goals.overdue', { count: preview.overdue.reviews, minutes: preview.overdue.minutes })}
+                {t('goals.overdue', {
+                  count: preview.overdue.reviews,
+                  minutes: preview.overdue.minutes,
+                })}
               </Text>
             ) : null}
             {preview.dailyNew > 0 && days >= 5 ? (

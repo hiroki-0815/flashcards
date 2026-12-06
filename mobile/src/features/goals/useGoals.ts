@@ -18,9 +18,16 @@ import {
   type GoalInput,
 } from './goalService';
 import { getFinalCheckResult } from './finalCheckService';
-import { previewGoal } from './workloadService';
+import { getGoalWorkload, previewGoal } from './workloadService';
 
-const GOAL_TABLES = ['cards', 'review_states', 'review_logs', 'folders', 'study_plans', 'study_plan_targets'];
+const GOAL_TABLES = [
+  'cards',
+  'review_states',
+  'review_logs',
+  'folders',
+  'study_plans',
+  'study_plan_targets',
+];
 
 /** Today's progress against the goal of the language being learned (live), or null. */
 export function useGoalProgress() {
@@ -35,7 +42,11 @@ export function useSavedGoal() {
 }
 
 /** New cards a day, minutes and whether it fits, while the learner fills in the form. */
-export function useGoalPreview(scopes: StudyScope[], deadline: DayKey, minutesPerDay: number | null) {
+export function useGoalPreview(
+  scopes: StudyScope[],
+  deadline: DayKey,
+  minutesPerDay: number | null,
+) {
   const language = useLearningLanguage();
   const key = `${language}|${JSON.stringify(scopes)}|${deadline}|${minutesPerDay}`;
   return useLiveRead(
@@ -48,10 +59,7 @@ export function useGoalPreview(scopes: StudyScope[], deadline: DayKey, minutesPe
 /** Save (may throw AppError), pause, resume and end the goal of the language being learned. */
 export function useGoalActions() {
   const language = useLearningLanguage();
-  const save = useCallback(
-    (input: GoalInput) => saveGoal(db, language, input, now()),
-    [language],
-  );
+  const save = useCallback((input: GoalInput) => saveGoal(db, language, input, now()), [language]);
   const end = useCallback(() => endGoal(db, language, now()), [language]);
   const pause = useCallback(() => pauseGoal(db, language, now()), [language]);
   const resume = useCallback(() => resumeGoal(db, language, now()), [language]);
@@ -65,4 +73,10 @@ export function useFinalCheckResult(planId: string | null) {
     ['review_logs', 'study_sessions'],
     planId ?? '',
   );
+}
+
+/** The active goal's day-by-day forecast (live), or null without one or while paused. */
+export function useGoalWorkload() {
+  const language = useLearningLanguage();
+  return useLiveRead(() => getGoalWorkload(db, language, now()), GOAL_TABLES, language);
 }

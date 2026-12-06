@@ -37,7 +37,8 @@ function RootStack() {
           <Stack.Screen name="folder/[id]/rename" options={{ presentation: 'modal' }} />
           <Stack.Screen name="folder/pick" options={{ presentation: 'modal' }} />
           <Stack.Screen name="goal" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="coach" />
+          <Stack.Screen name="goal-details" />
+          <Stack.Screen name="coach" />
           <Stack.Screen
             name="study/session"
             options={{ presentation: 'fullScreenModal', headerShown: false }}
