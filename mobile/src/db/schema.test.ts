@@ -734,3 +734,72 @@ describe('goals with fewer words (C8): plan scope and plan words', () => {
     expect(countRows(db, 'study_plan_cards')).toBe(0);
   });
 });
+
+describe('learning journeys (C9): milestone columns', () => {
+  test('existing whole-folder and fewer-words goals keep everything and are not journeys', async () => {
+    const before = readJournal().findIndex((e) => e.tag.startsWith('0012_'));
+    expect(before).toBeGreaterThan(0);
+    const db = await createTestDb(before);
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1');
+    insertCard(db, 'c2', 'f1');
+    insertReviewState(db, 'c1', { reps: 3 });
+    const plan = (id: string, language: string, scope: string, status = 'active') =>
+      db
+        .prepare(
+          `INSERT INTO study_plans (id, language, status, scope, deadline, started_on, minutes_per_day,
+             reminder_times, final_check, created_at, updated_at)
+           VALUES (?, ?, ?, ?, '2026-12-20', '2026-12-06', 10, '["07:30"]', 1, ?, ?)`,
+        )
+        .run(id, language, status, scope, NOW, NOW);
+    plan('folders', 'ja', 'folders');
+    plan('words', 'en', 'words');
+    plan('old', 'ja', 'folders', 'ended');
+    db.prepare(
+      `INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at)
+       VALUES ('t1', 'folders', 'folder', 'f1', ?, ?)`,
+    ).run(NOW, NOW);
+    db.prepare(
+      `INSERT INTO study_plan_cards (id, plan_id, card_id, created_at, updated_at)
+       VALUES ('w1', 'words', 'c2', ?, ?)`,
+    ).run(NOW, NOW);
+    await upgradeTestDb(db, before);
+
+    expect(
+      db
+        .prepare(
+          `SELECT id, status, scope, deadline, started_on, minutes_per_day, reminder_times, final_check,
+             milestone_on, estimated_on, finish_moved_from FROM study_plans ORDER BY id`,
+        )
+        .all(),
+    ).toEqual(
+      [
+        ['folders', 'active', 'folders'],
+        ['old', 'ended', 'folders'],
+        ['words', 'active', 'words'],
+      ].map(([id, status, scope]) => ({
+        id,
+        status,
+        scope,
+        deadline: '2026-12-20',
+        started_on: '2026-12-06',
+        minutes_per_day: 10,
+        reminder_times: '["07:30"]',
+        final_check: 1,
+        milestone_on: null,
+        estimated_on: null,
+        finish_moved_from: null,
+      })),
+    );
+    expect(db.prepare('SELECT plan_id, folder_id FROM study_plan_targets').all()).toEqual([
+      { plan_id: 'folders', folder_id: 'f1' },
+    ]);
+    expect(db.prepare('SELECT plan_id, card_id FROM study_plan_cards').all()).toEqual([
+      { plan_id: 'words', card_id: 'c2' },
+    ]);
+    expect(countRows(db, 'cards')).toBe(2);
+    expect(db.prepare('SELECT reps FROM review_states WHERE card_id = ?').get('c1')).toEqual({
+      reps: 3,
+    });
+  });
+});

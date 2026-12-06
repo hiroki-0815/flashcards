@@ -249,6 +249,13 @@ export const studyPlans = sqliteTable(
     reminderTimes: text('reminder_times', { mode: 'json' }).$type<string[]>().notNull().default([]),
     // A final check on the last day (one pass through every card of the goal).
     finalCheck: integer('final_check', { mode: 'boolean' }).notNull().default(false),
+    // Learning journey (two steps): the day the learner chose. Set: `deadline` is the app's
+    // estimated finish for every word, which moves with progress; this day never moves.
+    milestoneOn: text('milestone_on'),
+    // The day the journey's finish was last estimated (at most once a day).
+    estimatedOn: text('estimated_on'),
+    // The finish before the last move (to tell the learner once); null when not moved.
+    finishMovedFrom: text('finish_moved_from'),
     endedAt: integer('ended_at', { mode: 'timestamp_ms' }),
     ...timestamps,
   },

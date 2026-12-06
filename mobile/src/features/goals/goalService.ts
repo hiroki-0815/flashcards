@@ -55,6 +55,15 @@ export type StudyGoal = {
   minutesPerDay: number | null;
   reminderTimes: string[];
   finalCheck: boolean;
+  /**
+   * A learning journey (C9): the day the learner chose, which never moves; `deadline` is then
+   * the app's estimated finish for every word (see journeyService). Null: an ordinary goal.
+   */
+  milestoneOn: DayKey | null;
+  /** The day the finish was last estimated (journeys). */
+  estimatedOn: DayKey | null;
+  /** The finish before its last move, to tell the learner on the day it moved; else null. */
+  finishMovedFrom: DayKey | null;
 };
 
 export type GoalInput = {
@@ -65,6 +74,11 @@ export type GoalInput = {
    */
   words?: string[] | null;
   deadline: DayKey;
+  /**
+   * A journey's chosen day (deadline: the estimated finish), or null for an ordinary goal.
+   * Left out: a journey keeps it while its places stay the same and it is not after the deadline.
+   */
+  milestoneOn?: DayKey | null;
   minutesPerDay?: number | null;
   reminderTimes?: string[];
   finalCheck?: boolean;
@@ -125,6 +139,11 @@ function toGoal(db: Db, row: PlanRow): StudyGoal | null {
     minutesPerDay: row.minutesPerDay,
     reminderTimes: row.reminderTimes,
     finalCheck: row.finalCheck,
+    // Damaged days (edited by hand) read as an ordinary goal.
+    milestoneOn: row.milestoneOn && fromDayKey(row.milestoneOn) ? row.milestoneOn : null,
+    estimatedOn: row.estimatedOn && fromDayKey(row.estimatedOn) ? row.estimatedOn : null,
+    finishMovedFrom:
+      row.finishMovedFrom && fromDayKey(row.finishMovedFrom) ? row.finishMovedFrom : null,
   };
 }
 
@@ -224,8 +243,10 @@ export function saveGoal(
   }
   if (countsFor(db, language, input.scopes, now).total === 0) throw new AppError('goal/no-cards');
   const current = findCurrentPlan(db, language);
-  const words = wordsToSave(db, language, input, current ? toGoal(db, current) : null);
+  const currentGoal = current ? toGoal(db, current) : null;
+  const words = wordsToSave(db, language, input, currentGoal);
   if (words && words.length === 0) throw new AppError('goal/no-cards');
+  const milestoneOn = milestoneToSave(input, currentGoal);
   // Programming errors, not learner input: the form only offers valid values.
   const minutes = input.minutesPerDay ?? null;
   if (minutes !== null && (!Number.isInteger(minutes) || minutes <= 0)) {
@@ -244,6 +265,10 @@ export function saveGoal(
     minutesPerDay: minutes,
     reminderTimes,
     finalCheck: input.finalCheck ?? false,
+    milestoneOn,
+    // A journey saved now was estimated now; nothing has moved yet.
+    estimatedOn: milestoneOn ? today : null,
+    finishMovedFrom: null,
     updatedAt: now,
   };
   const id = db.transaction((tx) => {
@@ -272,6 +297,23 @@ export function saveGoal(
   return (
     toGoal(db, findCurrentPlan(db, language)!) ?? { ...fields, id, scopes: input.scopes, words }
   );
+}
+
+/**
+ * A journey's chosen day for a goal being saved, or null. Given, it must be a real day, not
+ * after the deadline (the finish); left out, a journey keeps it while its places stay the same.
+ */
+function milestoneToSave(input: GoalInput, current: StudyGoal | null): DayKey | null {
+  if (input.milestoneOn !== undefined) {
+    if (input.milestoneOn === null) return null;
+    // Programming errors, not learner input: the coach only offers a journey it worked out.
+    if (!fromDayKey(input.milestoneOn) || input.milestoneOn > input.deadline) {
+      throw new Error(`Invalid milestone ${input.milestoneOn} for deadline ${input.deadline}`);
+    }
+    return input.milestoneOn;
+  }
+  const kept = current?.milestoneOn;
+  return kept && sameScopes(current.scopes, input.scopes) && kept <= input.deadline ? kept : null;
 }
 
 const sameScopes = (a: StudyScope[], b: StudyScope[]) => {
