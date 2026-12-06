@@ -102,6 +102,8 @@ export function useStudyCoach() {
     try {
       save({
         scopes: draftScopes(answers.placeIds),
+        // Exactly the words the plan was shown with (none listed: every word of the places).
+        words: answers.words ?? null,
         deadline: answers.deadline,
         minutesPerDay: answers.minutes ?? null,
         reminderTimes: answers.reminderTimes ?? [],

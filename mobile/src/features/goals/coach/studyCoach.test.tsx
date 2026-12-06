@@ -23,7 +23,7 @@ import { fakeNotifications } from '@/lib/testNotifications';
 
 import { addDays, toDayKey } from '../goalPlan';
 import { getGoal } from '../goalService';
-import { previewGoal } from '../workloadService';
+import { fewerWordsThatFit, previewGoal } from '../workloadService';
 
 import { MAX_TYPING_MS, typingDelay } from './coachPacing';
 const mockDb: { current?: Db } = {};
@@ -235,10 +235,67 @@ test('a goal that does not fit: explained, with alternatives that fit', async ()
     /^5 min a day is tight: the busiest day needs about \d+ min\. Here's what would work:$/,
   );
   expect(screen.getByRole('button', { name: 'Keep 5 min anyway' })).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: /^Finish by / })).toBeOnTheScreen();
-  await tap(/^\d+ min a day$/);
+  // Three ways, in this order, each with its words, daily time and deadline.
+  expect(screen.getByTestId('fix-fewer')).toHaveTextContent(
+    /^Learn fewer words\d+ of 72 words · 5 min a day · by Fri, Dec 11$/,
+  );
+  expect(screen.getByTestId('fix-deadline')).toHaveTextContent(
+    /^Finish later72 words · 5 min a day · by \w{3}, \w{3} \d+$/,
+  );
+  expect(screen.getByTestId('fix-minutes')).toHaveTextContent(
+    /^Study a bit longer each day72 words · \d+ min a day · by Fri, Dec 11$/,
+  );
+  await fireEvent.press(screen.getByTestId('fix-minutes'));
+  await act(async () => {});
   coachSaid(/^\d+ min a day works: even the busiest day needs only about \d+ min\.$/);
   coachSaid('Should I remind you to study? Pick up to 3 times, or none.');
+});
+
+test('learning fewer words: the coach focuses on what fits, and saves exactly the words shown', async () => {
+  await openCoach();
+  await tap('All cards · 72', 'checkbox');
+  await tap('Use all cards');
+  await tap('1 week');
+  await tap('5 min');
+  const offer = screen.getByTestId('fix-fewer');
+  const expected = fewerWordsThatFit(
+    db,
+    'ja',
+    { scopes: [{ kind: 'library' }], deadline: addDays(today, 6), minutesPerDay: 5 },
+    T0,
+  )!;
+  const count = expected.words.length;
+  expect(offer).toHaveTextContent(
+    `Learn fewer words${count} of 72 words · 5 min a day · by Fri, Dec 11`,
+  );
+  expect(count).toBeGreaterThan(0);
+  expect(count).toBeLessThan(72);
+  await fireEvent.press(offer);
+  await act(async () => {});
+  coachSaid(`Focus on ${count} words`); // the learner's answer
+  coachSaid(
+    `I'll focus on ${count} words first, so it fits 5 min a day. The other ${72 - count} stay in your folders for a later goal.`,
+  );
+  // No alternatives again: it fits now; the conversation goes on.
+  expect(screen.queryByTestId('fix-fewer')).toBeNull();
+  await tap('No reminders');
+  expect(screen.getByTestId('plan-words')).toHaveTextContent(
+    `${count} of 72 words first; the rest stay for later`,
+  );
+  await fireEvent.press(screen.getByTestId('coach-confirm'));
+  await act(async () => {});
+  const goal = getGoal(db, 'ja')!;
+  expect([...goal.words!].sort()).toEqual([...expected.words].sort());
+  expect(goal).toMatchObject({ scopes: [{ kind: 'library' }], minutesPerDay: 5 });
+  // What was shown fits with the saved words.
+  expect(
+    previewGoal(
+      db,
+      'ja',
+      { scopes: goal.scopes, words: goal.words, deadline: goal.deadline, minutesPerDay: 5 },
+      T0,
+    ).feasibility.fits,
+  ).toBe(true);
 });
 
 test('before asking for minutes, the coach recommends a time that fits the plan', async () => {

@@ -32,6 +32,8 @@ export const coach: JapaneseTranslation['coach'] = {
   ackNoLimit: '時間の制限はなしですね。いちばん多い日は約{{busiest}}分です。',
   ackMinutesTight:
     '1日{{minutes}}分だと少し厳しいです。いちばん多い日は約{{needed}}分かかります。こんな方法があります：',
+  ackFewerWords_other:
+    'まずは{{count}}語に集中しましょう。これなら1日{{minutes}}分に収まります。残りの{{rest}}語はフォルダに残るので、次の目標で学習できます。',
   ackOverdue_other:
     '新しいカードの前に、たまっている復習が{{count}}枚あります（約{{minutes}}分）。',
   ackReminders: '学習するカードがある日の{{times}}にお知らせします。',
@@ -66,15 +68,20 @@ export const coach: JapaneseTranslation['coach'] = {
   noReminders: 'リマインダーなし',
   remindersOff:
     'このアプリの通知がオフなので、リマインダーを送れません。設定アプリでオンにできます。',
-  fixMinutes: '1日{{minutes}}分にする',
-  fixDeadline: '{{date}}までにする',
+  fixFewer: '覚える単語をしぼる',
+  fixDeadline: '期限をのばす',
+  fixMinutes: '1日の学習時間を増やす',
+  fixDetailOf: '{{total}}語中{{count}}語・1日{{minutes}}分・{{date}}まで',
+  fixDetail_other: '{{count}}語・1日{{minutes}}分・{{date}}まで',
   keepAnyway: '1日{{minutes}}分のままにする',
   answerHint: 'この答えを変える',
   answerNoLimit: '時間の制限なし',
   answerMinutes: '1日{{minutes}}分',
+  answerFewerWords_other: '{{count}}語にしぼる',
   planTitle: 'あなたのプラン',
   planDeadline_other: '{{date}}まで・{{count}}日間',
   planNoLimit: '1日の時間の制限なし',
+  planWords: 'まず{{total}}語中{{count}}語（残りはあとで）',
   planMinutes: '1日{{minutes}}分まで',
   planNew_other: '1日あたり新しいカード約{{count}}枚（全{{total}}枚）',
   planNoNew: '新しいカードはありません（すべて学習を始めています）',

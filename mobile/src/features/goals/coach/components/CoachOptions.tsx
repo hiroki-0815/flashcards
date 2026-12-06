@@ -19,12 +19,15 @@ const MAX_GOAL_DAYS = 365;
 /** A wide action button (the next step), easy to reach with a thumb. */
 export function ActionButton({
   label,
+  detail,
   onPress,
   primary = false,
   disabled = false,
   testID,
 }: {
   label: string;
+  /** A second, smaller line (e.g. what an alternative means in numbers). */
+  detail?: string;
   onPress: () => void;
   primary?: boolean;
   disabled?: boolean;
@@ -42,6 +45,11 @@ export function ActionButton({
       <Text className={`text-base font-semibold ${primary ? 'text-surface' : 'text-ink'}`}>
         {label}
       </Text>
+      {detail ? (
+        <Text className={`mt-0.5 text-sm ${primary ? 'text-surface' : 'text-inkMuted'}`}>
+          {detail}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }

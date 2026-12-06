@@ -116,23 +116,55 @@ export function StudyCoachScreen() {
             );
         }
         break;
-      case 'fix':
+      case 'fix': {
+        // Three ways to make it fit, each with its words, daily time and deadline.
+        const minutes = state.answers.minutes ?? 0;
+        const deadline = formatDay(state.answers.deadline!);
+        const { fewer } = ask;
+        const first = fewer ? 'fewer' : ask.deadline !== null ? 'deadline' : 'minutes';
         return (
           <View className="gap-2">
-            {ask.minutes !== null ? (
+            {fewer ? (
               <ActionButton
                 primary
-                label={t('coach.fixMinutes', { minutes: ask.minutes })}
-                onPress={() =>
-                  send({ type: 'answer', change: { minutes: ask.minutes }, text: null })
-                }
+                testID="fix-fewer"
+                label={t('coach.fixFewer')}
+                detail={t('coach.fixDetailOf', {
+                  count: fewer.words.length,
+                  total: fewer.of,
+                  minutes,
+                  date: deadline,
+                })}
+                onPress={() => send({ type: 'answer', change: { words: fewer.words }, text: null })}
               />
             ) : null}
             {ask.deadline !== null ? (
               <ActionButton
-                label={t('coach.fixDeadline', { date: formatDay(ask.deadline) })}
+                primary={first === 'deadline'}
+                testID="fix-deadline"
+                label={t('coach.fixDeadline')}
+                detail={t('coach.fixDetail', {
+                  count: ask.words,
+                  minutes,
+                  date: formatDay(ask.deadline),
+                })}
                 onPress={() =>
                   send({ type: 'answer', change: { deadline: ask.deadline! }, text: null })
+                }
+              />
+            ) : null}
+            {ask.minutes !== null ? (
+              <ActionButton
+                primary={first === 'minutes'}
+                testID="fix-minutes"
+                label={t('coach.fixMinutes')}
+                detail={t('coach.fixDetail', {
+                  count: ask.words,
+                  minutes: ask.minutes,
+                  date: deadline,
+                })}
+                onPress={() =>
+                  send({ type: 'answer', change: { minutes: ask.minutes }, text: null })
                 }
               />
             ) : null}
@@ -142,6 +174,7 @@ export function StudyCoachScreen() {
             />
           </View>
         );
+      }
       case 'plan':
         return plan ? (
           <CoachPlanCard

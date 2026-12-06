@@ -18,6 +18,11 @@ export type CoachAnswers = {
   minutes?: number | null;
   /** [] = no reminders. */
   reminderTimes?: string[];
+  /**
+   * Only these words of the places (the learner chose "fewer words"); undefined = all of them.
+   * Picked by the engine, so the plan shown is the plan saved. Dropped when the places change.
+   */
+  words?: string[];
   finalCheck: boolean;
 };
 export type CoachChange = Partial<Omit<CoachAnswers, 'finalCheck'>>;
@@ -57,6 +62,13 @@ export type PlanFacts = {
   /** Today's share, for the message after saving. */
   todayNew: number;
   todayMinutes: number;
+  /** Words in the goal: the chosen words, else every word of the places. */
+  words: number;
+  /**
+   * When it does not fit: a smaller goal (same deadline and minutes) that does, or null.
+   * `words` are the exact words; `of` the words in the places.
+   */
+  fewer: { words: string[]; of: number } | null;
 };
 export type CoachFacts = {
   library: LibraryFacts;
@@ -90,6 +102,7 @@ export type CoachKey =
   | 'ackMinutesFit'
   | 'ackNoLimit'
   | 'ackMinutesTight'
+  | 'ackFewerWords'
   | 'ackOverdue'
   | 'ackReminders'
   | 'ackNoReminders'
@@ -112,8 +125,17 @@ export type CoachKey =
 export type CoachAsk =
   /** `recommended`: for minutes, the daily time the plan needs (the coach says why). */
   | { kind: 'question'; slot: CoachSlot; recommended?: number }
-  /** The goal does not fit: offer what would (either may be null), or keep it anyway. */
-  | { kind: 'fix'; minutes: number | null; deadline: DayKey | null }
+  /**
+   * The goal does not fit: offer what would (any may be null): fewer words, a later deadline,
+   * more minutes; or keep it anyway. `words`: the goal's words now (shown with each option).
+   */
+  | {
+      kind: 'fix';
+      fewer: { words: string[]; of: number } | null;
+      deadline: DayKey | null;
+      minutes: number | null;
+      words: number;
+    }
   | { kind: 'plan' }
   /** After saving: start the first session (or later). */
   | { kind: 'start' }
@@ -299,8 +321,10 @@ function reply(
       ],
       ask: {
         kind: 'fix',
-        minutes: plan.minutesNeeded === null ? null : recommendedMinutes(plan.minutesNeeded),
+        fewer: plan.fewer,
         deadline: plan.earliestDeadline,
+        minutes: plan.minutesNeeded === null ? null : recommendedMinutes(plan.minutesNeeded),
+        words: plan.words,
       },
     };
   }
@@ -382,12 +406,21 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
     case 'answer': {
       const wasComplete = nextQuestion({ answers: state.answers, editing: null }) === 'plan';
       let answers: CoachAnswers = { ...state.answers, ...definedOnly(event.change) };
+      // Words belong to the places they were picked from: new places, every word again.
+      if (
+        event.change.words === undefined &&
+        event.change.placeIds &&
+        JSON.stringify(event.change.placeIds) !== JSON.stringify(state.answers.placeIds)
+      ) {
+        delete answers.words;
+      }
       let facts = factsOf(answers);
       const lines: CoachLine[] = [];
       // Places without cards cannot be a goal: say so and ask again.
       if (event.change.placeIds && facts.places?.total === 0) {
         lines.push({ key: 'ackPlacesEmpty', params: { name: facts.places.name } });
         answers = { ...answers, placeIds: state.answers.placeIds };
+        if (state.answers.words) answers.words = state.answers.words;
         facts = factsOf(answers);
       }
       const changed = changedSlots(state.answers, answers);
@@ -405,6 +438,18 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
         tightAccepted: affectsFit ? false : next.tightAccepted,
       };
       for (const slot of changed) lines.push(...acknowledge(slot, answers, facts));
+      // Fewer words: the coach says it focuses on them first and the rest stay for later.
+      if (event.change.words && answers.words) {
+        const count = answers.words.length;
+        lines.push({
+          key: 'ackFewerWords',
+          params: {
+            count,
+            minutes: answers.minutes ?? 0,
+            rest: Math.max(0, (facts.places?.total ?? count) - count),
+          },
+        });
+      }
       // A new deadline or new places change the daily share: say the new fit too.
       if (!changed.includes('minutes') && changed.some((s) => s === 'places' || s === 'deadline')) {
         if (answers.minutes !== undefined)

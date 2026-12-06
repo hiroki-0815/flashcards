@@ -34,13 +34,24 @@ beforeEach(async () => {
 /** Cards added one minute apart, in this order (each call continues after the last). */
 let added = 0;
 const addCards = (terms: string[], folderId: string | null = null) =>
-  terms.map((term) => createCard(db, { term, folderId }, new Date(T0.getTime() - 3_600_000 + added++ * 60_000)));
+  terms.map((term) =>
+    createCard(db, { term, folderId }, new Date(T0.getTime() - 3_600_000 + added++ * 60_000)),
+  );
 
 function goalWithCheck(deadlineIn = 3, finalCheck = true) {
-  return saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline: addDays(today, deadlineIn), finalCheck }, T0);
+  return saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'library' }], deadline: addDays(today, deadlineIn), finalCheck },
+    T0,
+  );
 }
 
-function checkSession(planId: string, cardIds: string[], over: Partial<SessionProgress> = {}): SessionProgress {
+function checkSession(
+  planId: string,
+  cardIds: string[],
+  over: Partial<SessionProgress> = {},
+): SessionProgress {
   return {
     id: 'check-1',
     language: 'ja',
@@ -58,7 +69,7 @@ function checkSession(planId: string, cardIds: string[], over: Partial<SessionPr
 }
 
 describe('when the final check is offered', () => {
-  test('from the goal\'s last day on, only when turned on and the goal is active', () => {
+  test("from the goal's last day on, only when turned on and the goal is active", () => {
     addCards(['改札']);
     const goal = goalWithCheck(3);
     expect(finalCheckOpen(goal, atDay(2))).toBe(false);
@@ -78,14 +89,22 @@ describe('the cards checked', () => {
     const goal = saveGoal(
       db,
       'ja',
-      { scopes: [{ kind: 'folder', folderId: station.id }, { kind: 'library' }], deadline: today, finalCheck: true },
+      {
+        scopes: [{ kind: 'folder', folderId: station.id }, { kind: 'library' }],
+        deadline: today,
+        finalCheck: true,
+      },
       T0,
     );
     const ids = getFinalCheckCards(db, 'ja', goal.id).map((c) => c.term);
     expect(ids).toEqual(['改札', '切符', 'ホーム', '天気']);
     expect(new Set(ids).size).toBe(4);
     deleteCard(db, cards[1].id, T0);
-    expect(getFinalCheckCards(db, 'ja', goal.id).map((c) => c.term)).toEqual(['改札', 'ホーム', '天気']);
+    expect(getFinalCheckCards(db, 'ja', goal.id).map((c) => c.term)).toEqual([
+      '改札',
+      'ホーム',
+      '天気',
+    ]);
   });
 
   test('a check for a goal that is no longer current has no cards', () => {
@@ -117,12 +136,22 @@ describe('the result', () => {
     gradeCard(db, a.id, 'good', atDay(3, 8, 1), session.id);
     gradeCard(db, b.id, 'again', atDay(3, 8, 2), session.id);
     gradeCard(db, b.id, 'good', atDay(3, 8, 3), session.id); // a later answer does not change it
-    expect(getFinalCheckResult(db, goal.id)).toEqual({ total: 3, checked: 2, recalled: 1, finished: false });
+    expect(getFinalCheckResult(db, goal.id)).toEqual({
+      total: 3,
+      checked: 2,
+      recalled: 1,
+      finished: false,
+    });
 
     gradeCard(db, c.id, 'hard', atDay(3, 8, 4), session.id);
     expect(getFinalCheckResult(db, goal.id)!.finished).toBe(false); // session not ended yet
     saveSessionProgress(db, { ...session, position: 3 }, true, atDay(3, 8, 5));
-    expect(getFinalCheckResult(db, goal.id)).toEqual({ total: 3, checked: 3, recalled: 2, finished: true });
+    expect(getFinalCheckResult(db, goal.id)).toEqual({
+      total: 3,
+      checked: 3,
+      recalled: 2,
+      finished: true,
+    });
   });
 
   test('answers outside the check (other sessions, or before it) do not count', () => {
@@ -143,14 +172,28 @@ describe('the result', () => {
     saveSessionProgress(db, session, false, atDay(3, 8));
     gradeCard(db, a.id, 'good', atDay(3, 8, 1), session.id);
     endSession(db, session.id, atDay(3, 8, 2));
-    expect(getFinalCheckResult(db, goal.id)).toEqual({ total: 2, checked: 1, recalled: 1, finished: false });
+    expect(getFinalCheckResult(db, goal.id)).toEqual({
+      total: 2,
+      checked: 1,
+      recalled: 1,
+      finished: false,
+    });
   });
 
   test('an interrupted check resumes as the same final check', () => {
     const [a, b] = addCards(['改札', '切符']);
     const goal = goalWithCheck();
-    saveSessionProgress(db, checkSession(goal.id, [a.id, b.id], { position: 1 }), false, atDay(3, 8));
-    expect(loadSession(db, 'check-1')!.session).toMatchObject({ purpose: 'final-check', planId: goal.id, position: 1 });
+    saveSessionProgress(
+      db,
+      checkSession(goal.id, [a.id, b.id], { position: 1 }),
+      false,
+      atDay(3, 8),
+    );
+    expect(loadSession(db, 'check-1')!.session).toMatchObject({
+      purpose: 'final-check',
+      planId: goal.id,
+      position: 1,
+    });
   });
 
   test('a new check replaces the earlier result', () => {
@@ -180,7 +223,14 @@ test('turned off, it leaves no trace: no check sessions, and normal sessions bel
   const [a] = addCards(['改札']);
   const goal = goalWithCheck(0, false);
   expect(finalCheckOpen(goal, T0)).toBe(false);
-  saveSessionProgress(db, { ...checkSession(goal.id, [a.id]), purpose: 'study', planId: null }, true, T0);
-  expect(sqlite.prepare('SELECT purpose, plan_id FROM study_sessions').all()).toEqual([{ purpose: 'study', plan_id: null }]);
+  saveSessionProgress(
+    db,
+    { ...checkSession(goal.id, [a.id]), purpose: 'study', planId: null },
+    true,
+    T0,
+  );
+  expect(sqlite.prepare('SELECT purpose, plan_id FROM study_sessions').all()).toEqual([
+    { purpose: 'study', plan_id: null },
+  ]);
   expect(getFinalCheckResult(db, goal.id)).toBeNull();
 });

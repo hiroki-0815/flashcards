@@ -16,7 +16,11 @@ import { planReminders, REMINDER_ID_PREFIX, type PlannedReminder } from './remin
 import { forecastGoal } from './workloadService';
 
 /** The reminders the goal needs from now (nothing scheduled). */
-export function getPlannedReminders(db: Db, language: LearningLanguage, now: Date): PlannedReminder[] {
+export function getPlannedReminders(
+  db: Db,
+  language: LearningLanguage,
+  now: Date,
+): PlannedReminder[] {
   const progress = getGoalProgress(db, language, now);
   if (!progress || progress.placesGone) return [];
   const { goal } = progress;
@@ -62,7 +66,12 @@ export async function syncReminders(db: Db, language: LearningLanguage, t: TFunc
  * Development only: today's goal reminder (or a plain one) in 10 seconds, to try the
  * notification and its tap on a phone. Its own id, so the next sync does not remove it.
  */
-export async function sendTestReminder(db: Db, language: LearningLanguage, t: TFunction, now: Date) {
+export async function sendTestReminder(
+  db: Db,
+  language: LearningLanguage,
+  t: TFunction,
+  now: Date,
+) {
   const [next] = getPlannedReminders(db, language, now);
   await replaceScheduled('dev-test-reminder', [
     {
@@ -72,7 +81,11 @@ export async function sendTestReminder(db: Db, language: LearningLanguage, t: TF
       title: t('goals.reminderTitle'),
       body: next
         ? next.newCards > 0
-          ? t('goals.reminderBody', { count: next.newCards, reviews: next.reviews, minutes: next.minutes })
+          ? t('goals.reminderBody', {
+              count: next.newCards,
+              reviews: next.reviews,
+              minutes: next.minutes,
+            })
           : t('goals.reminderReviews', { count: next.reviews, minutes: next.minutes })
         : 'DEV: no goal reminder planned',
     },

@@ -59,6 +59,10 @@ export const goals: JapaneseTranslation['goals'] = {
   newGoal: '新しい目標',
   yourGoal: 'あなたの目標',
   learnedOf: '{{total}}語中{{learned}}語を覚えました',
+  wordsOf: '{{total}}語中{{count}}語に集中',
+  formWords:
+    'この目標では、{{total}}語のうちまず{{count}}語を学習します。残りは次の目標で学習できます。',
+  useEveryWord: 'すべての単語にする',
   behindShort: '予定より遅れています',
   detailsHint: '目標の詳細（今日の分、予定、変更）を表示します',
   deadlineDaysLeft_other: '{{date}}まで・あと{{count}}日',

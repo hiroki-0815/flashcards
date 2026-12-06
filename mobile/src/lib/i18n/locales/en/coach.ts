@@ -42,6 +42,10 @@ export const coach = {
   ackNoLimit: 'No time limit. The busiest day needs about {{busiest}} min.',
   ackMinutesTight:
     "{{minutes}} min a day is tight: the busiest day needs about {{needed}} min. Here's what would work:",
+  ackFewerWords_one:
+    "I'll focus on {{count}} word first, so it fits {{minutes}} min a day. The other {{rest}} stay in your folders for a later goal.",
+  ackFewerWords_other:
+    "I'll focus on {{count}} words first, so it fits {{minutes}} min a day. The other {{rest}} stay in your folders for a later goal.",
   ackOverdue_one:
     'Before the new cards, there is {{count}} overdue review to catch up on (about {{minutes}} min).',
   ackOverdue_other:
@@ -81,16 +85,23 @@ export const coach = {
   noReminders: 'No reminders',
   remindersOff:
     "Notifications are off for this app, so reminders can't be sent. You can turn them on in Settings.",
-  fixMinutes: '{{minutes}} min a day',
-  fixDeadline: 'Finish by {{date}}',
+  fixFewer: 'Learn fewer words',
+  fixDeadline: 'Finish later',
+  fixMinutes: 'Study a bit longer each day',
+  fixDetailOf: '{{count}} of {{total}} words · {{minutes}} min a day · by {{date}}',
+  fixDetail_one: '{{count}} word · {{minutes}} min a day · by {{date}}',
+  fixDetail_other: '{{count}} words · {{minutes}} min a day · by {{date}}',
   keepAnyway: 'Keep {{minutes}} min anyway',
   answerHint: 'Change this answer',
   answerNoLimit: 'No time limit',
   answerMinutes: '{{minutes}} min a day',
+  answerFewerWords_one: 'Focus on {{count}} word',
+  answerFewerWords_other: 'Focus on {{count}} words',
   planTitle: 'Your plan',
   planDeadline_one: 'By {{date}} · {{count}} day',
   planDeadline_other: 'By {{date}} · {{count}} days',
   planNoLimit: 'No daily time limit',
+  planWords: '{{count}} of {{total}} words first; the rest stay for later',
   planMinutes: 'Up to {{minutes}} min a day',
   planNew_one: 'About {{count}} new card a day ({{total}} in all)',
   planNew_other: 'About {{count}} new cards a day ({{total}} in all)',

@@ -5,7 +5,14 @@
 // the cards that will be forgotten (1 − retention of reviews).
 import { review, type Progress } from '@/features/study/scheduler';
 
-import { addDays, daysBetween, fromDayKey, newCardDaysLeft, toDayKey, type DayKey } from './goalPlan';
+import {
+  addDays,
+  daysBetween,
+  fromDayKey,
+  newCardDaysLeft,
+  toDayKey,
+  type DayKey,
+} from './goalPlan';
 
 /** How fast this learner studies. */
 export type Pace = {
@@ -134,7 +141,12 @@ function studyTime(day: DayKey, today: DayKey, now: Date): Date {
 }
 
 /** Reviews and expected answers per day index (0 = today), and today's overdue backlog. */
-type Load = { reviews: number[]; answers: number[]; overdueReviews: number; overdueAnswers: number };
+type Load = {
+  reviews: number[];
+  answers: number[];
+  overdueReviews: number;
+  overdueAnswers: number;
+};
 const emptyLoad = (days: number): Load => ({
   reviews: new Array<number>(days).fill(0),
   answers: new Array<number>(days).fill(0),
@@ -246,7 +258,8 @@ export function forecastInContext(
   const dayCount = daysBetween(today, goal.deadline) + 1;
   const none = { reviews: 0, answers: 0, minutes: 0 };
   if (dayCount <= 0) return { days: [], totalMinutes: 0, busiest: null, overdue: none };
-  if (dayCount > ctx.horizon) throw new Error(`Deadline beyond the forecast horizon: ${goal.deadline}`);
+  if (dayCount > ctx.horizon)
+    throw new Error(`Deadline beyond the forecast horizon: ${goal.deadline}`);
 
   // New cards: the same spreading as the daily plan (today's target includes the cards
   // already started today).

@@ -41,7 +41,7 @@ function weakCard(term: string, folderId: string | null, stability = 3) {
 
 const ids = (cards: { id: string }[]) => cards.map((c) => c.id);
 
-test('in the last days, the goal\'s weak cards join today\'s cards; cards outside the goal do not', () => {
+test("in the last days, the goal's weak cards join today's cards; cards outside the goal do not", () => {
   const station = createFolder(db, '駅', SET);
   const a = weakCard('改札', station.id, 2);
   weakCard('乗り換え', station.id, 4);
@@ -55,9 +55,13 @@ test('in the last days, the goal\'s weak cards join today\'s cards; cards outsid
   expect(ids(getDueCards(db, { kind: 'folder', folderId: null }, 'ja', NOW))).toEqual([]);
   // Studying all cards: the brought-forward card comes before cards due sooner than it.
   const strong = weakCard('駅', station.id, 300);
-  sqlite.prepare('UPDATE review_states SET due = ? WHERE card_id = ?').run(NOW.getTime() + 5 * DAY, strong.id);
+  sqlite
+    .prepare('UPDATE review_states SET due = ? WHERE card_id = ?')
+    .run(NOW.getTime() + 5 * DAY, strong.id);
   expect(getTopUpCardIds(db, 'ja', NOW)).toEqual([a.id]);
-  expect(ids(getStudyCards(db, { kind: 'folder', folderId: station.id }, 'ja', NOW)).slice(0, 2)).toEqual([a.id, strong.id]);
+  expect(
+    ids(getStudyCards(db, { kind: 'folder', folderId: station.id }, 'ja', NOW)).slice(0, 2),
+  ).toEqual([a.id, strong.id]);
 });
 
 test('before the last 3 days, or with a paused goal, nothing is brought forward', () => {
@@ -70,7 +74,9 @@ test('before the last 3 days, or with a paused goal, nothing is brought forward'
 });
 
 test('answering a brought-forward card moves it on and does not bring in another today', () => {
-  const weak = ['改札', '乗り換え', '切符', '駅員', '終電', '始発'].map((t, i) => weakCard(t, null, 2 + i));
+  const weak = ['改札', '乗り換え', '切符', '駅員', '終電', '始発'].map((t, i) =>
+    weakCard(t, null, 2 + i),
+  );
   saveGoal(db, 'ja', { scopes: [{ kind: 'library' }], deadline }, SET);
   const today = getTopUpCardIds(db, 'ja', NOW);
   expect(today).toEqual([weak[0].id, weak[1].id]); // 6 over 3 days
@@ -106,7 +112,12 @@ test('working out the top-up changes no card and no progress', () => {
 test('time already spent today and reviews still due today come out of the minutes first', () => {
   const station = createFolder(db, '駅', SET);
   Array.from({ length: 30 }, (_, i) => weakCard(`語${i}`, station.id, 2 + i / 10));
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline, minutesPerDay: 1 }, SET);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline, minutesPerDay: 1 },
+    SET,
+  );
   expect(getTopUpCardIds(db, 'ja', NOW)).toHaveLength(7); // 60 s / 8 s = 7.5 answers
 
   // Two learned Inbox cards due today: 2 × (1 + 0.1 × 2) = 2.4 answers still to do.
@@ -114,7 +125,9 @@ test('time already spent today and reviews still due today come out of the minut
   for (const c of due) {
     gradeCard(db, c.id, 'good', SET);
     sqlite
-      .prepare('UPDATE review_states SET state = 2, stability = 30, last_review = ?, due = ? WHERE card_id = ?')
+      .prepare(
+        'UPDATE review_states SET state = 2, stability = 30, last_review = ?, due = ? WHERE card_id = ?',
+      )
       .run(NOW.getTime() - 30 * DAY, NOW.getTime() - 3_600_000, c.id);
   }
   expect(getTopUpCardIds(db, 'ja', NOW)).toHaveLength(5); // floor(7.5 − 2.4)
@@ -128,13 +141,20 @@ test('time already spent today and reviews still due today come out of the minut
 test('an overdue catch-up also comes out of the minutes before any top-up', () => {
   const station = createFolder(db, '駅', SET);
   Array.from({ length: 30 }, (_, i) => weakCard(`語${i}`, station.id, 2 + i / 10));
-  saveGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline, minutesPerDay: 1 }, SET);
+  saveGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline, minutesPerDay: 1 },
+    SET,
+  );
   // Two learned Inbox cards overdue since 3 days ago: 2 × 1.2 = 2.4 answers to catch up.
   for (const term of ['天気', '雨']) {
     const c = createCard(db, { term }, SET);
     gradeCard(db, c.id, 'good', SET);
     sqlite
-      .prepare('UPDATE review_states SET state = 2, stability = 30, last_review = ?, due = ? WHERE card_id = ?')
+      .prepare(
+        'UPDATE review_states SET state = 2, stability = 30, last_review = ?, due = ? WHERE card_id = ?',
+      )
       .run(NOW.getTime() - 30 * DAY, NOW.getTime() - 3 * DAY, c.id);
   }
   expect(getTopUpCardIds(db, 'ja', NOW)).toHaveLength(5); // floor(7.5 − 2.4)

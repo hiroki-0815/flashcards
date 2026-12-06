@@ -58,7 +58,14 @@ export function planReminders(input: {
     for (const time of [...new Set(input.times)].sort().slice(0, MAX_REMINDER_TIMES)) {
       const at = reminderMoment(day, time);
       if (at <= now) continue;
-      reminders.push({ id: `${REMINDER_ID_PREFIX}${day}T${time}`, at, day, newCards: d.newCards, reviews, minutes });
+      reminders.push({
+        id: `${REMINDER_ID_PREFIX}${day}T${time}`,
+        at,
+        day,
+        newCards: d.newCards,
+        reviews,
+        minutes,
+      });
     }
   }
   return reminders;

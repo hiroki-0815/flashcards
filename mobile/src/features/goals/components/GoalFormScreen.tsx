@@ -61,6 +61,8 @@ export function GoalFormScreen() {
   const today = toDayKey(now());
 
   const [scopes, setScopes] = useState<StudyScope[]>(() => saved?.scopes ?? [{ kind: 'library' }]);
+  // A goal with fewer words keeps them until the learner picks other places or every word.
+  const [words, setWords] = useState<string[] | null>(() => saved?.words ?? null);
   const [deadline, setDeadline] = useState<DayKey>(() =>
     saved && saved.deadline >= today ? saved.deadline : addDays(today, 13),
   );
@@ -82,7 +84,7 @@ export function GoalFormScreen() {
     if (allowed) setTimes([...times, time].sort());
   };
   const [error, setError] = useState<AppErrorCode | null>(null);
-  const preview = useGoalPreview(scopes, deadline, minutes);
+  const preview = useGoalPreview(scopes, deadline, minutes, words);
   const days = daysBetween(today, deadline) + 1;
   const minuteChoices: (number | null)[] =
     minutes === null || (MINUTE_CHOICES as readonly (number | null)[]).includes(minutes)
@@ -128,6 +130,7 @@ export function GoalFormScreen() {
     try {
       save({
         scopes,
+        words,
         deadline,
         minutesPerDay: minutes,
         finalCheck,
@@ -183,7 +186,12 @@ export function GoalFormScreen() {
                   {i > 0 ? <View className="ml-12 h-px bg-line" /> : null}
                   <Pressable
                     testID="goal-place"
-                    onPress={() => change(() => setScopes((s) => togglePlace(s, place.scope)))}
+                    onPress={() =>
+                      change(() => {
+                        setScopes((s) => togglePlace(s, place.scope));
+                        setWords(null); // other places: every word of them
+                      })
+                    }
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: selected }}
                     accessibilityLabel={place.name}
@@ -314,6 +322,24 @@ export function GoalFormScreen() {
           </View>
           <Text className="px-1 text-sm text-inkMuted">{t('goals.finalCheckHint')}</Text>
         </View>
+
+        {words !== null ? (
+          <View className="gap-2 rounded-xl bg-surface p-4">
+            <Text testID="goal-words" className="text-base text-ink">
+              {t('goals.formWords', { count: preview.total, total: preview.wordsInPlaces })}
+            </Text>
+            <Pressable
+              onPress={() => change(() => setWords(null))}
+              accessibilityRole="button"
+              hitSlop={8}
+              className="self-start active:opacity-60"
+            >
+              <Text className="text-base font-semibold text-ink underline">
+                {t('goals.useEveryWord')}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {preview.total > 0 ? (
           <View testID="goal-preview-box" className="gap-2 rounded-xl bg-surface p-4">

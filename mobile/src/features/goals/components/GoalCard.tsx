@@ -118,6 +118,11 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
           <Text testID="goal-place" className="text-xl font-semibold text-ink" numberOfLines={1}>
             {placesGone ? t('goals.newTitle') : place}
           </Text>
+          {goal.words && !placesGone ? (
+            <Text testID="goal-words" className="text-base text-inkMuted">
+              {t('goals.wordsOf', { count: counts.total, total: progress.wordsInPlaces })}
+            </Text>
+          ) : null}
           <Text className="text-base text-inkMuted">
             {t('goals.deadline', { date: formatDay(goal.deadline) })}
           </Text>

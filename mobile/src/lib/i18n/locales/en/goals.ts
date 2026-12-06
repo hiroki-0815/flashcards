@@ -65,6 +65,10 @@ export const goals = {
   newGoal: 'New goal',
   yourGoal: 'Your goal',
   learnedOf: '{{learned}} of {{total}} words learned',
+  wordsOf: 'Focusing on {{count}} of {{total}} words',
+  formWords:
+    'This goal focuses on {{count}} of {{total}} words first. The rest stay for a later goal.',
+  useEveryWord: 'Use every word',
   behindShort: 'Behind schedule',
   detailsHint: 'Shows the goal: today, the schedule, and changing it',
   deadlineDaysLeft_one: 'by {{date}} · {{count}} day left',

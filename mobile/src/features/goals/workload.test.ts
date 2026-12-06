@@ -6,7 +6,13 @@
 import { review, type Progress } from '@/features/study/scheduler';
 
 import { addDays, toDayKey } from './goalPlan';
-import { DEFAULT_PACE, estimatePace, forecastWorkload, type PastAnswer, type WorkloadInput } from './workload';
+import {
+  DEFAULT_PACE,
+  estimatePace,
+  forecastWorkload,
+  type PastAnswer,
+  type WorkloadInput,
+} from './workload';
 
 const NOW = new Date(2026, 11, 4, 8, 0); // Dec 4, 08:00 local
 const today = toDayKey(NOW);
@@ -86,7 +92,7 @@ test('twice the cards, spread the same way, bring twice the reviews', () => {
   expect(reviews(12).some((n) => n > 0)).toBe(true);
 });
 
-test('cards already started today count toward today\'s new cards', () => {
+test("cards already started today count toward today's new cards", () => {
   const forecast = forecastWorkload(input({ notStarted: 45, startedToday: 5 }));
   expect(forecast.days[0].newCards).toBe(0);
   expect(forecast.days.reduce((sum, d) => sum + d.newCards, 0)).toBe(45);
@@ -104,7 +110,7 @@ test('a plan set days ago keeps its own review-only days', () => {
   expect(Math.max(...newCards) - Math.min(...newCards.slice(0, 8))).toBeLessThanOrEqual(1);
 });
 
-test('studying late: a new card\'s next step after midnight is tomorrow\'s review', () => {
+test("studying late: a new card's next step after midnight is tomorrow's review", () => {
   const lateNight = new Date(2026, 11, 4, 23, 55);
   const forecast = forecastWorkload(
     input({ now: lateNight, notStarted: 1, deadline: addDays(today, 1) }),
@@ -141,7 +147,10 @@ describe('reviews of cards already started', () => {
 
   test('reviews overdue from before today are a separate catch-up, not part of the daily load', () => {
     const forecast = forecastWorkload(
-      input({ deadline: addDays(today, 5), started: [learnedCard(at(-2, 9)), learnedCard(at(-1, 23))] }),
+      input({
+        deadline: addDays(today, 5),
+        started: [learnedCard(at(-2, 9)), learnedCard(at(-1, 23))],
+      }),
     );
     expect(forecast.days.map((d) => d.reviews)).toEqual([0, 0, 0, 0, 0, 0]);
     expect(forecast.overdue.reviews).toBe(2);
@@ -151,25 +160,27 @@ describe('reviews of cards already started', () => {
 
   test('the local day decides: due 23:30 is today, due 00:10 is tomorrow', () => {
     const forecast = forecastWorkload(
-      input({ deadline: addDays(today, 1), started: [learnedCard(at(0, 23, 30)), learnedCard(at(1, 0, 10))] }),
+      input({
+        deadline: addDays(today, 1),
+        started: [learnedCard(at(0, 23, 30)), learnedCard(at(1, 0, 10))],
+      }),
     );
     expect(forecast.days.map((d) => d.reviews)).toEqual([1, 1]);
   });
 
   test('a forgotten-review allowance: one review costs 1 + (1 − retention) × 2 answers', () => {
     const one = (retention: number) =>
-      forecastWorkload(input({ deadline: today, retention, started: [learnedCard(at(0, 7))] })).days[0]
-        .answers;
+      forecastWorkload(input({ deadline: today, retention, started: [learnedCard(at(0, 7))] }))
+        .days[0].answers;
     expect(one(0.9)).toBeCloseTo(1.2);
     expect(one(0.95)).toBeCloseTo(1.1);
   });
 
   test('a higher memory target brings more reviews over a month', () => {
     const month = (retention: number) =>
-      forecastWorkload(input({ notStarted: 40, deadline: addDays(today, 29), retention })).days.reduce(
-        (sum, d) => sum + d.reviews,
-        0,
-      );
+      forecastWorkload(
+        input({ notStarted: 40, deadline: addDays(today, 29), retention }),
+      ).days.reduce((sum, d) => sum + d.reviews, 0);
     expect(month(0.95)).toBeGreaterThan(month(0.9));
   });
 
@@ -186,13 +197,20 @@ test('a faster learner needs fewer minutes; one answer still counts as a minute'
     forecastWorkload(input({ notStarted: 50, pace: { secondsPerAnswer, answersPerNewCard: 3 } }))
       .totalMinutes;
   expect(minutes(4)).toBeLessThan(minutes(8));
-  const single = forecastWorkload(input({ deadline: today, started: [learnedCard(at(0, 7))], retention: 1 }));
+  const single = forecastWorkload(
+    input({ deadline: today, started: [learnedCard(at(0, 7))], retention: 1 }),
+  );
   expect(single.days[0].minutes).toBe(1);
 });
 
 describe('pace from history', () => {
   /** `count` answers to different cards, `gapSec` apart, starting at `start`. */
-  const sitting = (count: number, gapSec: number, start = at(-1, 8), stateBefore = 2): PastAnswer[] =>
+  const sitting = (
+    count: number,
+    gapSec: number,
+    start = at(-1, 8),
+    stateBefore = 2,
+  ): PastAnswer[] =>
     Array.from({ length: count }, (_, i) => ({
       cardId: `c${start.getTime()}-${i}`,
       at: new Date(start.getTime() + i * gapSec * 1000),
@@ -209,7 +227,11 @@ describe('pace from history', () => {
   });
 
   test('breaks between sittings are not thinking time', () => {
-    const answers = [...sitting(15, 5, at(-3, 8)), ...sitting(15, 5, at(-2, 8)), ...sitting(15, 5, at(-1, 20))];
+    const answers = [
+      ...sitting(15, 5, at(-3, 8)),
+      ...sitting(15, 5, at(-2, 8)),
+      ...sitting(15, 5, at(-1, 20)),
+    ];
     expect(estimatePace(answers).secondsPerAnswer).toBe(5);
   });
 
@@ -223,7 +245,11 @@ describe('pace from history', () => {
 
   test('a few slow answers do not drag the pace (typical, not average)', () => {
     const answers = sitting(30, 5);
-    answers.push({ cardId: 'slow', at: new Date(answers[29].at.getTime() + 110_000), stateBefore: 2 });
+    answers.push({
+      cardId: 'slow',
+      at: new Date(answers[29].at.getTime() + 110_000),
+      stateBefore: 2,
+    });
     expect(estimatePace(answers).secondsPerAnswer).toBe(5);
   });
 
@@ -233,7 +259,11 @@ describe('pace from history', () => {
 
   test('answers per new card: same-day answers after its first, once 5 new cards are known', () => {
     const newCard = (id: string, day: number, times: number): PastAnswer[] =>
-      Array.from({ length: times }, (_, i) => ({ cardId: id, at: at(day, 9, i * 10), stateBefore: i === 0 ? 0 : 1 }));
+      Array.from({ length: times }, (_, i) => ({
+        cardId: id,
+        at: at(day, 9, i * 10),
+        stateBefore: i === 0 ? 0 : 1,
+      }));
     const later = (id: string): PastAnswer => ({ cardId: id, at: at(-1, 9), stateBefore: 2 });
     const five = ['a', 'b', 'c', 'd', 'e'].flatMap((id) => [...newCard(id, -5, 4), later(id)]);
     expect(estimatePace(five).answersPerNewCard).toBe(4);

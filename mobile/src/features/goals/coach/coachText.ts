@@ -38,6 +38,7 @@ export function answerLabel(
         : t('coach.answerMinutes', { minutes: change.minutes }),
     );
   }
+  if (change.words) parts.push(t('coach.answerFewerWords', { count: change.words.length }));
   if (change.reminderTimes) {
     parts.push(
       change.reminderTimes.length === 0

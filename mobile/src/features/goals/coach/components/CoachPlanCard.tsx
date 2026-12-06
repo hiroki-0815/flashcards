@@ -81,6 +81,13 @@ export function CoachPlanCard({
       </Text>
       <View>
         <Row icon="folder-outline" text={placeName} onPress={edit('places')} testID="plan-places" />
+        {plan.words < plan.wordsInPlaces ? (
+          <Row
+            icon="albums-outline"
+            text={t('coach.planWords', { count: plan.words, total: plan.wordsInPlaces })}
+            testID="plan-words"
+          />
+        ) : null}
         <Row
           icon="calendar-outline"
           text={t('coach.planDeadline', { date: formatDay(answers.deadline!), count: plan.days })}

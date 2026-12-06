@@ -9,7 +9,12 @@ import type { StudyScope } from '@/features/study/studyScope';
 
 import { addDays, daysBetween, fromDayKey, toDayKey, type DayKey } from '../goalPlan';
 import { cardsOf, countsFor } from '../goalService';
-import { previewGoal, type GoalPreview } from '../workloadService';
+import {
+  fewerWordsThatFit,
+  previewGoal,
+  type FewerWords,
+  type GoalPreview,
+} from '../workloadService';
 import { draftScopes, goalPlaces, type GoalPlaceInput } from './coachPlaces';
 import type { CoachAnswers, CoachFacts, PlanFacts } from './coachState';
 
@@ -24,6 +29,9 @@ export type CoachPlan = {
   totalReviews: number;
   /** Days at the end without new cards (review only). */
   reviewOnlyDays: number;
+  /** Words in the goal, and in its places (equal unless the learner chose fewer words). */
+  words: number;
+  wordsInPlaces: number;
 };
 
 export type CoachEngine = {
@@ -64,7 +72,7 @@ export function createCoachEngine(
   const previewOf = (answers: CoachAnswers): GoalPreview | null => {
     if (!answers.placeIds?.length || !answers.deadline) return null;
     const minutes = answers.minutes ?? null;
-    const key = JSON.stringify([answers.placeIds, answers.deadline, minutes]);
+    const key = JSON.stringify([answers.placeIds, answers.deadline, minutes, answers.words]);
     let preview = previews.get(key);
     if (!preview) {
       preview = previewGoal(
@@ -72,6 +80,7 @@ export function createCoachEngine(
         language,
         {
           scopes: draftScopes(answers.placeIds),
+          words: answers.words ?? null,
           deadline: answers.deadline,
           minutesPerDay: minutes,
         },
@@ -80,6 +89,24 @@ export function createCoachEngine(
       previews.set(key, preview);
     }
     return preview;
+  };
+
+  // A smaller goal that fits: worked out only when a goal does not fit, once per answers.
+  const fewers = new Map<string, FewerWords | null>();
+  const fewerOf = (placeIds: string[], deadline: DayKey, minutes: number): FewerWords | null => {
+    const key = JSON.stringify([placeIds, deadline, minutes]);
+    if (!fewers.has(key)) {
+      fewers.set(
+        key,
+        fewerWordsThatFit(
+          db,
+          language,
+          { scopes: draftScopes(placeIds), deadline, minutesPerDay: minutes },
+          now,
+        ),
+      );
+    }
+    return fewers.get(key) ?? null;
   };
 
   const library = countsFor(db, language, [{ kind: 'library' }], now);
@@ -117,7 +144,16 @@ export function createCoachEngine(
         earliestDeadline: fit.fits ? null : fit.earliestDeadline,
         todayNew: first?.newCards ?? 0,
         todayMinutes: (first?.minutes ?? 0) + preview.overdue.minutes,
+        words: preview.total,
+        fewer: null,
       };
+      if (!fit.fits && typeof answers.minutes === 'number') {
+        const fewer = fewerOf(answers.placeIds!, answers.deadline, answers.minutes);
+        // Offered only if it is really fewer than the goal has now.
+        if (fewer && fewer.words.length < preview.total) {
+          plan.fewer = { words: fewer.words, of: fewer.wordsInPlaces };
+        }
+      }
     }
     return { library: libraryFacts, places: placeFacts, plan };
   };
@@ -134,6 +170,8 @@ export function createCoachEngine(
       totalNew: preview.days.reduce((sum, d) => sum + d.newCards, 0),
       totalReviews: preview.days.reduce((sum, d) => sum + d.reviews, 0) + preview.overdue.reviews,
       reviewOnlyDays: reviewOnlyDays === preview.days.length ? 0 : reviewOnlyDays,
+      words: preview.total,
+      wordsInPlaces: preview.wordsInPlaces,
     };
   };
 

@@ -85,6 +85,11 @@ export function GoalDetailsScreen() {
           <Text testID="details-place" className="text-xl font-semibold text-ink">
             {placesGone ? t('goals.newTitle') : place}
           </Text>
+          {goal.words && !placesGone ? (
+            <Text testID="details-words" className="text-base text-inkMuted">
+              {t('goals.wordsOf', { count: counts.total, total: progress.wordsInPlaces })}
+            </Text>
+          ) : null}
           <Text testID="details-deadline" className="text-base text-inkMuted">
             {ended
               ? t('goals.deadline', { date: formatDay(goal.deadline) })

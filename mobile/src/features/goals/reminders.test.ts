@@ -49,7 +49,17 @@ test('each chosen time on each of the next 7 days, from now on', () => {
 });
 
 test('days with nothing to study get no reminder', () => {
-  const reminders = plan({ forecast: forecast([[0, 0], [0, 4], [0, 0], [2, 0], [0, 0], [0, 0], [0, 0]]) });
+  const reminders = plan({
+    forecast: forecast([
+      [0, 0],
+      [0, 4],
+      [0, 0],
+      [2, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ]),
+  });
   expect([...new Set(reminders.map((r) => r.day))]).toEqual([addDays(today, 1), addDays(today, 3)]);
 });
 
@@ -65,11 +75,18 @@ test('none while paused or without times', () => {
 
 test('times are used once each, in order, at most 3', () => {
   expect(MAX_REMINDER_TIMES).toBe(3);
-  const reminders = plan({ times: ['21:00', '12:00', '12:00', '19:00', '20:00'], deadline: addDays(today, 1) });
-  expect(reminders.filter((r) => r.day === addDays(today, 1)).map((r) => r.id.slice(-5))).toEqual(['12:00', '19:00', '20:00']);
+  const reminders = plan({
+    times: ['21:00', '12:00', '12:00', '19:00', '20:00'],
+    deadline: addDays(today, 1),
+  });
+  expect(reminders.filter((r) => r.day === addDays(today, 1)).map((r) => r.id.slice(-5))).toEqual([
+    '12:00',
+    '19:00',
+    '20:00',
+  ]);
 });
 
-test('today\'s reminder counts the overdue catch-up too', () => {
+test("today's reminder counts the overdue catch-up too", () => {
   const reminders = plan({ forecast: forecast([[0, 0], ...busy(6)], 12), times: ['18:00'] });
   expect(reminders[0]).toMatchObject({ day: today, newCards: 0, reviews: 12 });
   expect(reminders[1]).toMatchObject({ day: addDays(today, 1), reviews: 3 });

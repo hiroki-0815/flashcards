@@ -25,7 +25,6 @@ export type Feasibility =
       cardsThatFit: number;
     };
 
-
 /** The smallest value in [low, high] for which `ok` holds, assuming it stays true above; null if none. */
 function firstTrue(low: number, high: number, ok: (n: number) => boolean): number | null {
   if (low > high || !ok(high)) return null;

@@ -37,11 +37,16 @@ test('without an active goal there is no forecast', () => {
   expect(getGoalWorkload(db, 'ja', T0)).toBeNull();
 });
 
-test('new cards come from the goal\'s places only', () => {
+test("new cards come from the goal's places only", () => {
   const station = createFolder(db, '駅', T0);
   addCards(12, station.id);
   addCards(30, null);
-  const forecast = forecastGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 6) }, T0);
+  const forecast = forecastGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 6) },
+    T0,
+  );
   expect(forecast.days.reduce((s, d) => s + d.newCards, 0)).toBe(12);
 });
 
@@ -53,12 +58,17 @@ test('reviews include started cards outside the goal, but not other languages or
   for (const card of [outside, deleted, english]) gradeCard(db, card.id, 'good', atDay(-10));
   deleteCard(db, deleted.id, atDay(-5));
 
-  const forecast = forecastGoal(db, 'ja', { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 0) }, T0);
+  const forecast = forecastGoal(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 0) },
+    T0,
+  );
   // Only `outside` counts (overdue since its learning step 10 days ago): one catch-up review.
   expect(forecast.overdue.reviews).toBe(1);
 });
 
-test('the pace comes from this learner\'s recent answers, and old answers are ignored', () => {
+test("the pace comes from this learner's recent answers, and old answers are ignored", () => {
   // 25 first answers 5 s apart yesterday; each card's next learning step is overdue today.
   const cards = addCards(25);
   cards.forEach((card, i) => gradeCard(db, card.id, 'good', atDay(-1, 9, i * 5)));
@@ -68,7 +78,12 @@ test('the pace comes from this learner\'s recent answers, and old answers are ig
   expect(fast).toEqual({ reviews: 25, answers: 25, minutes: 3 }); // 25 × 5 s
 
   // 40 days later those answers are older than 30 days: the default 8 s is used.
-  const later = forecastGoal(db, 'ja', { scopes: library, deadline: addDays(today, 40) }, atDay(40)).overdue;
+  const later = forecastGoal(
+    db,
+    'ja',
+    { scopes: library, deadline: addDays(today, 40) },
+    atDay(40),
+  ).overdue;
   expect(later).toEqual({ reviews: 25, answers: 25, minutes: 4 }); // 25 × 8 s
   expect(DEFAULT_PACE.secondsPerAnswer).toBe(8);
 });
@@ -88,7 +103,9 @@ describe('checking a goal against minutes a day (P4)', () => {
     addCards(20);
     const goal = { scopes: library, deadline: addDays(today, 13) };
     expect(checkGoal(db, 'ja', { ...goal, minutesPerDay: 30 }, T0).fits).toBe(true);
-    expect(checkGoal(db, 'ja', { ...goal, deadline: today, minutesPerDay: null }, T0).fits).toBe(true);
+    expect(checkGoal(db, 'ja', { ...goal, deadline: today, minutesPerDay: null }, T0).fits).toBe(
+      true,
+    );
   });
 
   test('a tight goal does not fit and offers alternatives that do', () => {
@@ -97,8 +114,12 @@ describe('checking a goal against minutes a day (P4)', () => {
     const result = checkGoal(db, 'ja', goal, T0);
     if (result.fits) throw new Error('should not fit');
     expect(result.minutesNeeded).toBeGreaterThan(5);
-    expect(checkGoal(db, 'ja', { ...goal, minutesPerDay: result.minutesNeeded }, T0).fits).toBe(true);
-    expect(checkGoal(db, 'ja', { ...goal, deadline: result.earliestDeadline! }, T0).fits).toBe(true);
+    expect(checkGoal(db, 'ja', { ...goal, minutesPerDay: result.minutesNeeded }, T0).fits).toBe(
+      true,
+    );
+    expect(checkGoal(db, 'ja', { ...goal, deadline: result.earliestDeadline! }, T0).fits).toBe(
+      true,
+    );
     expect(result.cardsThatFit).toBeGreaterThan(0);
     expect(result.cardsThatFit).toBeLessThan(120);
   });

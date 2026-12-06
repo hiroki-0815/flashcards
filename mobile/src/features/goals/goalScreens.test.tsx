@@ -757,3 +757,74 @@ describe('goal details (unified study, U4)', () => {
     expect(screen.queryByTestId('details-new')).toBeNull();
   });
 });
+
+describe('a goal with fewer words (C8)', () => {
+  let words: ReturnType<typeof addCards>;
+  let station: string;
+  beforeEach(() => {
+    station = createFolder(db, '駅', T0).id;
+    words = addCards(10, station);
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: [{ kind: 'folder', folderId: station }],
+        deadline: addDays(today, 6),
+        words: words.slice(0, 4).map((w) => w.id),
+      },
+      T0,
+    );
+  });
+
+  test('the goal card and its details say how many of the words it covers', async () => {
+    await openToday();
+    expect(screen.getByTestId('goal-words')).toHaveTextContent('Focusing on 4 of 10 words');
+    expect(screen.getByTestId('goal-learned')).toHaveTextContent('0 of 4 words learned');
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    expect(screen.getByTestId('details-words')).toHaveTextContent('Focusing on 4 of 10 words');
+  });
+
+  test('a whole-folder goal shows no such line', async () => {
+    saveGoal(
+      db,
+      'ja',
+      { scopes: [{ kind: 'folder', folderId: station }], deadline: addDays(today, 6), words: null },
+      T0,
+    );
+    await openToday();
+    expect(screen.queryByTestId('goal-words')).toBeNull();
+  });
+
+  test('the form keeps the words when only the deadline changes', async () => {
+    await openToday();
+    await openSavedGoalForm();
+    expect(screen.getByTestId('goal-words')).toHaveTextContent(
+      'This goal focuses on 4 of 10 words first. The rest stay for a later goal.',
+    );
+    await fireEvent.press(screen.getByRole('radio', { name: '2 weeks' }));
+    await press('Save');
+    expect(getGoal(db, 'ja')!.words).toHaveLength(4);
+  });
+
+  test('"Use every word" in the form makes it a whole-folder goal again', async () => {
+    await openToday();
+    await openSavedGoalForm();
+    await press('Use every word');
+    expect(screen.queryByTestId('goal-words')).toBeNull();
+    expect(screen.getByTestId('goal-preview')).toHaveTextContent(/\(10 cards\)/);
+    await press('Save');
+    expect(getGoal(db, 'ja')!.words).toBeNull();
+  });
+
+  test('picking other places in the form drops the chosen words', async () => {
+    addCards(3, null);
+    await openToday();
+    await openSavedGoalForm();
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Inbox' }));
+    await act(async () => {});
+    expect(screen.queryByTestId('goal-words')).toBeNull();
+    await press('Save');
+    expect(getGoal(db, 'ja')!.words).toBeNull();
+  });
+});

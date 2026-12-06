@@ -37,7 +37,11 @@ function factsOf(answers: CoachAnswers): CoachFacts {
   let plan: CoachFacts['plan'] = null;
   if (placeFacts && answers.deadline) {
     const days = (Date.parse(answers.deadline) - Date.parse(TODAY)) / 86_400_000 + 1;
-    const dailyNew = Math.ceil(placeFacts.notStarted / days);
+    // With fewer words, only the chosen ones are new (the fake keeps every started word).
+    const notStarted = answers.words
+      ? answers.words.length - (placeFacts.total - placeFacts.notStarted)
+      : placeFacts.notStarted;
+    const dailyNew = Math.ceil(notStarted / days);
     const busiest = dailyNew * 2 + 1;
     const fits = answers.minutes == null || busiest <= answers.minutes;
     plan = {
@@ -51,7 +55,18 @@ function factsOf(answers: CoachAnswers): CoachFacts {
       earliestDeadline: fits ? null : addDays(answers.deadline, 7),
       todayNew: dailyNew,
       todayMinutes: busiest,
+      words: answers.words?.length ?? placeFacts.total,
+      fewer: null,
     };
+    // Fewer words: as many new words as fit the minutes each day (minus the 1 min overhead).
+    const perDay = Math.floor(((answers.minutes ?? 0) - 1) / 2);
+    if (!fits && !answers.words && perDay > 0 && perDay * days < placeFacts.notStarted) {
+      const count = placeFacts.total - placeFacts.notStarted + perDay * days;
+      plan.fewer = {
+        words: Array.from({ length: count }, (_, i) => `w${i}`),
+        of: placeFacts.total,
+      };
+    }
   }
   return { library, places: placeFacts, plan };
 }
@@ -286,6 +301,46 @@ describe('a goal that does not fit', () => {
     });
   });
 
+  test("fewer words are offered with the exact words, and the goal's word count", () => {
+    const ask = currentAsk(run(START, STATION, BY_DEC_20, TIGHT));
+    // 3 min: 1 new word a day for 16 days, plus the 12 started words.
+    expect(ask).toMatchObject({ kind: 'fix', words: 30, fewer: { of: 30 } });
+    expect(ask?.kind === 'fix' && ask.fewer?.words).toHaveLength(28);
+  });
+
+  test('taking fewer words: said with the numbers, the rest stay for later, and it goes on', () => {
+    const words = Array.from({ length: 28 }, (_, i) => `w${i}`);
+    const state = run(START, STATION, BY_DEC_20, TIGHT, answer({ words }));
+    expect(state.answers.words).toEqual(words);
+    expect(last(state).lines).toEqual([
+      { key: 'ackFewerWords', params: { count: 28, minutes: 3, rest: 2 } },
+      { key: 'askReminders' },
+    ]);
+  });
+
+  test('new folders drop the chosen words; the same folders or other changes keep them', () => {
+    const words = ['w0', 'w1'];
+    const chosen = run(START, STATION, BY_DEC_20, TIGHT, answer({ words }));
+    expect(coachStep(chosen, answer({ deadline: '2026-12-25' }), factsOf).answers.words).toEqual(
+      words,
+    );
+    expect(coachStep(chosen, answer({ placeIds: ['station'] }), factsOf).answers.words).toEqual(
+      words,
+    );
+    expect(
+      coachStep(chosen, answer({ placeIds: ['food'] }), factsOf).answers.words,
+    ).toBeUndefined();
+    // Folders without cards are refused: the goal stays as it was, words included.
+    expect(coachStep(chosen, answer({ placeIds: ['empty'] }), factsOf).answers.words).toEqual(
+      words,
+    );
+  });
+
+  test('no fewer-words option when even one new word a day would not fit', () => {
+    const ask = currentAsk(run(START, STATION, BY_DEC_20, answer({ minutes: 1 })));
+    expect(ask).toMatchObject({ kind: 'fix', fewer: null });
+  });
+
   test('taking an alternative fits, and the conversation goes on', () => {
     const state = run(START, STATION, BY_DEC_20, TIGHT, answer({ minutes: 5 }));
     expect(keys(state)).toEqual(['ackMinutesFit', 'askReminders']);
@@ -351,7 +406,14 @@ describe('changing an earlier answer', () => {
     let state = coachStep(complete(), { type: 'edit', slot: 'deadline' }, factsOf);
     state = coachStep(state, answer({ deadline: TODAY }), factsOf); // 18 today: busiest 37
     // 37 min needed: the next choice that fits, 45, is offered (as recommended when asking).
-    expect(currentAsk(state)).toEqual({ kind: 'fix', minutes: 45, deadline: '2026-12-12' });
+    expect(currentAsk(state)).toEqual({
+      kind: 'fix',
+      // 駅's 12 started words stay; 4 new words a day fit 10 min, for the 1 day left.
+      fewer: { words: Array.from({ length: 16 }, (_, i) => `w${i}`), of: 30 },
+      deadline: '2026-12-12',
+      minutes: 45,
+      words: 30,
+    });
   });
 
   test('choosing the same value again ends the change', () => {

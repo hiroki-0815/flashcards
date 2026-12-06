@@ -59,7 +59,10 @@ test('cards that come back by the deadline anyway, and never-studied cards, are 
   const dueTomorrow = card('due-tomorrow', 3, 20, 1);
   const dueOnDeadlineEvening = { ...card('deadline-evening', 3, 20, 0), id: 'deadline-evening' };
   dueOnDeadlineEvening.progress.due = new Date(2026, 11, 18, 22, 0);
-  const fresh = { id: 'new', progress: { ...card('new', 0, 0, 0).progress, state: 0, stability: 0, lastReview: null } };
+  const fresh = {
+    id: 'new',
+    progress: { ...card('new', 0, 0, 0).progress, state: 0, stability: 0, lastReview: null },
+  };
   expect(pickTopUps(input({ cards: [dueTomorrow, dueOnDeadlineEvening, fresh] }))).toEqual([]);
 });
 
@@ -74,12 +77,21 @@ test('a higher memory target finds more weak cards', () => {
   expect(pickTopUps(input({ cards: [borderline], retention: 0.95 }))).toEqual(['b']);
 });
 
-test('weakest first, spread over the days left (today\'s share fixed for the day)', () => {
-  const cards = [card('a', 6, 20, 10), card('b', 2, 20, 10), card('c', 4, 20, 10), card('d', 3, 20, 10), card('e', 5, 20, 10), card('f', 1, 20, 10)];
+test("weakest first, spread over the days left (today's share fixed for the day)", () => {
+  const cards = [
+    card('a', 6, 20, 10),
+    card('b', 2, 20, 10),
+    card('c', 4, 20, 10),
+    card('d', 3, 20, 10),
+    card('e', 5, 20, 10),
+    card('f', 1, 20, 10),
+  ];
   // 6 weak over 3 days: 2 today, the weakest (lowest stability).
   expect(pickTopUps(input({ cards }))).toEqual(['f', 'b']);
   // After answering those 2 today, they are no longer weak: nothing more today.
-  expect(pickTopUps(input({ cards: cards.filter((c) => !['f', 'b'].includes(c.id)), doneToday: 2 }))).toEqual([]);
+  expect(
+    pickTopUps(input({ cards: cards.filter((c) => !['f', 'b'].includes(c.id)), doneToday: 2 })),
+  ).toEqual([]);
   // On the deadline day, all that is left.
   expect(pickTopUps(input({ cards, deadline: today }))).toHaveLength(6);
 });

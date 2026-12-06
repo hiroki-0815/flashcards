@@ -88,8 +88,10 @@ export function getGoalWorkload(
 
 /** Everything the goal form shows while the learner fills it in. */
 export type GoalPreview = {
-  /** Cards in the chosen places. */
+  /** Words in the goal: the chosen words, else every card of the places. */
   total: number;
+  /** Words in the places ("40 of 100 words": the 100); equals total without chosen words. */
+  wordsInPlaces: number;
   /** New cards a day to start. */
   dailyNew: number;
   /** Minutes on the busiest day (the overdue catch-up not included). */
@@ -113,6 +115,7 @@ export function previewGoal(
   const forecast = forecastWorkload(input);
   return {
     total,
+    wordsInPlaces: goal.words ? cardsOf(db, language, goal.scopes).length : total,
     dailyNew,
     busiestMinutes: forecast.busiest?.minutes ?? 0,
     overdue: { reviews: forecast.overdue.reviews, minutes: forecast.overdue.minutes },

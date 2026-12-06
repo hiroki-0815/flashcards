@@ -46,11 +46,13 @@ export function useGoalPreview(
   scopes: StudyScope[],
   deadline: DayKey,
   minutesPerDay: number | null,
+  /** A goal's chosen words, or null for every word of the places. */
+  words: string[] | null = null,
 ) {
   const language = useLearningLanguage();
-  const key = `${language}|${JSON.stringify(scopes)}|${deadline}|${minutesPerDay}`;
+  const key = `${language}|${JSON.stringify(scopes)}|${deadline}|${minutesPerDay}|${JSON.stringify(words)}`;
   return useLiveRead(
-    () => previewGoal(db, language, { scopes, deadline, minutesPerDay }, now()),
+    () => previewGoal(db, language, { scopes, words, deadline, minutesPerDay }, now()),
     ['cards', 'review_states', 'review_logs', 'app_settings'],
     key,
   );

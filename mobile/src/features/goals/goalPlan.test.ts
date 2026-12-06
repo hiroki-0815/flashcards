@@ -55,7 +55,7 @@ describe('planGoal', () => {
     });
   });
 
-  test('today\'s target stays the same while studying today', () => {
+  test("today's target stays the same while studying today", () => {
     const plan = planGoal(counts(50, 47, 3), day0, deadline, day0);
     expect(plan).toMatchObject({ dailyNew: 5, doneToday: 3 });
   });
@@ -99,7 +99,7 @@ describe('planGoal', () => {
     });
   });
 
-  test('the last new cards started today still show as today\'s target, done', () => {
+  test("the last new cards started today still show as today's target, done", () => {
     expect(planGoal(counts(50, 0, 4), day0, deadline, addDays(day0, 11))).toMatchObject({
       dailyNew: 4, // 4 left this morning; today is the last day for new cards
       doneToday: 4,

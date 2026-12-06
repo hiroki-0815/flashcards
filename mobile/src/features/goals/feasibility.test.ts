@@ -56,8 +56,20 @@ describe('every alternative offered fits, and is the best one', () => {
     ['50 cards in 14 days with 2 minutes', {}, 2],
     ['200 cards in a week with 10 minutes', { notStarted: 200, deadline: addDays(today, 6) }, 10],
     ['30 cards today with 3 minutes', { notStarted: 30, deadline: today }, 3],
-    ['100 cards in 2 weeks with 40 reviews due today, 8 minutes', { notStarted: 100, started: overdue(40) }, 8],
-    ['a slow learner: 80 cards in 10 days, 5 minutes', { notStarted: 80, deadline: addDays(today, 9), pace: { secondsPerAnswer: 15, answersPerNewCard: 4 } }, 5],
+    [
+      '100 cards in 2 weeks with 40 reviews due today, 8 minutes',
+      { notStarted: 100, started: overdue(40) },
+      8,
+    ],
+    [
+      'a slow learner: 80 cards in 10 days, 5 minutes',
+      {
+        notStarted: 80,
+        deadline: addDays(today, 9),
+        pace: { secondsPerAnswer: 15, answersPerNewCard: 4 },
+      },
+      5,
+    ],
   ];
 
   test.each(scenarios)('%s', (_name, over, minutes) => {
@@ -113,8 +125,12 @@ test('a goal behind its plan is judged as it stands, alternatives restart from t
   if (dayBefore > behind.deadline) {
     expect(busiest({ ...behind, startedOn: today, deadline: dayBefore })).toBeGreaterThan(3);
   }
-  expect(busiest({ ...behind, startedOn: today, notStarted: result.cardsThatFit })).toBeLessThanOrEqual(3);
-  expect(busiest({ ...behind, startedOn: today, notStarted: result.cardsThatFit + 1 })).toBeGreaterThan(3);
+  expect(
+    busiest({ ...behind, startedOn: today, notStarted: result.cardsThatFit }),
+  ).toBeLessThanOrEqual(3);
+  expect(
+    busiest({ ...behind, startedOn: today, notStarted: result.cardsThatFit + 1 }),
+  ).toBeGreaterThan(3);
 });
 
 test('a deadline more than a year away is checked too', () => {
