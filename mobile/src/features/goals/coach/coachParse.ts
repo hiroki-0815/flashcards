@@ -114,3 +114,89 @@ export function parseAnswer(slot: TypedSlot, text: string, today: DayKey): Coach
     }
   }
 }
+
+// ---- Going back and starting over (read on the phone, never sent to the AI) -----------------
+
+export type Navigation = 'back' | 'restart';
+
+const BACK_PHRASES = [
+  'back',
+  'go back',
+  'previous',
+  'previous question',
+  'the previous question',
+  'go to the previous question',
+  'last question',
+  'one step back',
+  'step back',
+  '戻る',
+  '戻って',
+  '戻りたい',
+  '戻ります',
+  'もどる',
+  'もどって',
+  '前に戻る',
+  '前に戻って',
+  '前の質問',
+  '前の質問に戻る',
+  '前の質問に戻って',
+  'ひとつ前',
+  '一つ前',
+  'ひとつ前に戻る',
+  'ひとつ前に戻って',
+  '一つ前に戻る',
+  '一つ前に戻って',
+];
+const RESTART_PHRASES = [
+  'start over',
+  'restart',
+  'reset',
+  'start again',
+  'begin again',
+  'start from the beginning',
+  'from the beginning',
+  'start from scratch',
+  'start fresh',
+  '最初から',
+  '最初からやり直す',
+  '最初からやり直し',
+  '最初からやり直したい',
+  'はじめから',
+  'はじめからやり直す',
+  '初めから',
+  '初めからやり直す',
+  'やり直し',
+  'やり直',
+  '最初からやり直',
+  'はじめからやり直',
+  '初めからやり直',
+  'やりなおし',
+  'やり直す',
+  'やりなおす',
+  'やり直したい',
+  'もう一度最初から',
+  'リセット',
+  'リスタート',
+];
+/** Politeness around a phrase ("can we go back please", "戻ってください"), in either language. */
+const LEADING =
+  /^(please|can we|can i|could we|could i|let's|lets|let me|i want to|i'd like to|i would like to|wait|hmm|ok|okay|sorry|えっと|ちょっと|すみません|やっぱり)[,、\s]*/u;
+const TRAILING =
+  /[,、\s]*(please|thanks|ください|下さい|お願いします|おねがいします|もらえますか|くれる|して)$/u;
+
+/**
+ * "Go back" or "start over" when that is the whole message (with politeness around it), in
+ * English or Japanese; else null. A sentence that only contains such words ("back by Friday")
+ * is an answer, not navigation.
+ */
+export function parseNavigation(text: string): Navigation | null {
+  let clean = normalize(text);
+  for (let i = 0; i < 3; i++) {
+    const next = clean.replace(LEADING, '').replace(TRAILING, '').trim();
+    if (next === clean) break;
+    clean = next;
+  }
+  if (BACK_PHRASES.includes(clean)) return 'back';
+  if (RESTART_PHRASES.includes(clean)) return 'restart';
+  return null;
+}

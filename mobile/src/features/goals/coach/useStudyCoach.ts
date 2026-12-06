@@ -87,6 +87,11 @@ export function useStudyCoach() {
           text,
           placeNames: engine.places.filter((p) => p.id !== LIBRARY_PLACE).map((p) => p.name),
         });
+        if ('navigate' in result) {
+          const type = result.navigate === 'back' ? 'back' : 'restartAsk';
+          send({ type, text: text.trim() });
+          return 'done';
+        }
         if ('notRead' in result) {
           const failed = isSendFailure(result.notRead);
           send({

@@ -136,7 +136,9 @@ export type CoachKey =
   | 'notReadRemindersOff'
   | 'notReadFolders'
   | 'confirmed'
-  | 'confirmedReviews';
+  | 'confirmedReviews'
+  | 'restartConfirm'
+  | 'restartCancelled';
 
 /** What the coach's message lets the learner do (only the latest message is active). */
 export type CoachAsk =
@@ -159,7 +161,9 @@ export type CoachAsk =
   /** After saving: start the first session (or later). */
   | { kind: 'start' }
   /** The library is empty: add cards first. */
-  | { kind: 'addCards' };
+  | { kind: 'addCards' }
+  /** "Start over?": yes clears the conversation; no goes on with `resume` (what was asked). */
+  | { kind: 'restart'; resume: CoachAsk | null };
 
 export type CoachEntry =
   | { id: number; from: 'coach'; lines: CoachLine[]; ask: CoachAsk | null }
@@ -206,6 +210,15 @@ export type CoachEvent =
   | { type: 'notUnderstood'; text: string | null; reason: NotReadReason }
   /** The learner tapped an earlier answer to change it. */
   | { type: 'edit'; slot: CoachSlot }
+  /**
+   * Back one question (typed: `text`, shown as sent): the one before the current question;
+   * from the plan, reminders; from a goal that doesn't fit, the minutes. Answers are kept.
+   */
+  | { type: 'back'; text: string | null }
+  /** Start over: asked first (`restartAsk`); `restart` clears it all, `restartCancel` goes on. */
+  | { type: 'restartAsk'; text: string | null }
+  | { type: 'restartCancel' }
+  | { type: 'restart' }
   | { type: 'keepTight' }
   | { type: 'finalCheck'; on: boolean }
   /** The plan was saved (the app saves first, then sends this). */
@@ -411,6 +424,23 @@ const withEntry = (state: CoachState, entry: NewEntry): CoachState => ({
   entries: [...state.entries, { ...entry, id: state.entries.length } as CoachEntry],
 });
 
+/**
+ * The question "back" reopens from what is asked now: the one before it; from the plan,
+ * reminders; from a goal that doesn't fit, the minutes. null: nothing to go back to.
+ */
+function backTarget(ask: CoachAsk | null): CoachSlot | null {
+  switch (ask?.kind) {
+    case 'question':
+      return SLOT_ORDER[SLOT_ORDER.indexOf(ask.slot) - 1] ?? null;
+    case 'fix':
+      return 'minutes';
+    case 'plan':
+      return 'reminders';
+    default:
+      return null;
+  }
+}
+
 /** The latest coach message's ask (what the learner can do now). */
 export function currentAsk(state: CoachState): CoachAsk | null {
   for (let i = state.entries.length - 1; i >= 0; i--) {
@@ -515,6 +545,49 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
       const next = { ...state, editing: event.slot };
       return withEntry(next, question(next, event.slot, [], factsOf(next.answers)));
     }
+
+    case 'back': {
+      const ask = currentAsk(state);
+      const target = backTarget(ask);
+      // Nothing before the first question (folders, which are tap-only), nor from "Start over?".
+      if (target === null) return state;
+      const said =
+        event.text === null
+          ? state
+          : withEntry(state, { from: 'learner', change: {}, text: event.text });
+      const next = { ...said, editing: target };
+      return withEntry(next, question(next, target, [], factsOf(next.answers)));
+    }
+
+    case 'restartAsk': {
+      const ask = currentAsk(state);
+      if (ask?.kind === 'restart') return state;
+      const said =
+        event.text === null
+          ? state
+          : withEntry(state, { from: 'learner', change: {}, text: event.text });
+      return withEntry(said, {
+        from: 'coach',
+        lines: [{ key: 'restartConfirm' }],
+        ask: { kind: 'restart', resume: ask },
+      });
+    }
+
+    case 'restartCancel': {
+      const ask = currentAsk(state);
+      if (ask?.kind !== 'restart') return state;
+      return withEntry(state, {
+        from: 'coach',
+        lines: [{ key: 'restartCancelled' }],
+        ask: ask.resume,
+      });
+    }
+
+    case 'restart':
+      // Only after "Start over?" was answered yes. Nothing was saved: the plan is saved only
+      // with "Start this plan", which ends the conversation.
+      if (currentAsk(state)?.kind !== 'restart') return state;
+      return coachStep(initialCoachState(), { type: 'start' }, factsOf);
 
     case 'keepTight': {
       const next = { ...state, tightAccepted: true };

@@ -1,7 +1,7 @@
 // Study Coach: simple typed answers are read on the phone (no AI call). Requirement: only
 // what is clear is taken; anything unclear returns null (the AI reads it later). Japanese and
 // English, full-width and half-width. Folders are never read from text (tap-only, C4).
-import { normalize, parseAnswer } from './coachParse';
+import { normalize, parseAnswer, parseNavigation } from './coachParse';
 
 const TODAY = '2026-12-05';
 const parse = (slot: Parameters<typeof parseAnswer>[0], text: string) =>
@@ -99,5 +99,55 @@ describe('reminders', () => {
     expect(parse('reminders', '7:60')).toBeNull();
     expect(parse('reminders', '7am')).toBeNull();
     expect(parse('reminders', 'in the morning')).toBeNull();
+  });
+});
+
+describe('going back and starting over, read on the phone (C11)', () => {
+  test.each([
+    'back',
+    'Go back',
+    'go back please',
+    'Can we go back?',
+    'previous question',
+    'ＢＡＣＫ',
+    '戻る',
+    '戻って',
+    '戻ってください',
+    '前の質問に戻って',
+    'ひとつ前に戻る',
+    'すみません、戻ってください',
+    '戻る please',
+  ])('"%s" goes back', (text) => {
+    expect(parseNavigation(text)).toBe('back');
+  });
+
+  test.each([
+    'start over',
+    "Let's start over.",
+    'Restart',
+    'start from the beginning',
+    '最初から',
+    '最初からやり直して',
+    'やり直したい',
+    'やっぱり最初からやり直したい',
+    'もう一度最初から',
+    'リセット',
+    'please 最初から',
+  ])('"%s" starts over', (text) => {
+    expect(parseNavigation(text)).toBe('restart');
+  });
+
+  test.each([
+    '',
+    '20分',
+    'back by Friday',
+    'I want to go back to Japan in March',
+    'restart at 7',
+    '金曜に戻ります',
+    '最初から20分で',
+    'ok',
+    'please',
+  ])('"%s" is not navigation (it may be an answer)', (text) => {
+    expect(parseNavigation(text)).toBeNull();
   });
 });

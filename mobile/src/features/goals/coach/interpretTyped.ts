@@ -7,7 +7,7 @@ import { isAppError } from '@/lib/errors';
 import type { LearningLanguage } from '@/lib/languages';
 
 import type { DayKey } from '../goalPlan';
-import { parseAnswer, type TypedSlot } from './coachParse';
+import { parseAnswer, parseNavigation, type Navigation, type TypedSlot } from './coachParse';
 import type { CoachAnswers, CoachAsk, CoachChange, NotReadReason } from './coachState';
 
 /** What the server's `asking` says: the open question, or the plan (also its fix options). */
@@ -21,7 +21,11 @@ export function askingFor(ask: CoachAsk | null): Asking | null {
   return null;
 }
 
-export type TypedResult = { change: CoachChange } | { notRead: NotReadReason };
+export type TypedResult =
+  | { change: CoachChange }
+  | { notRead: NotReadReason }
+  /** "Go back" or "start over", read on the phone (never sent to the AI). */
+  | { navigate: Navigation };
 
 /**
  * How long the coach waits for the AI. The server gives Gemini 20 s, but a chat can't hang
@@ -76,6 +80,8 @@ export async function readTyped(
 ): Promise<TypedResult> {
   const text = input.text.trim();
   if (!text) return { notRead: 'unclear' };
+  const navigate = parseNavigation(text);
+  if (navigate) return { navigate };
   // An answer to the open question that the phone can read: no AI call.
   if (input.asking !== 'plan') {
     const local = parseAnswer(input.asking, text, input.today);

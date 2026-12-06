@@ -29,6 +29,7 @@ import { fakeNotifications } from '@/lib/testNotifications';
 import { addDays, toDayKey } from '../goalPlan';
 import { getGoal } from '../goalService';
 import { getJourneyProgress, planJourney } from '../journeyService';
+import { recommendedMinutes } from '../goalChoices';
 import { previewGoal } from '../workloadService';
 
 import { MAX_TYPING_MS, typingDelay } from './coachPacing';
@@ -638,7 +639,7 @@ describe('typed answers (C4)', () => {
     await toDeadline();
     await type('来週の金曜');
     coachSaid(
-      "I can't read typed answers while you're offline. Your message is still in the box: send it again when you're back online, or tap an option.",
+      "I can't read typed answers while you're offline. Send it again once you're back online, or tap an option.",
     );
     expect(screen.getByTestId('coach-input')).toHaveDisplayValue('来週の金曜');
     expect(screen.queryByText('来週の金曜')).toBeNull(); // not shown as sent
@@ -673,9 +674,7 @@ describe('typed answers (C4)', () => {
     });
     await toDeadline();
     await type('来週の金曜');
-    coachSaid(
-      "I can't read typed answers right now. Your message is still in the box: try again later, or tap an option.",
-    );
+    coachSaid("I can't read typed answers right now. Try again later, or tap an option.");
     expect(screen.getByTestId('coach-input')).toHaveDisplayValue('来週の金曜');
   });
 
@@ -692,9 +691,7 @@ describe('typed answers (C4)', () => {
         await jest.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
       });
       expect(screen.queryByTestId('coach-reading')).toBeNull();
-      coachSaid(
-        'That took too long. Your message is still in the box: send it again, or tap an option.',
-      );
+      coachSaid('That took too long. Send it again, or tap an option.');
       expect(screen.getByTestId('coach-input')).toHaveDisplayValue('来週の金曜');
       expect(screen.getByTestId('coach-input')).toBeEnabled();
       await act(async () =>
@@ -838,5 +835,121 @@ describe('chat pacing', () => {
     await finishTyping();
     expect(screen.queryByTestId('coach-typing')).toBeNull();
     expect(screen.getByRole('button', { name: '2 weeks' })).toBeOnTheScreen();
+  });
+});
+
+describe('going back and starting over (C11)', () => {
+  const type = async (text: string) => {
+    await fireEvent.changeText(screen.getByTestId('coach-input'), text);
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+    await act(async () => {});
+  };
+  const restartButton = () => screen.queryByTestId('coach-restart');
+
+  test('"戻って" while asked for minutes: the deadline again; a new one recalculates the recommendation', async () => {
+    await openCoach();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Use this folder');
+    await tap('1 month');
+    expect(screen.getByRole('button', { name: '5 min · Recommended' })).toBeOnTheScreen();
+    await type('戻って');
+    expect(mockServer.calls).toHaveLength(0);
+    expect(screen.getByText('戻って')).toBeOnTheScreen(); // shown as said
+    coachSaid("Sure. What's the new deadline?");
+    await tap('1 week');
+    // 30 words in 7 days instead of a month: the busiest day is worked out again.
+    const week = preview([station], addDays(today, 6), null).busiestMinutes;
+    expect(week).not.toBe(preview([station], addDays(today, 29), null).busiestMinutes);
+    const minutes = recommendedMinutes(week);
+    coachSaid(
+      `Your plan needs about ${week} min on its busiest day, so I recommend ${minutes} min a day.`,
+    );
+    expect(
+      screen.getAllByRole('button', { name: `${minutes} min · Recommended` }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  test('from the plan, "go back": reminders again, no plan to start; answered, the plan returns as it was', async () => {
+    await openCoach();
+    await choosePlan();
+    expect(screen.getByTestId('coach-confirm')).toBeOnTheScreen();
+    await type('go back');
+    coachSaid('Sure. When should I remind you?');
+    expect(screen.queryByTestId('coach-confirm')).toBeNull(); // nothing half-done can be saved
+    await tap('No reminders');
+    expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 15 min a day');
+    expect(screen.getByTestId('plan-places')).toHaveTextContent('駅');
+    expect(getGoal(db, 'ja')).toBeNull();
+  });
+
+  test('folders are tap-only, so there is no typing (nor "back") on the first question', async () => {
+    await openCoach();
+    expect(screen.queryByTestId('coach-input')).toBeNull();
+  });
+
+  test('"Start over" is in the header once there is something to clear', async () => {
+    await openCoach();
+    expect(restartButton()).toBeNull();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Use this folder');
+    expect(restartButton()).toBeOnTheScreen();
+  });
+
+  test('start over asks first; "Keep going" picks up where it was, answers kept', async () => {
+    await openCoach();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Use this folder');
+    await tap('2 weeks');
+    await fireEvent.press(restartButton()!);
+    await act(async () => {});
+    coachSaid('Start over? Your answers so far will be cleared.');
+    expect(screen.queryByRole('button', { name: '15 min' })).toBeNull();
+    await tap('Keep going');
+    coachSaid("Okay, let's pick up where we left off.");
+    await tap('15 min'); // the minutes question again, and the answers before it kept
+    await tap('No reminders');
+    expect(screen.getByTestId('plan-places')).toHaveTextContent('駅');
+    expect(screen.getByTestId('plan-deadline')).toHaveTextContent(/Fri, Dec 18/);
+  });
+
+  test('start over, confirmed: a fresh conversation; nothing was saved', async () => {
+    await openCoach();
+    await choosePlan();
+    await type('最初からやり直して');
+    expect(mockServer.calls).toHaveLength(0);
+    coachSaid('Start over? Your answers so far will be cleared.');
+    await tap('Start over');
+    expect(screen.queryAllByTestId('coach-answer')).toHaveLength(0);
+    expect(screen.queryByTestId('coach-plan')).toBeNull();
+    expect(screen.getAllByText(/^Hi! Let's make your study plan together\./)).toHaveLength(1);
+    expect(screen.getByRole('checkbox', { name: /^駅 · 30$/ })).toBeOnTheScreen();
+    expect(restartButton()).toBeNull();
+    expect(getGoal(db, 'ja')).toBeNull();
+  });
+
+  test('while a typed answer is read, "Start over" waits too', async () => {
+    let reply: (v: { data: unknown; error: null }) => void = () => {};
+    mockServer.answer = () => new Promise((resolve) => (reply = resolve));
+    await openCoach();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Use this folder');
+    await type('来週の金曜');
+    expect(restartButton()).toBeDisabled();
+    await fireEvent.press(restartButton()!);
+    await act(async () => {});
+    expect(screen.queryByText('Start over? Your answers so far will be cleared.')).toBeNull();
+    await act(async () =>
+      reply({ data: { change: { deadline: '2026-12-11' }, understood: true }, error: null }),
+    );
+    coachSaid(/^Fri, Dec 11: 7 days/);
+    expect(restartButton()).toBeEnabled();
+  });
+
+  test('after the plan is saved, there is nothing to start over', async () => {
+    await openCoach();
+    await choosePlan();
+    await fireEvent.press(screen.getByTestId('coach-confirm'));
+    await act(async () => {});
+    expect(restartButton()).toBeNull();
   });
 });

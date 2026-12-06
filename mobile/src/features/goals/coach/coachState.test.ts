@@ -701,3 +701,104 @@ describe('recommending a daily time (before asking for minutes)', () => {
     expect(currentAsk(state)).toMatchObject({ slot: 'minutes', recommended: 5 });
   });
 });
+
+describe('going back and starting over (C11)', () => {
+  const BACK: CoachEvent = { type: 'back', text: null };
+  const ask = (state: CoachState) => last(state).ask;
+
+  test('back from a question reopens the one before; every answer is kept', () => {
+    const before = run(START, STATION, BY_DEC_20); // asking minutes
+    const state = coachStep(before, BACK, factsOf);
+    expect(ask(state)).toEqual({ kind: 'question', slot: 'deadline' });
+    expect(keys(state)).toEqual(['editDeadline']);
+    expect(state.editing).toBe('deadline');
+    expect(state.answers).toEqual(before.answers);
+  });
+
+  test('back twice goes back twice', () => {
+    const state = run(START, STATION, BY_DEC_20, BACK, BACK);
+    expect(ask(state)).toEqual({ kind: 'question', slot: 'places' });
+  });
+
+  test('on the first question there is nowhere to go back: nothing changes', () => {
+    const first = run(START);
+    expect(coachStep(first, BACK, factsOf)).toBe(first);
+    const backAtFirst = run(START, STATION, BY_DEC_20, BACK, BACK);
+    expect(coachStep(backAtFirst, BACK, factsOf)).toBe(backAtFirst);
+  });
+
+  test('back from the plan reopens the reminders; the plan returns once answered', () => {
+    const full = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS);
+    expect(ask(full)).toEqual({ kind: 'plan' });
+    const back = coachStep(full, BACK, factsOf);
+    expect(ask(back)).toEqual({ kind: 'question', slot: 'reminders' });
+    const again = coachStep(back, NO_REMINDERS, factsOf); // the same answer
+    expect(ask(again)).toEqual({ kind: 'plan' });
+    expect(again.answers).toEqual(full.answers);
+  });
+
+  test('back from a goal that does not fit reopens the minutes', () => {
+    const tight = run(START, STATION, BY_DEC_20, answer({ minutes: 4 }));
+    expect(ask(tight)?.kind).toBe('fix');
+    expect(ask(coachStep(tight, BACK, factsOf))).toMatchObject({
+      kind: 'question',
+      slot: 'minutes',
+    });
+  });
+
+  test('going back to the deadline and changing it: the minutes recommendation is worked out again', () => {
+    const atMinutes = run(START, STATION, BY_DEC_20);
+    const changed = run(START, STATION, BY_DEC_20, BACK, answer({ deadline: '2026-12-10' }));
+    // 18 new words in 6 days instead of 16: more a day, so a higher recommendation.
+    expect(ask(changed)).toMatchObject({ kind: 'question', slot: 'minutes' });
+    const before = (ask(atMinutes) as { recommended: number }).recommended;
+    const after = (ask(changed) as { recommended: number }).recommended;
+    expect(after).toBeGreaterThan(before);
+    expect(changed.answers).toMatchObject({ placeIds: ['station'], deadline: '2026-12-10' });
+  });
+
+  test('typed "back" is shown as the learner said it', () => {
+    const state = run(START, STATION, { type: 'back', text: '戻って' });
+    expect(state.entries.at(-2)).toMatchObject({ from: 'learner', text: '戻って', change: {} });
+  });
+
+  test('start over is asked first; "keep going" returns to what was asked, answers kept', () => {
+    const before = run(START, STATION, BY_DEC_20);
+    const asked = coachStep(before, { type: 'restartAsk', text: null }, factsOf);
+    expect(keys(asked)).toEqual(['restartConfirm']);
+    expect(ask(asked)).toEqual({ kind: 'restart', resume: ask(before) });
+    expect(asked.answers).toEqual(before.answers);
+    const kept = coachStep(asked, { type: 'restartCancel' }, factsOf);
+    expect(keys(kept)).toEqual(['restartCancelled']);
+    expect(ask(kept)).toEqual(ask(before));
+    expect(kept.answers).toEqual(before.answers);
+  });
+
+  test('start over, confirmed: a fresh conversation, nothing kept', () => {
+    const state = run(
+      START,
+      STATION,
+      BY_DEC_20,
+      TEN_MIN,
+      NO_REMINDERS,
+      { type: 'restartAsk', text: null },
+      { type: 'restart' },
+    );
+    expect(state).toEqual(run(START));
+  });
+
+  test('"restart" without the question first, or asked twice: nothing happens', () => {
+    const before = run(START, STATION);
+    expect(coachStep(before, { type: 'restart' }, factsOf)).toBe(before);
+    expect(coachStep(before, { type: 'restartCancel' }, factsOf)).toBe(before);
+    const asked = coachStep(before, { type: 'restartAsk', text: null }, factsOf);
+    expect(coachStep(asked, { type: 'restartAsk', text: null }, factsOf)).toBe(asked);
+    expect(coachStep(asked, BACK, factsOf)).toBe(asked);
+  });
+
+  test('after the plan is saved, there is no going back or starting over', () => {
+    const saved = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS, { type: 'confirmed' });
+    expect(coachStep(saved, BACK, factsOf)).toBe(saved);
+    expect(coachStep(saved, { type: 'restartAsk', text: null }, factsOf)).toBe(saved);
+  });
+});

@@ -55,6 +55,8 @@ export function StudyCoachScreen() {
   const nameById = new Map(engine.places.map((p) => [p.id, p.name]));
   const placeName = (id: string) => nameById.get(id) ?? '';
   const lastCoach = [...state.entries].reverse().find((e) => e.from === 'coach');
+  const canRestart =
+    !state.confirmed && state.answers.placeIds !== undefined && lastCoach?.ask?.kind !== 'restart';
   // The coach "types" each line before it appears, like a chat.
   const steps = useMemo(
     () =>
@@ -190,6 +192,22 @@ export function StudyCoachScreen() {
             <ActionButton label={t('coach.later')} onPress={() => router.back()} />
           </View>
         );
+      case 'restart':
+        return (
+          <View className="gap-2">
+            <ActionButton
+              primary
+              testID="restart-yes"
+              label={t('coach.restartYes')}
+              onPress={() => send({ type: 'restart' })}
+            />
+            <ActionButton
+              testID="restart-no"
+              label={t('coach.restartNo')}
+              onPress={() => send({ type: 'restartCancel' })}
+            />
+          </View>
+        );
       case 'addCards':
         return (
           <ActionButton
@@ -246,7 +264,28 @@ export function StudyCoachScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: t('coach.title') }} />
+      <Stack.Screen
+        options={{
+          title: t('coach.title'),
+          // Out of the way, in the header: only once there is something to clear, and not
+          // while a typed answer is read (its answer belongs to this conversation).
+          headerRight: canRestart
+            ? () => (
+                <Pressable
+                  testID="coach-restart"
+                  onPress={() => send({ type: 'restartAsk', text: null })}
+                  disabled={coach.reading}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: coach.reading }}
+                  hitSlop={8}
+                  className={`active:opacity-60 ${coach.reading ? 'opacity-30' : ''}`}
+                >
+                  <Text className="text-base text-ink">{t('coach.startOver')}</Text>
+                </Pressable>
+              )
+            : undefined,
+        }}
+      />
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
