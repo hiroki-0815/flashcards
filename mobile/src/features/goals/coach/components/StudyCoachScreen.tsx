@@ -43,6 +43,10 @@ import { TypingBubble } from './TypingBubble';
  * the plan is shown and explained here and saved only with
  * "Start this plan"; then the coach leads to the first session.
  */
+/** Names the step the options belong to (coach-step-question-minutes, coach-step-plan…). */
+const stepId = (ask: CoachAsk) =>
+  `coach-step-${ask.kind}${ask.kind === 'question' ? `-${ask.slot}` : ''}`;
+
 export function StudyCoachScreen() {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
@@ -80,6 +84,20 @@ export function StudyCoachScreen() {
     const scopes = draftScopes(ids);
     studyInstead(scopes.length === 1 ? scopes[0] : { kind: 'library' });
   };
+
+  /** The plan as it is now; `active`: it can be changed and started. */
+  const planCard = (active: boolean) =>
+    plan ? (
+      <CoachPlanCard
+        plan={plan}
+        answers={state.answers}
+        placeName={(state.answers.placeIds ?? []).map(placeName).join(t('coach.listSeparator'))}
+        active={active}
+        onEdit={(slot) => send({ type: 'edit', slot })}
+        onFinalCheck={(on) => send({ type: 'finalCheck', on })}
+        onConfirm={coach.confirm}
+      />
+    ) : null;
 
   const options = (ask: CoachAsk) => {
     switch (ask.kind) {
@@ -175,17 +193,7 @@ export function StudyCoachScreen() {
         );
       }
       case 'plan':
-        return plan ? (
-          <CoachPlanCard
-            plan={plan}
-            answers={state.answers}
-            placeName={(state.answers.placeIds ?? []).map(placeName).join(t('coach.listSeparator'))}
-            active={!state.confirmed}
-            onEdit={(slot) => send({ type: 'edit', slot })}
-            onFinalCheck={(on) => send({ type: 'finalCheck', on })}
-            onConfirm={coach.confirm}
-          />
-        ) : null;
+        return planCard(!state.confirmed);
       case 'start':
         return (
           <View className="gap-2">
@@ -196,6 +204,8 @@ export function StudyCoachScreen() {
       case 'whatIf':
         return (
           <View className="gap-2">
+            {/* The plan as it is, to compare with (nothing on it can be changed until the choice). */}
+            {ask.resume?.kind === 'plan' ? planCard(false) : null}
             <ActionButton
               primary
               testID="whatif-yes"
@@ -274,7 +284,11 @@ export function StudyCoachScreen() {
             <Text className="text-base leading-6 text-ink">{coachText(line, t, formatDay)}</Text>
           </SlideIn>
         ))}
-        {active ? <SlideIn className="pt-1.5">{options(entry.ask!)}</SlideIn> : null}
+        {active ? (
+          <SlideIn className="pt-1.5">
+            <View testID={stepId(entry.ask!)}>{options(entry.ask!)}</View>
+          </SlideIn>
+        ) : null}
       </View>
     );
   };
