@@ -45,6 +45,9 @@ export function normalize(text: string): string {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
+/** A date as typed (12/20, 12月20日, 2026-12-20, today, 明日) within a year from today; else null. */
+export const readDeadline = (text: string, today: DayKey) => parseDeadline(normalize(text), today);
+
 function parseDeadline(text: string, today: DayKey): DayKey | null {
   let day: DayKey | null = null;
   if (TODAY_WORDS.includes(text)) day = today;

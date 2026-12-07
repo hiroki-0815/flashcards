@@ -5,6 +5,7 @@
 import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { getFolderTree } from '@/features/library/folderService';
+import { getDesiredRetention } from '@/features/settings/settingsService';
 import type { StudyScope } from '@/features/study/studyScope';
 
 import { DEADLINE_PRESETS } from '../goalChoices';
@@ -153,6 +154,7 @@ export function createCoachEngine(
     total: library.total,
     established: library.established,
     dueToday: dueToday([{ kind: 'library' }]),
+    retention: Math.round(getDesiredRetention(db) * 100),
   };
 
   const factsOf = (answers: CoachAnswers): CoachFacts => {

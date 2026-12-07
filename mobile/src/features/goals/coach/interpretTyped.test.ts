@@ -203,3 +203,87 @@ test('"go back" and "start over" are read on the phone, at any step, even offlin
   });
   expect(noClient).toEqual({ command: 'restart' });
 });
+
+describe('questions and what-ifs (C11)', () => {
+  test('common questions and what-ifs are read on the phone: no AI call, offline too', async () => {
+    respond = async () => {
+      throw new Error('offline');
+    };
+    expect(await read('minutes', 'Is 10 minutes enough?')).toEqual({
+      whatIf: { minutes: 10 },
+      clarify: false,
+    });
+    expect(await read('plan', 'FSRSって何？')).toEqual({ question: 'fsrs' });
+    expect(calls).toHaveLength(0);
+  });
+
+  test('a question from the AI: its topic; one off the list is "other"', async () => {
+    respond = async () => ({
+      data: { change: {}, understood: false, intent: 'question', topic: 'missedDays' },
+      error: null,
+    });
+    expect(await read('plan', '旅行で1週間いないんだけど')).toEqual({ question: 'missedDays' });
+    respond = async () => ({
+      data: { change: {}, understood: false, intent: 'question', topic: 'weather' },
+      error: null,
+    });
+    expect(await read('plan', 'Tell me a joke')).toEqual({ question: 'other' });
+    expect(calls).toHaveLength(2);
+  });
+
+  test('a what-if from the AI is previewed, never an answer, even with understood true', async () => {
+    respond = async () => ({
+      data: { change: { deadline: '2026-12-11' }, understood: true, intent: 'hypothetical' },
+      error: null,
+    });
+    expect(await read('plan', 'What if I finish by next Friday')).toEqual({
+      whatIf: { deadline: '2026-12-11' },
+      clarify: false,
+    });
+  });
+
+  test('ambiguous: previewed with a check first', async () => {
+    respond = async () => ({
+      data: { change: { minutes: 20 }, understood: false, intent: 'ambiguous' },
+      error: null,
+    });
+    expect(await read('plan', 'maybe 20')).toEqual({ whatIf: { minutes: 20 }, clarify: true });
+  });
+
+  test('a what-if without values: not understood', async () => {
+    respond = async () => ({
+      data: { change: {}, understood: false, intent: 'hypothetical' },
+      error: null,
+    });
+    expect(await read('plan', 'what if')).toEqual({ notRead: 'unclear' });
+  });
+
+  test('folders never become a what-if, whatever the AI sends', async () => {
+    respond = async () => ({
+      data: { change: { placeIds: ['x'], minutes: 15 }, understood: false, intent: 'hypothetical' },
+      error: null,
+    });
+    expect(await read('plan', 'what about a quarter hour')).toEqual({
+      whatIf: { minutes: 15 },
+      clarify: false,
+    });
+  });
+
+  test('an older server (v3, no intent): an understood text is an answer, as before', async () => {
+    respond = async () => ({ data: { change: { minutes: 25 }, understood: true }, error: null });
+    expect(await read('minutes', 'about twenty-five')).toEqual({ change: { minutes: 25 } });
+  });
+
+  test('during a what-if, typing answers what it interrupted', () => {
+    expect(
+      askingFor({
+        kind: 'whatIf',
+        change: { minutes: 5 },
+        resume: { kind: 'question', slot: 'minutes' },
+      }),
+    ).toBe('minutes');
+    expect(askingFor({ kind: 'whatIf', change: { minutes: 5 }, resume: { kind: 'plan' } })).toBe(
+      'plan',
+    );
+  });
+});

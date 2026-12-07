@@ -4,6 +4,8 @@
 // which the app reads from the planning engine (FSRS, workload forecast, fit check): never
 // from the AI. Answers can be changed at any time; only what they affect is recalculated.
 import type { DayKey } from '../goalPlan';
+import { MEMORY_ESTABLISHED } from '@/features/study/memory';
+
 import { isSevere, recommendedMinutes } from '../goalChoices';
 
 export type CoachSlot = 'places' | 'deadline' | 'minutes' | 'reminders';
@@ -49,8 +51,16 @@ export const isAnswered = (answers: CoachAnswers, slot: CoachSlot) =>
 
 // ---- Facts: the learner's numbers, from the planning engine (read by the app) --------------
 
-/** `established`: words with memory established now (study/memory.ts). */
-export type LibraryFacts = { total: number; established: number; dueToday: number };
+/**
+ * `established`: words with memory established now (study/memory.ts). `retention`: the
+ * learner's FSRS memory target, in percent (Settings).
+ */
+export type LibraryFacts = {
+  total: number;
+  established: number;
+  dueToday: number;
+  retention: number;
+};
 /** The chosen places together (cards counted once). */
 export type PlaceFacts = { name: string; total: number; notStarted: number; dueToday: number };
 /** The plan for the chosen places and deadline (and minutes, if answered). */
@@ -154,7 +164,51 @@ export type CoachKey =
   | 'recommendFixMinutes'
   | 'recommendFixNone'
   | 'restartConfirm'
-  | 'restartCancelled';
+  | 'restartCancelled'
+  | 'topicFsrs'
+  | 'topicForgotten'
+  | 'topicEstablished'
+  | 'topicWorkload'
+  | 'topicWorkloadUnknown'
+  | 'topicMissedDays'
+  | 'topicMissedDaysJourney'
+  | 'topicFinish'
+  | 'topicFinishTight'
+  | 'topicFinishJourney'
+  | 'topicFinishJourneyOpen'
+  | 'topicFinishSuggested'
+  | 'topicFinishNone'
+  | 'topicFinishUnknown'
+  | 'topicAdjust'
+  | 'topicOther'
+  | 'whatIfClarify'
+  | 'whatIfDeadline'
+  | 'whatIfFits'
+  | 'whatIfTight'
+  | 'whatIfNoLimit'
+  | 'whatIfUnknown'
+  | 'whatIfReminders'
+  | 'whatIfNoReminders'
+  | 'whatIfSame'
+  | 'whatIfAsk'
+  | 'whatIfKept';
+
+/**
+ * What a question is about (C11): answered with a template and the engine's numbers, never
+ * by the AI. `other`: not about this plan (said politely).
+ */
+export type CoachTopic =
+  'fsrs' | 'forgotten' | 'established' | 'workload' | 'missedDays' | 'finish' | 'adjust' | 'other';
+export const COACH_TOPICS: readonly CoachTopic[] = [
+  'fsrs',
+  'forgotten',
+  'established',
+  'workload',
+  'missedDays',
+  'finish',
+  'adjust',
+  'other',
+];
 
 /** What the coach's message lets the learner do (only the latest message is active). */
 export type CoachAsk =
@@ -182,7 +236,12 @@ export type CoachAsk =
   /** The library is empty: add cards first. */
   | { kind: 'addCards' }
   /** "Start over?": yes clears the conversation; no goes on with `resume` (what was asked). */
-  | { kind: 'restart'; resume: CoachAsk | null };
+  | { kind: 'restart'; resume: CoachAsk | null }
+  /**
+   * "What if…?": the change was previewed with the engine; applied only if the learner taps
+   * yes, else the conversation goes on with `resume`.
+   */
+  | { kind: 'whatIf'; change: CoachChange; resume: CoachAsk | null };
 
 export type CoachEntry =
   | { id: number; from: 'coach'; lines: CoachLine[]; ask: CoachAsk | null }
@@ -245,6 +304,15 @@ export type CoachEvent =
    * asks the minutes first, then suggests a deadline that fits them.
    */
   | { type: 'recommend'; text: string | null }
+  /** A question about planning or memory (typed): answered, then the open question again. */
+  | { type: 'question'; topic: CoachTopic; text: string | null }
+  /**
+   * A question with values ("Is 10 minutes enough?"): previewed, applied only with a tap (an
+   * `answer`). `clarify`: the AI couldn't tell if it was a change or a question.
+   */
+  | { type: 'whatIf'; change: CoachChange; text: string | null; clarify?: boolean }
+  /** "Keep as is" after a what-if: nothing changes. */
+  | { type: 'whatIfKeep' }
   /** Start over: asked first (`restartAsk`); `restart` clears it all, `restartCancel` goes on. */
   | { type: 'restartAsk'; text: string | null }
   | { type: 'restartCancel' }
@@ -503,7 +571,7 @@ const withEntry = (state: CoachState, entry: NewEntry): CoachState => ({
 
 /** The coach's recommendation for what is asked now (see the `recommend` event). */
 function recommend(state: CoachState, text: string | null, factsOf: FactsOf): CoachState {
-  const ask = currentAsk(state);
+  const ask = openAsk(currentAsk(state));
   if (!ask || ask.kind === 'start' || ask.kind === 'addCards' || ask.kind === 'restart') {
     return state;
   }
@@ -552,6 +620,149 @@ function recommend(state: CoachState, text: string | null, factsOf: FactsOf): Co
     return withEntry(next, reply(next, [], facts, true));
   }
   return again([{ key: 'recommendPlan' }]);
+}
+
+/**
+ * Whether typed messages are taken now: not on the folders question (tap-only), "Start over?",
+ * after saving or with an empty library.
+ */
+function canType(ask: CoachAsk | null): ask is CoachAsk {
+  const open = openAsk(ask);
+  if (!open || open.kind === 'start' || open.kind === 'addCards' || open.kind === 'restart') {
+    return false;
+  }
+  return !(open.kind === 'question' && open.slot === 'places');
+}
+
+/** What the learner is answering now: under a what-if, the question it interrupted. */
+const openAsk = (ask: CoachAsk | null): CoachAsk | null =>
+  ask?.kind === 'whatIf' ? ask.resume : ask;
+
+/** Back to what was asked: a question is asked again; options on screen speak for themselves. */
+function askAgain(state: Pick<CoachState, 'editing'>, ask: CoachAsk | null): CoachLine[] {
+  if (ask?.kind !== 'question' || ask.slot === 'places') return [];
+  return [{ key: state.editing === ask.slot ? EDIT_KEY[ask.slot] : ASK_KEY[ask.slot] }];
+}
+
+const percent = (value: number) => Math.round(value * 100);
+
+/** The answer to a question: fixed facts, or the learner's numbers from the engine. */
+function topicLines(topic: CoachTopic, answers: CoachAnswers, facts: CoachFacts): CoachLine[] {
+  const { library, plan } = facts;
+  switch (topic) {
+    case 'fsrs':
+      return [{ key: 'topicFsrs', params: { retention: library.retention } }];
+    case 'forgotten':
+      return [{ key: 'topicForgotten' }];
+    case 'established':
+      return [
+        {
+          key: 'topicEstablished',
+          params: {
+            days: MEMORY_ESTABLISHED.MIN_STABILITY_DAYS,
+            recall: percent(MEMORY_ESTABLISHED.MIN_RECALL),
+            established: library.established,
+            total: library.total,
+          },
+        },
+      ];
+    case 'workload':
+      return plan
+        ? [{ key: 'topicWorkload', params: { count: plan.dailyNew, busiest: plan.busiestMinutes } }]
+        : [{ key: 'topicWorkloadUnknown' }];
+    case 'missedDays':
+      return [{ key: answers.journey ? 'topicMissedDaysJourney' : 'topicMissedDays' }];
+    case 'finish':
+      return finishLines(answers, facts);
+    case 'adjust':
+      return [{ key: 'topicAdjust' }];
+    case 'other':
+      return [{ key: 'topicOther' }];
+  }
+}
+
+/** When every word is started: the deadline, the journey's estimate, or a suggestion. */
+function finishLines(answers: CoachAnswers, facts: CoachFacts): CoachLine[] {
+  const { plan } = facts;
+  const minutes = answers.minutes;
+  if (answers.journey && typeof minutes === 'number') {
+    const { finishOn } = answers.journey;
+    return finishOn
+      ? [{ key: 'topicFinishJourney', params: { minutes, finish: finishOn } }]
+      : [{ key: 'topicFinishJourneyOpen' }];
+  }
+  if (plan && answers.deadline) {
+    return typeof minutes === 'number' && !plan.fits
+      ? [{ key: 'topicFinishTight', params: { minutes, date: answers.deadline } }]
+      : [{ key: 'topicFinish', params: { date: answers.deadline } }];
+  }
+  if (typeof minutes === 'number' && facts.suggestedDeadline !== undefined) {
+    return facts.suggestedDeadline === null
+      ? [{ key: 'topicFinishNone', params: { minutes } }]
+      : [{ key: 'topicFinishSuggested', params: { minutes, date: facts.suggestedDeadline } }];
+  }
+  return [{ key: 'topicFinishUnknown' }];
+}
+
+/** The answers with a change applied (a journey made for other answers is dropped). */
+function withChange(answers: CoachAnswers, change: CoachChange): CoachAnswers {
+  const after: CoachAnswers = { ...answers, ...definedOnly(change) };
+  const reshapes = (['placeIds', 'deadline', 'minutes'] as const).some(
+    (field) =>
+      change[field] !== undefined &&
+      JSON.stringify(change[field]) !== JSON.stringify(answers[field]),
+  );
+  if (change.journey === undefined && reshapes) delete after.journey;
+  return after;
+}
+
+/** What a change would mean, from the engine (nothing is applied). */
+function previewLines(answers: CoachAnswers, change: CoachChange, factsOf: FactsOf): CoachLine[] {
+  const after = withChange(answers, change);
+  const facts = factsOf(after);
+  const { plan } = facts;
+  const lines: CoachLine[] = [];
+  if (change.deadline !== undefined || change.minutes !== undefined) {
+    const minutes = after.minutes;
+    if (plan && after.deadline) {
+      if (change.deadline !== undefined) {
+        lines.push({
+          key: 'whatIfDeadline',
+          params: { date: after.deadline, count: plan.dailyNew, busiest: plan.busiestMinutes },
+        });
+      }
+      if (minutes === null) {
+        lines.push({ key: 'whatIfNoLimit', params: { busiest: plan.busiestMinutes } });
+      } else if (minutes !== undefined) {
+        lines.push({
+          key: plan.fits ? 'whatIfFits' : 'whatIfTight',
+          params: { minutes, busiest: plan.busiestMinutes },
+        });
+      }
+    } else if (typeof minutes === 'number' && facts.suggestedDeadline !== undefined) {
+      lines.push(...finishLines(after, facts));
+    } else {
+      lines.push({ key: 'whatIfUnknown' });
+    }
+  }
+  if (change.reminderTimes !== undefined) {
+    lines.push(
+      change.reminderTimes.length === 0
+        ? { key: 'whatIfNoReminders' }
+        : { key: 'whatIfReminders', params: { times: change.reminderTimes } },
+    );
+  }
+  return lines;
+}
+
+/** Only the parts of a change that differ from the answers now. */
+function newParts(answers: CoachAnswers, change: CoachChange): CoachChange {
+  return Object.fromEntries(
+    Object.entries(definedOnly(change)).filter(
+      ([field, value]) =>
+        JSON.stringify(value) !== JSON.stringify(answers[field as keyof CoachChange]),
+    ),
+  ) as CoachChange;
 }
 
 /**
@@ -610,15 +821,9 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
           editing: null,
           deadlineLater: state.deadlineLater,
         }) === 'plan';
-      let answers: CoachAnswers = { ...state.answers, ...definedOnly(event.change) };
       // A journey was worked out for these places, deadline and minutes: a change to any of
       // them needs a new plan (offered again if it still does not fit).
-      const reshapes = (['placeIds', 'deadline', 'minutes'] as const).some(
-        (field) =>
-          event.change[field] !== undefined &&
-          JSON.stringify(event.change[field]) !== JSON.stringify(state.answers[field]),
-      );
-      if (event.change.journey === undefined && reshapes) delete answers.journey;
+      let answers = withChange(state.answers, event.change);
       // A journey has no last day to check on.
       if (event.change.journey) answers.finalCheck = false;
       let facts = factsOf(answers);
@@ -682,7 +887,7 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
     }
 
     case 'back': {
-      const ask = currentAsk(state);
+      const ask = openAsk(currentAsk(state));
       const target = backTarget(ask);
       // Nothing before the first question (folders, which are tap-only), nor from "Start over?".
       if (target === null) return state;
@@ -696,6 +901,63 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
 
     case 'recommend':
       return recommend(state, event.text, factsOf);
+
+    case 'question': {
+      const ask = currentAsk(state);
+      if (!canType(ask)) return state;
+      const said =
+        event.text === null
+          ? state
+          : withEntry(state, { from: 'learner', change: {}, text: event.text });
+      const lines = topicLines(event.topic, said.answers, factsOf(said.answers));
+      return withEntry(said, {
+        from: 'coach',
+        lines: [...lines, ...askAgain(said, openAsk(ask))],
+        ask,
+      });
+    }
+
+    case 'whatIf': {
+      const ask = currentAsk(state);
+      if (!canType(ask)) return state;
+      const resume = openAsk(ask);
+      // Folders are picked by tapping only; a journey is chosen from its own offer.
+      const typed: CoachChange = {
+        deadline: event.change.deadline,
+        minutes: event.change.minutes,
+        reminderTimes: event.change.reminderTimes,
+      };
+      const said =
+        event.text === null
+          ? state
+          : withEntry(state, { from: 'learner', change: {}, text: event.text });
+      const change = newParts(said.answers, typed);
+      const preview = previewLines(said.answers, typed, factsOf);
+      if (Object.keys(change).length === 0) {
+        // What the learner has already: the numbers, and nothing to accept.
+        return withEntry(said, {
+          from: 'coach',
+          lines: [...preview, { key: 'whatIfSame' }, ...askAgain(said, resume)],
+          ask: resume,
+        });
+      }
+      const clarify: CoachLine[] = event.clarify ? [{ key: 'whatIfClarify' }] : [];
+      return withEntry(said, {
+        from: 'coach',
+        lines: [...clarify, ...preview, { key: 'whatIfAsk' }],
+        ask: { kind: 'whatIf', change, resume },
+      });
+    }
+
+    case 'whatIfKeep': {
+      const ask = currentAsk(state);
+      if (ask?.kind !== 'whatIf') return state;
+      return withEntry(state, {
+        from: 'coach',
+        lines: [{ key: 'whatIfKept' }, ...askAgain(state, ask.resume)],
+        ask: ask.resume,
+      });
+    }
 
     case 'restartAsk': {
       const ask = currentAsk(state);

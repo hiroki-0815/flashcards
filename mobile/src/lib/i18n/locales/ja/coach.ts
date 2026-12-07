@@ -79,6 +79,47 @@ export const coach: JapaneseTranslation['coach'] = {
   recommendFixNone:
     'この時間に合うペースが見つかりません。1日の時間をタップして変えるか、このまま続けることもできます。',
   deadlineRecommended: '{{label}}（おすすめ）',
+  topicFsrs:
+    '復習のタイミングは、FSRSという間隔反復の方法で決めています。忘れかけるころに単語がまた出てきます（思い出せる確率{{retention}}%が目安）。覚えやすい単語は間隔が長く、難しい単語は短くなります。',
+  topicForgotten:
+    '忘れるのも学習のうちです。「もう一度」と答えると、その単語は早めにまた出てきて、少しずつ間隔が延びていきます。記録は消えず、この復習もプランに含まれています。',
+  topicEstablished:
+    '長期の復習段階に入り、記憶の安定度が{{days}}日以上、今思い出せる確率が{{recall}}%以上になった単語を「定着」とみなします。今は{{total}}語のうち{{established}}語が定着しています。目標の単語がすべて定着すると、目標の達成です。',
+  topicWorkload:
+    'このプランでは、新しい単語は1日約{{count}}語、復習を含めていちばん忙しい日は約{{busiest}}分です。',
+  topicWorkloadUnknown: '期限が決まれば、1日にかかる時間を計算できます。',
+  topicMissedDays:
+    '学習できない日があっても大丈夫です。記録は消えません。たまった復習は期限が過ぎたものから順に出てきて、残りの新しい単語は残りの日数に振り分け直されます。',
+  topicMissedDaysJourney:
+    '学習できない日があっても大丈夫です。記録は消えません。たまった復習は期限が過ぎたものから順に出てきて、余裕ができしだい新しい単語を再開します。',
+  topicFinish:
+    'プランどおりに進めると、{{date}}までにすべての単語を学び始められます。その後も復習で記憶が定着していきます。',
+  topicFinishTight:
+    '1日{{minutes}}分ではこのプランが時間に収まらないため、{{date}}はまだ現実的ではありません。',
+  topicFinishJourney:
+    '1日{{minutes}}分なら、{{finish}}ごろまでにすべての単語を学び始められる見込みです。実際の進み具合に合わせて変わります。',
+  topicFinishJourneyOpen:
+    '今は復習で時間がいっぱいなので、終わる日はまだ出せません。余裕ができしだい、新しい単語を始めます。',
+  topicFinishSuggested: '1日{{minutes}}分なら、{{date}}までにすべての単語を学び始められます。',
+  topicFinishNone: '1日{{minutes}}分では、1年以内にすべての単語が収まる日はありません。',
+  topicFinishUnknown: '期限か1日の時間を教えてもらえれば、計算します。',
+  topicAdjust:
+    'はい。上の回答をタップすれば今すぐ変えられますし、あとから目標の詳細でも変更できます。学習の記録はそのまま残ります。',
+  topicOther: 'このプランや復習、記憶についてならお答えできますが、その質問にはお答えできません。',
+  whatIfClarify: '念のため、変更した場合の内容です。',
+  whatIfDeadline:
+    '{{date}}までなら、新しい単語は1日約{{count}}語、いちばん忙しい日は約{{busiest}}分です。',
+  whatIfFits: '1日{{minutes}}分なら収まります。いちばん忙しい日は約{{busiest}}分です。',
+  whatIfTight: '1日{{minutes}}分では足りません。いちばん忙しい日は約{{busiest}}分かかります。',
+  whatIfNoLimit: '時間の上限がない場合、いちばん忙しい日は約{{busiest}}分です。',
+  whatIfUnknown: '期限が決まれば計算できます。',
+  whatIfReminders: '{{times}}に通知します。',
+  whatIfNoReminders: '通知はしません。',
+  whatIfSame: '今の設定と同じです。',
+  whatIfAsk: 'この内容に変更しますか？',
+  whatIfKept: 'わかりました。変更はしていません。',
+  whatIfYes: '変更する',
+  whatIfNo: 'このままにする',
   notUnderstood: 'すみません、うまく読み取れませんでした。選択肢をタップしても答えられます。',
   notReadOffline:
     'オフラインのため読み取れませんでした。接続後に送り直すか、選択肢から選んでください。',

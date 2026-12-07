@@ -7,8 +7,16 @@ import { isAppError } from '@/lib/errors';
 import type { LearningLanguage } from '@/lib/languages';
 
 import type { DayKey } from '../goalPlan';
-import { parseAnswer, parseCommand, type CoachCommand, type TypedSlot } from './coachParse';
-import type { CoachAnswers, CoachAsk, CoachChange, NotReadReason } from './coachState';
+import { readLocally } from './coachIntent';
+import type { CoachCommand, TypedSlot } from './coachParse';
+import {
+  COACH_TOPICS,
+  type CoachAnswers,
+  type CoachAsk,
+  type CoachChange,
+  type CoachTopic,
+  type NotReadReason,
+} from './coachState';
 
 /** What the server's `asking` says: the open question, or the plan (also its fix options). */
 export type Asking = TypedSlot | 'plan';
@@ -18,6 +26,8 @@ export function askingFor(ask: CoachAsk | null): Asking | null {
   if (!ask) return null;
   if (ask.kind === 'question') return ask.slot === 'places' ? null : ask.slot;
   if (ask.kind === 'plan' || ask.kind === 'fix') return 'plan';
+  // "Change it?" after a what-if: typing goes on with what it interrupted.
+  if (ask.kind === 'whatIf') return askingFor(ask.resume);
   return null;
 }
 
@@ -25,7 +35,14 @@ export type TypedResult =
   | { change: CoachChange }
   | { notRead: NotReadReason }
   /** "Go back", "start over" or "what do you recommend?", read on the phone (never sent to the AI). */
-  | { command: CoachCommand };
+  | { command: CoachCommand }
+  /** A question about planning or memory: answered by the app, nothing changes. */
+  | { question: CoachTopic }
+  /**
+   * A question with values ("Is 10 minutes enough?"): previewed, never applied without a tap.
+   * `clarify`: the AI couldn't tell whether the learner wants the change.
+   */
+  | { whatIf: CoachChange; clarify: boolean };
 
 /**
  * How long the coach waits for the AI. The server gives Gemini 20 s, but a chat can't hang
@@ -54,7 +71,19 @@ export function mentionsFolders(text: string, placeNames: readonly string[]): bo
   return [...FOLDER_WORDS, ...names].some((word) => folded.includes(word));
 }
 
-type ServerAnswer = { change?: CoachChange; understood?: boolean };
+/**
+ * v4 adds `intent` (and `topic` for questions). Without it (v3), an understood text is an
+ * answer, as before.
+ */
+type ServerAnswer = {
+  change?: CoachChange;
+  understood?: boolean;
+  intent?: 'answer' | 'hypothetical' | 'ambiguous' | 'question' | 'unclear';
+  topic?: string;
+};
+
+const topicOf = (topic: string | undefined): CoachTopic =>
+  COACH_TOPICS.find((known) => known === topic) ?? 'other';
 
 /** Only the server's own fields, and never folders (even if a server sent some). */
 function cleanChange(change: CoachChange | undefined): CoachChange {
@@ -80,13 +109,9 @@ export async function readTyped(
 ): Promise<TypedResult> {
   const text = input.text.trim();
   if (!text) return { notRead: 'unclear' };
-  const command = parseCommand(text);
-  if (command) return { command };
-  // An answer to the open question that the phone can read: no AI call.
-  if (input.asking !== 'plan') {
-    const local = parseAnswer(input.asking, text, input.today);
-    if (local) return { change: local };
-  }
+  // A command, a question, a what-if or a simple answer that the phone can read: no AI call.
+  const local = readLocally(input.asking, text, input.today);
+  if (local) return 'whatIf' in local ? { whatIf: local.whatIf, clarify: false } : local;
   if (mentionsFolders(text, input.placeNames ?? [])) return { notRead: 'folders' };
   const { deadline, minutes, reminderTimes } = input.answers;
   const known = {
@@ -108,9 +133,16 @@ export async function readTyped(
       { timeoutMs: READ_TIMEOUT_MS },
     );
     const change = cleanChange(answer?.change);
-    return answer?.understood && Object.keys(change).length > 0
-      ? { change }
-      : { notRead: 'unclear' };
+    const hasChange = Object.keys(change).length > 0;
+    switch (answer?.intent) {
+      case 'question':
+        return { question: topicOf(answer.topic) };
+      case 'hypothetical':
+      case 'ambiguous':
+        if (hasChange) return { whatIf: change, clarify: answer.intent === 'ambiguous' };
+        return { notRead: 'unclear' };
+    }
+    return answer?.understood && hasChange ? { change } : { notRead: 'unclear' };
   } catch (e) {
     if (!isAppError(e)) throw e;
     if (e.code === 'server/unreachable') return { notRead: 'offline' };

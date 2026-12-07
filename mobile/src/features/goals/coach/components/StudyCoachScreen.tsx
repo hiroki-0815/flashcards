@@ -193,6 +193,22 @@ export function StudyCoachScreen() {
             <ActionButton label={t('coach.later')} onPress={() => router.back()} />
           </View>
         );
+      case 'whatIf':
+        return (
+          <View className="gap-2">
+            <ActionButton
+              primary
+              testID="whatif-yes"
+              label={t('coach.whatIfYes')}
+              onPress={() => void coach.acceptWhatIf()}
+            />
+            <ActionButton
+              testID="whatif-no"
+              label={t('coach.whatIfNo')}
+              onPress={() => send({ type: 'whatIfKeep' })}
+            />
+          </View>
+        );
       case 'restart':
         return (
           <View className="gap-2">

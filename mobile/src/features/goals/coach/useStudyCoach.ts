@@ -94,6 +94,19 @@ export function useStudyCoach() {
           send({ type, text: text.trim() });
           return 'done';
         }
+        if ('question' in result) {
+          send({ type: 'question', topic: result.question, text: text.trim() });
+          return 'done';
+        }
+        if ('whatIf' in result) {
+          send({
+            type: 'whatIf',
+            change: result.whatIf,
+            text: text.trim(),
+            clarify: result.clarify,
+          });
+          return 'done';
+        }
         if ('notRead' in result) {
           const failed = isSendFailure(result.notRead);
           send({
@@ -119,6 +132,23 @@ export function useStudyCoach() {
     },
     [asking, language, engine, state.answers, notifications, send],
   );
+
+  /**
+   * "Change it" after a what-if: the previewed change becomes an answer (reminder times ask
+   * for notifications first, as when tapped).
+   */
+  const acceptWhatIf = useCallback(async () => {
+    const ask = currentAsk(state);
+    if (ask?.kind !== 'whatIf' || readingNow.current) return;
+    const { change } = ask;
+    if (change.reminderTimes?.length && notifications.permission !== 'granted') {
+      if ((await notifications.ask()) !== 'granted') {
+        send({ type: 'notUnderstood', text: null, reason: 'remindersOff' });
+        return;
+      }
+    }
+    send({ type: 'answer', change, text: null });
+  }, [state, notifications, send]);
 
   /** Saves the plan (the only save), then the coach leads to the first session. */
   const confirm = useCallback(() => {
@@ -153,6 +183,7 @@ export function useStudyCoach() {
     asking,
     reading,
     chooseTimes,
+    acceptWhatIf,
     confirm,
     saveError,
     notificationsDenied: notifications.permission === 'denied',

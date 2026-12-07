@@ -1,4 +1,4 @@
-// interpret-goal v3 rules (docs/api/interpret-goal.md). Gemini and the rate-limit counter are
+// interpret-goal v4 rules (docs/api/interpret-goal.md). Gemini and the rate-limit counter are
 // fakes; expectations come from the spec: only what the text gives, never folders, no
 // guessed or out-of-range dates, "no limit" and "no reminders" kept apart from "not mentioned".
 import { assertEquals, assertRejects, assertStringIncludes } from 'jsr:@std/assert@1';
@@ -28,6 +28,8 @@ const answer = (overrides: Record<string, unknown> = {}) => ({
   remindersMentioned: false,
   reminderTimes: [],
   understood: true,
+  intent: 'answer',
+  topic: 'none',
   ...overrides,
 });
 
@@ -52,7 +54,7 @@ async function codeOf(promise: Promise<unknown>) {
 }
 
 Deno.test('only what the text gives comes back', async () => {
-  assertEquals(await run(answer({ deadline: '2026-12-11' })), { change: { deadline: '2026-12-11' }, understood: true });
+  assertEquals(await run(answer({ deadline: '2026-12-11' })), { change: { deadline: '2026-12-11' }, understood: true, intent: 'answer' });
 });
 
 Deno.test('several answers and corrections at once', async () => {
@@ -61,7 +63,7 @@ Deno.test('several answers and corrections at once', async () => {
 });
 
 Deno.test('folders never come back, even if the AI returns some', async () => {
-  assertEquals(await run(answer({ placeIds: ['library'] })), { change: {}, understood: false });
+  assertEquals(await run(answer({ placeIds: ['library'] })), { change: {}, understood: false, intent: 'unclear' });
   assertEquals((await run(answer({ placeIds: ['library'], minutes: 15 }))).change, { minutes: 15 });
 });
 
@@ -91,13 +93,13 @@ Deno.test('reminders: only when mentioned; valid times sorted, once each, at mos
 });
 
 Deno.test('"no reminders" is an empty list, not "not mentioned"; invalid times alone are not understood', async () => {
-  assertEquals(await run(answer({ remindersMentioned: true, reminderTimes: [] })), { change: { reminderTimes: [] }, understood: true });
-  assertEquals(await run(answer({ remindersMentioned: true, reminderTimes: ['evening'] })), { change: {}, understood: false });
+  assertEquals(await run(answer({ remindersMentioned: true, reminderTimes: [] })), { change: { reminderTimes: [] }, understood: true, intent: 'answer' });
+  assertEquals(await run(answer({ remindersMentioned: true, reminderTimes: ['evening'] })), { change: {}, understood: false, intent: 'unclear' });
 });
 
 Deno.test('nothing usable, or the AI says it did not understand: understood false and no change', async () => {
-  assertEquals(await run(answer()), { change: {}, understood: false });
-  assertEquals(await run(answer({ deadline: '2026-12-11', understood: false })), { change: {}, understood: false });
+  assertEquals(await run(answer()), { change: {}, understood: false, intent: 'unclear' });
+  assertEquals(await run(answer({ deadline: '2026-12-11', understood: false })), { change: {}, understood: false, intent: 'unclear' });
 });
 
 Deno.test('the prompt gives today with its weekday, the range, the open question; the data apart', async () => {
@@ -178,7 +180,7 @@ Deno.test('dates: real calendar days only, leap years included', () => {
 Deno.test('echoes of known answers are dropped, except for the question being asked', async () => {
   // Live check: the AI repeated a known answer; alone, that must not count as understood.
   const known = { deadline: '2026-12-20', minutes: 10, reminderTimes: [] };
-  assertEquals(await run(answer({ minutes: 10 }), request({ asking: 'plan', known })), { change: {}, understood: false });
+  assertEquals(await run(answer({ minutes: 10 }), request({ asking: 'plan', known })), { change: {}, understood: false, intent: 'unclear' });
   assertEquals(
     (await run(answer({ deadline: '2026-12-25', minutes: 10, remindersMentioned: true }), request({ asking: 'plan', known }))).change,
     { deadline: '2026-12-25' },
@@ -187,5 +189,60 @@ Deno.test('echoes of known answers are dropped, except for the question being as
   assertEquals((await run(answer({ deadline: '2026-12-20' }), request({ asking: 'deadline', known }))).change, { deadline: '2026-12-20' });
   // "No limit" and "no reminders" are known values too.
   const none = { ...known, minutes: null };
-  assertEquals(await run(answer({ minutes: 0 }), request({ asking: 'plan', known: none })), { change: {}, understood: false });
+  assertEquals(await run(answer({ minutes: 0 }), request({ asking: 'plan', known: none })), { change: {}, understood: false, intent: 'unclear' });
 });
+
+Deno.test('a question without values: only its topic; nothing changes, and older apps see "not understood"', async () => {
+  assertEquals(await run(answer({ intent: 'question', topic: 'fsrs', minutes: 20 })), {
+    change: {},
+    understood: false,
+    intent: 'question',
+    topic: 'fsrs',
+  });
+  // A topic off the list is "other".
+  assertEquals((await run(answer({ intent: 'question', topic: 'weather' }))).topic, 'other');
+  assertEquals((await run(answer({ intent: 'question', topic: 'none' }))).topic, 'other');
+});
+
+Deno.test('a what-if keeps its checked values but is never "understood" (never applied as an answer)', async () => {
+  assertEquals(await run(answer({ intent: 'hypothetical', minutes: 10 })), {
+    change: { minutes: 10 },
+    understood: false,
+    intent: 'hypothetical',
+  });
+  // The same value as now is kept too ("is 10 minutes enough?" with 10 chosen).
+  const known = { deadline: '2026-12-20', minutes: 10 };
+  assertEquals((await run(answer({ intent: 'hypothetical', minutes: 10 }), request({ asking: 'plan', known }))).change, {
+    minutes: 10,
+  });
+  // Values are checked as for answers: an invented date out of range is dropped.
+  assertEquals(await run(answer({ intent: 'ambiguous', deadline: '2030-01-01', minutes: 999 })), {
+    change: {},
+    understood: false,
+    intent: 'unclear',
+  });
+  assertEquals(await run(answer({ intent: 'ambiguous', deadline: '2026-12-20' })), {
+    change: { deadline: '2026-12-20' },
+    understood: false,
+    intent: 'ambiguous',
+  });
+});
+
+Deno.test('unclear text: nothing, even if the AI returned values', async () => {
+  assertEquals(await run(answer({ intent: 'unclear', minutes: 20 })), { change: {}, understood: false, intent: 'unclear' });
+});
+
+Deno.test('an unknown intent is the wrong shape (ai/failed)', async () => {
+  assertEquals(await codeOf(run(answer({ intent: 'chat' }))), 'ai/failed');
+});
+
+Deno.test('the prompt names the intents and topics and forbids invented numbers', async () => {
+  const { deps: d, sent } = deps();
+  await interpretGoal(caller, request(), d);
+  for (const word of ['"hypothetical"', '"ambiguous"', '"question"', '"fsrs"', '"missedDays"', 'never write numbers']) {
+    assertStringIncludes(sent[0].system, word);
+  }
+  const schema = sent[0].schema as { required: string[] };
+  assertEquals(schema.required.includes('intent') && schema.required.includes('topic'), true);
+});
+

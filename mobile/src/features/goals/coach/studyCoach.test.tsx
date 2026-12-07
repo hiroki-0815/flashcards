@@ -22,7 +22,7 @@ import { createCard } from '@/features/cards/cardService';
 import { createFolder } from '@/features/library/folderService';
 import { setLearningLanguage } from '@/features/settings/settingsService';
 import { insertNewReviewState } from '@/features/study/reviewStateRepository';
-import '@/lib/i18n';
+import { i18n } from '@/lib/i18n';
 import { normalizeTerm } from '@/lib/text';
 import { fakeNotifications } from '@/lib/testNotifications';
 
@@ -1050,5 +1050,109 @@ describe('recommendations on request (C11)', () => {
     coachSaid("This plan fits your time. I'd start it as it is.");
     expect(screen.getByTestId('coach-confirm')).toBeOnTheScreen();
     expect(getGoal(db, 'ja')).toBeNull();
+  });
+});
+
+describe('questions and what-ifs (C11)', () => {
+  const type = async (text: string) => {
+    await fireEvent.changeText(screen.getByTestId('coach-input'), text);
+    await fireEvent.press(screen.getByRole('button', { name: /^(Send|送信)$/ }));
+    await act(async () => {});
+  };
+  afterEach(() => i18n.changeLanguage('en'));
+
+  test('"Is 5 minutes enough?" on the plan: the engine\'s answer; nothing changes until "Change it"', async () => {
+    await openCoach();
+    await choosePlan();
+    await type('Is 5 minutes enough?');
+    expect(mockServer.calls).toHaveLength(0);
+    const p = preview([station], addDays(today, 13), 5);
+    coachSaid(
+      p.feasibility.fits
+        ? `At 5 min a day, it fits: the busiest day needs about ${p.busiestMinutes} min.`
+        : `At 5 min a day, it doesn't fit: the busiest day needs about ${p.busiestMinutes} min.`,
+    );
+    coachSaid('Should I change it?');
+    // The plan on screen still has 15 min; nothing saved.
+    expect(screen.queryByTestId('coach-confirm')).toBeNull();
+    await tap('Keep as is');
+    coachSaid('OK, nothing changed.');
+    expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 15 min a day');
+    await type('20分だったら？');
+    await tap('Change it');
+    expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 20 min a day');
+    expect(getGoal(db, 'ja')).toBeNull();
+  });
+
+  test("a question during a question: answered with the engine's numbers, then asked again", async () => {
+    await openCoach();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('Use this folder');
+    await tap('2 weeks');
+    await type('How many reviews a day?');
+    const p = preview([station], addDays(today, 13), null);
+    coachSaid(
+      `On this plan: about ${p.dailyNew} new words a day, and the busiest day needs about ${p.busiestMinutes} min with reviews.`,
+    );
+    expect(screen.getAllByText('How much time can you study a day?')).toHaveLength(2);
+    // The minutes options are still there and work.
+    await tap('15 min');
+    coachSaid('Should I remind you to study? Pick up to 3 times, or none.');
+  });
+
+  test('offline: common questions are still answered (no AI call)', async () => {
+    mockServer.answer = async () => {
+      throw new Error('offline');
+    };
+    await openCoach();
+    await choosePlan();
+    await type('What if I miss a day?');
+    coachSaid(/^Missing a day is fine: nothing is lost\./);
+    await type('What is FSRS?');
+    coachSaid(/^I schedule reviews with FSRS.*\(aiming for 90% recall\)/);
+    expect(mockServer.calls).toHaveLength(0);
+  });
+
+  test('an unsupported question (read by the AI): a polite no, the plan stays', async () => {
+    mockServer.answer = async () => ({
+      data: { change: {}, understood: false, intent: 'question', topic: 'other' },
+      error: null,
+    });
+    await openCoach();
+    await choosePlan();
+    await type('Who won the game last night?');
+    coachSaid('I can answer questions about this plan, reviews and memory, but not that one.');
+    expect(screen.getByTestId('coach-confirm')).toBeOnTheScreen();
+    expect(mockServer.calls).toHaveLength(1);
+  });
+
+  test('ambiguous (the AI is unsure): a short check, the preview, and the choice', async () => {
+    mockServer.answer = async () => ({
+      data: { change: { minutes: 30 }, understood: false, intent: 'ambiguous' },
+      error: null,
+    });
+    await openCoach();
+    await choosePlan();
+    await type('30ぐらいかな、どうだろう');
+    coachSaid("Just to check, here's what that would mean.");
+    await tap('Change it');
+    expect(screen.getByTestId('plan-minutes')).toHaveTextContent('Up to 30 min a day');
+  });
+
+  test('in Japanese, with mixed-language messages', async () => {
+    await i18n.changeLanguage('ja');
+    await openCoach();
+    await tap(/^駅 · 30$/, 'checkbox');
+    await tap('このフォルダにする');
+    await tap('2週間');
+    await type('FSRSって何？');
+    coachSaid(/^復習のタイミングは、FSRSという間隔反復の方法で決めています。/);
+    await type('Is 10分 enough?');
+    coachSaid('この内容に変更しますか？');
+    await tap('このままにする');
+    coachSaid('わかりました。変更はしていません。');
+    await type('定着って what?');
+    coachSaid(/定着」とみなします。今は\d+語のうち0語が定着しています。目標の単語がすべて定着すると、目標の達成です。$/);
+    expect(mockServer.calls).toHaveLength(0);
   });
 });

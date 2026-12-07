@@ -1,7 +1,8 @@
 # `interpret-goal` (Edge Function)
 
-Reads what the learner **typed** in the Study Coach and turns it into changes to their goal
-answers: by when, minutes a day, reminder times. Folders are not read from text: the learner
+Reads what the learner **typed** in the Study Coach: an answer, turned into changes to their goal
+answers (by when, minutes a day, reminder times); a "what if" question with values; or a question
+on a fixed list of topics, which the app answers with its own templates. Folders are not read from text: the learner
 picks them with buttons, so their names never leave the phone. It also reads corrections of
 earlier answers ("actually make it the 25th"). That is all it does: the coach's questions and
 messages are the app's own templates, and every number in the plan comes from the app's
@@ -9,6 +10,9 @@ planning engine (FSRS, workload forecast, fit check), never from the AI. The app
 when it can't read the text itself (simple answers like "15", "12/20" or "7時半" are read on
 the phone). Uses Gemini; the key is a server secret.
 
+Version 4 (2026-12-07): adds `intent` and `topic` to the response, so a question containing a
+value ("Is 10 minutes enough?") is never applied as an answer. Compatible with version 3 apps:
+anything that is not an answer has `understood: false`.
 Version 3 (2026-12-06): folders removed (`places`, `known.placeIds`, `asking: "places"`, and
 `placeIds` in the answer). Choosing folders from free text was error-prone (similar names, paths,
 typos, two languages); tapping is faster and never wrong, and it keeps folder names private.
@@ -43,13 +47,15 @@ No other fields are accepted (`request/invalid`): in particular no folder names 
 ## Response `200`
 
 ```json
-{ "change": { "deadline": "2026-12-11" }, "understood": true }
+{ "change": { "deadline": "2026-12-11" }, "understood": true, "intent": "answer" }
 ```
 
 | Field | Rules (checked on the server, not taken on trust) |
 |---|---|
 | `change` | Only the answers the text gives or changes; anything not mentioned is left out, and so is a value equal to `known` (except for the question being asked: saying the same deadline again still answers it). Never folders, even if the AI returns some. `deadline`: a real date from `today` to `today` + 365 (left out otherwise; never guessed). `minutes`: a whole number 1–240, or `null` for "no limit" (left out otherwise). `reminderTimes`: valid `HH:MM`, sorted, each once, up to 3; `[]` when the learner wants no reminders (left out if they gave times but none was valid). |
-| `understood` | `false` when nothing usable came out of the text (then `change` is `{}`); the coach says it didn't understand and repeats its question with its options. |
+| `understood` | `true` only for an answer with a change. `false` otherwise: the coach says it didn't understand (`unclear`), or handles the intent below. |
+| `intent` | `answer` (a value given or changed, also as a polite request); `hypothetical` (asks what a value would mean: "is 10 minutes enough?"); `ambiguous` (a value, but unclear whether it is a change); `question` (no value); `unclear`. For `hypothetical` and `ambiguous`, `change` holds the checked values (also ones equal to `known`; none: `unclear`); the app previews them with its planning engine and applies them only when the learner taps "Change it". |
+| `topic` | Only for `question`: `fsrs`, `forgotten`, `established`, `workload`, `missedDays`, `finish`, `adjust` or `other` (anything else, also a value off this list). The app answers it with its own templates and numbers; the AI never writes the answer. |
 
 ## Errors
 
@@ -80,7 +86,7 @@ sequenceDiagram
   Fn->>G: generateContent (system instruction, JSON schema), 20 s timeout
   G-->>Fn: JSON text
   Fn->>Fn: check with zod; keep only valid dates, minutes and times
-  Fn-->>App: 200 { change, understood }
+  Fn-->>App: 200 { change, understood, intent, topic? }
 ```
 
 ## Privacy and logging

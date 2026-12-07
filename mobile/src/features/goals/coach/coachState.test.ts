@@ -11,6 +11,9 @@ import {
   initialCoachState,
   nextQuestion,
   type CoachAnswers,
+  type CoachAsk,
+  type CoachChange,
+  type CoachTopic,
   type CoachEntry,
   type CoachEvent,
   type CoachFacts,
@@ -99,7 +102,7 @@ beforeEach(() => {
     old: { name: '復習', total: 12, notStarted: 0, dueToday: 0 },
     empty: { name: '空', total: 0, notStarted: 0, dueToday: 0 },
   };
-  library = { total: 82, established: 9, dueToday: 4 };
+  library = { total: 82, established: 9, dueToday: 4, retention: 90 };
   overdue = 0;
   reviewLoad = 0;
   journeys = true;
@@ -140,12 +143,12 @@ describe('the coach leads', () => {
   });
 
   test('no reviews due: no line about them', () => {
-    library = { total: 82, established: 9, dueToday: 0 };
+    library = { total: 82, established: 9, dueToday: 0, retention: 90 };
     expect(keys(run(START))).toEqual(['greet', 'askPlaces']);
   });
 
   test('an empty library: it asks for cards first instead of a plan', () => {
-    library = { total: 0, established: 0, dueToday: 0 };
+    library = { total: 0, established: 0, dueToday: 0, retention: 90 };
     expect(last(run(START))).toMatchObject({
       lines: [{ key: 'greetEmpty' }],
       ask: { kind: 'addCards' },
@@ -976,3 +979,218 @@ describe('recommendations on request (C11)', () => {
 
 /** Today as a deadline: 18 new words in one day never fit 4 min. */
 const today0 = () => TODAY;
+
+describe('questions and what-ifs (C11)', () => {
+  const ASK = (topic: CoachTopic, text: string | null = 'q?'): CoachEvent => ({
+    type: 'question',
+    topic,
+    text,
+  });
+  const WHAT_IF = (change: CoachChange, clarify = false): CoachEvent => ({
+    type: 'whatIf',
+    change,
+    text: 'what if?',
+    clarify,
+  });
+  const ask = (state: CoachState) => last(state).ask;
+  const AT_MINUTES = () => run(START, STATION, BY_DEC_20);
+  const FULL = () => run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS);
+
+  test('a question is answered, then the open question is asked again; answers kept', () => {
+    const before = AT_MINUTES();
+    const state = coachStep(before, ASK('workload', '1日どのくらい？'), factsOf);
+    expect(last(state)).toMatchObject({
+      lines: [{ key: 'topicWorkload', params: { count: 2, busiest: 5 } }, { key: 'askMinutes' }],
+      ask: ask(before),
+    });
+    expect(state.entries.at(-2)).toMatchObject({ from: 'learner', text: '1日どのくらい？' });
+    expect(state.answers).toEqual(before.answers);
+  });
+
+  test('with the plan on screen: answered, and the plan stays (no question repeated)', () => {
+    const state = coachStep(FULL(), ASK('missedDays'), factsOf);
+    expect(keys(state)).toEqual(['topicMissedDays']);
+    expect(ask(state)).toEqual({ kind: 'plan' });
+  });
+
+  test("FSRS: the learner's own memory target", () => {
+    library.retention = 85;
+    expect(last(coachStep(FULL(), ASK('fsrs'), factsOf)).lines[0]).toEqual({
+      key: 'topicFsrs',
+      params: { retention: 85 },
+    });
+  });
+
+  test("memory established: the app's criteria and the library's count", () => {
+    expect(last(coachStep(FULL(), ASK('established'), factsOf)).lines[0]).toEqual({
+      key: 'topicEstablished',
+      params: { days: 21, recall: 85, established: 9, total: 82 },
+    });
+  });
+
+  test('workload before a deadline: no number, says what it needs', () => {
+    const state = run(START, STATION, { type: 'recommend', text: null }, ASK('workload'));
+    expect(keys(state)).toEqual(['topicWorkloadUnknown', 'askMinutes']);
+  });
+
+  test('when it finishes: the deadline; a plan that does not fit is said honestly', () => {
+    expect(last(coachStep(FULL(), ASK('finish'), factsOf)).lines[0]).toEqual({
+      key: 'topicFinish',
+      params: { date: '2026-12-20' },
+    });
+    const kept = run(
+      START,
+      STATION,
+      BY_DEC_20,
+      answer({ minutes: 4 }),
+      { type: 'keepTight' },
+      NO_REMINDERS,
+    );
+    expect(last(coachStep(kept, ASK('finish'), factsOf)).lines[0]).toEqual({
+      key: 'topicFinishTight',
+      params: { minutes: 4, date: '2026-12-20' },
+    });
+  });
+
+  test('when it finishes, a journey: its estimate (or none yet)', () => {
+    const tight = run(START, STATION, BY_DEC_20, answer({ minutes: 4 }));
+    const fix = ask(tight) as Extract<CoachAsk, { kind: 'fix' }>;
+    const journey = coachStep(tight, answer({ journey: fix.journey! }), factsOf);
+    expect(last(coachStep(journey, ASK('finish'), factsOf)).lines[0]).toEqual({
+      key: 'topicFinishJourney',
+      params: { minutes: 4, finish: fix.journey!.finishOn },
+    });
+    expect(keys(coachStep(journey, ASK('missedDays'), factsOf))[0]).toBe('topicMissedDaysJourney');
+  });
+
+  test('when it finishes, without a deadline: the suggestion for the minutes, or what it needs', () => {
+    const minutesFirst = run(START, STATION, { type: 'recommend', text: null });
+    expect(keys(coachStep(minutesFirst, ASK('finish'), factsOf))).toEqual([
+      'topicFinishUnknown',
+      'askMinutes',
+    ]);
+    const withMinutes = run(START, STATION, { type: 'recommend', text: null }, TEN_MIN);
+    expect(last(coachStep(withMinutes, ASK('finish'), factsOf)).lines[0]).toEqual({
+      key: 'topicFinishSuggested',
+      params: { minutes: 10, date: '2026-12-11' },
+    });
+  });
+
+  test('an unsupported question: said politely, then back to the question', () => {
+    expect(keys(coachStep(AT_MINUTES(), ASK('other'), factsOf))).toEqual([
+      'topicOther',
+      'askMinutes',
+    ]);
+  });
+
+  test('no questions on the folders, after saving or on "Start over?"', () => {
+    const first = run(START);
+    expect(coachStep(first, ASK('fsrs'), factsOf)).toBe(first);
+    const asked = run(START, STATION, { type: 'restartAsk', text: null });
+    expect(coachStep(asked, ASK('fsrs'), factsOf)).toBe(asked);
+    const saved = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS, { type: 'confirmed' });
+    expect(coachStep(saved, ASK('fsrs'), factsOf)).toBe(saved);
+  });
+
+  test('"Is 4 minutes enough?": previewed with the engine, nothing changed, a tap to change', () => {
+    const before = FULL();
+    const state = coachStep(before, WHAT_IF({ minutes: 4 }), factsOf);
+    expect(last(state)).toMatchObject({
+      lines: [{ key: 'whatIfTight', params: { minutes: 4, busiest: 5 } }, { key: 'whatIfAsk' }],
+      ask: { kind: 'whatIf', change: { minutes: 4 }, resume: { kind: 'plan' } },
+    });
+    expect(state.answers).toEqual(before.answers);
+    expect(state.tightAccepted).toBe(before.tightAccepted);
+  });
+
+  test('a minutes value that fits; no limit', () => {
+    expect(keys(coachStep(AT_MINUTES(), WHAT_IF({ minutes: 15 }), factsOf))).toEqual([
+      'whatIfFits',
+      'whatIfAsk',
+    ]);
+    expect(last(coachStep(AT_MINUTES(), WHAT_IF({ minutes: null }), factsOf)).lines[0]).toEqual({
+      key: 'whatIfNoLimit',
+      params: { busiest: 5 },
+    });
+  });
+
+  test('a deadline: the new daily share and busiest day, and whether it fits the minutes', () => {
+    // 7 days: 3 new a day, busiest 7 min; 10 min fits.
+    const state = coachStep(FULL(), WHAT_IF({ deadline: '2026-12-11' }), factsOf);
+    expect(last(state).lines).toEqual([
+      { key: 'whatIfDeadline', params: { date: '2026-12-11', count: 3, busiest: 7 } },
+      { key: 'whatIfFits', params: { minutes: 10, busiest: 7 } },
+      { key: 'whatIfAsk' },
+    ]);
+  });
+
+  test('minutes without a deadline: the deadline they would allow; with nothing to go on, says so', () => {
+    const noDeadline = run(START, STATION);
+    expect(last(coachStep(noDeadline, WHAT_IF({ minutes: 10 }), factsOf)).lines).toEqual([
+      { key: 'topicFinishSuggested', params: { minutes: 10, date: '2026-12-11' } },
+      { key: 'whatIfAsk' },
+    ]);
+    expect(keys(coachStep(noDeadline, WHAT_IF({ minutes: null }), factsOf))).toEqual([
+      'whatIfUnknown',
+      'whatIfAsk',
+    ]);
+  });
+
+  test('"Change it": the previewed change is an ordinary answer (acknowledged, plan updated)', () => {
+    const asked = coachStep(FULL(), WHAT_IF({ minutes: 15 }), factsOf);
+    const change = (ask(asked) as Extract<CoachAsk, { kind: 'whatIf' }>).change;
+    const state = coachStep(asked, answer(change), factsOf);
+    expect(state.answers.minutes).toBe(15);
+    expect(keys(state)).toEqual(['ackMinutesFit', 'planUpdated']);
+  });
+
+  test('"Keep as is": nothing changes, the open question again', () => {
+    const before = AT_MINUTES();
+    const asked = coachStep(before, WHAT_IF({ minutes: 15 }), factsOf);
+    const state = coachStep(asked, { type: 'whatIfKeep' }, factsOf);
+    expect(keys(state)).toEqual(['whatIfKept', 'askMinutes']);
+    expect(ask(state)).toEqual(ask(before));
+    expect(state.answers).toEqual(before.answers);
+    expect(coachStep(state, { type: 'whatIfKeep' }, factsOf)).toBe(state); // once only
+  });
+
+  test('the value the learner already has: the numbers, nothing to accept', () => {
+    const state = coachStep(FULL(), WHAT_IF({ minutes: 10 }), factsOf);
+    expect(keys(state)).toEqual(['whatIfFits', 'whatIfSame']);
+    expect(ask(state)).toEqual({ kind: 'plan' });
+  });
+
+  test('only the new parts are offered; folders and journeys never come from typing', () => {
+    const state = coachStep(
+      FULL(),
+      WHAT_IF({ minutes: 10, deadline: '2026-12-11', placeIds: ['food'] } as CoachChange),
+      factsOf,
+    );
+    expect(ask(state)).toMatchObject({ kind: 'whatIf', change: { deadline: '2026-12-11' } });
+    expect((ask(state) as { change: CoachChange }).change).toEqual({ deadline: '2026-12-11' });
+  });
+
+  test('ambiguous: a short check first, then the same preview and choice', () => {
+    expect(keys(coachStep(FULL(), WHAT_IF({ minutes: 15 }, true), factsOf))).toEqual([
+      'whatIfClarify',
+      'whatIfFits',
+      'whatIfAsk',
+    ]);
+  });
+
+  test('reminders: what it would be, to accept', () => {
+    const state = coachStep(FULL(), WHAT_IF({ reminderTimes: ['07:30'] }), factsOf);
+    expect(last(state).lines[0]).toEqual({ key: 'whatIfReminders', params: { times: ['07:30'] } });
+    expect(ask(state)).toMatchObject({ kind: 'whatIf', change: { reminderTimes: ['07:30'] } });
+  });
+
+  test('a question or "back" during a what-if: works on what it interrupted', () => {
+    const asked = coachStep(AT_MINUTES(), WHAT_IF({ minutes: 15 }), factsOf);
+    const answered = coachStep(asked, ASK('fsrs'), factsOf);
+    expect(keys(answered)).toEqual(['topicFsrs', 'askMinutes']);
+    expect(ask(answered)?.kind).toBe('whatIf'); // the choice is still open
+    const back = coachStep(asked, { type: 'back', text: null }, factsOf);
+    expect(ask(back)).toMatchObject({ kind: 'question', slot: 'deadline' });
+    expect(back.answers).toEqual(asked.answers);
+  });
+});

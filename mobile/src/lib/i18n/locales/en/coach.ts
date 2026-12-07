@@ -97,6 +97,48 @@ export const coach = {
   recommendFixNone:
     "I can't find a pace that fits this time. You can tap your daily time to change it, or keep it anyway.",
   deadlineRecommended: '{{label}} · Recommended',
+  topicFsrs:
+    "I schedule reviews with FSRS, a spaced-repetition method: each word comes back around the time you'd start to forget it (aiming for {{retention}}% recall). Easy words come back less often, hard ones sooner.",
+  topicForgotten:
+    'Forgetting is part of learning. Answer "Again" and the word comes back soon, then at growing intervals. Nothing is lost, and the plan already counts these reviews.',
+  topicEstablished:
+    "A word's memory counts as established when it's in long-term review, its memory stability is at least {{days}} days, and your chance of recalling it now is at least {{recall}}%. Right now, {{established}} of your {{total}} words are established. A goal is complete once all its words are.",
+  topicWorkload:
+    'On this plan: about {{count}} new words a day, and the busiest day needs about {{busiest}} min with reviews.',
+  topicWorkloadUnknown: 'Once I know your deadline, I can work out how much each day takes.',
+  topicMissedDays:
+    'Missing a day is fine: nothing is lost. Missed reviews wait for you, the most overdue first, and the remaining new words are spread over the days left.',
+  topicMissedDaysJourney:
+    "Missing a day is fine: nothing is lost. Missed reviews wait for you, the most overdue first, and new words start again as soon as there's room.",
+  topicFinish:
+    "If you keep to the plan, you'll have started every word by {{date}}. Your memory keeps building with reviews after that.",
+  topicFinishTight:
+    "At {{minutes}} min a day this plan doesn't fit your time, so {{date}} isn't realistic yet.",
+  topicFinishJourney:
+    "At {{minutes}} min a day, you'd start every word by about {{finish}}. It's an estimate that follows your real progress.",
+  topicFinishJourneyOpen:
+    "Reviews fill your time for now, so there's no finish date yet. New words start as soon as there's room.",
+  topicFinishSuggested: 'At {{minutes}} min a day, you could start every word by {{date}}.',
+  topicFinishNone: 'At {{minutes}} min a day, no date within a year fits all these words.',
+  topicFinishUnknown: "Tell me your deadline or your daily time, and I'll work it out.",
+  topicAdjust:
+    'Yes. Tap any answer above to change it now, or change the goal later in its details. Your progress is always kept.',
+  topicOther: 'I can answer questions about this plan, reviews and memory, but not that one.',
+  whatIfClarify: "Just to check, here's what that would mean.",
+  whatIfDeadline:
+    'By {{date}}: about {{count}} new words a day, and the busiest day needs about {{busiest}} min.',
+  whatIfFits: 'At {{minutes}} min a day, it fits: the busiest day needs about {{busiest}} min.',
+  whatIfTight:
+    "At {{minutes}} min a day, it doesn't fit: the busiest day needs about {{busiest}} min.",
+  whatIfNoLimit: 'Without a daily limit, the busiest day needs about {{busiest}} min.',
+  whatIfUnknown: 'I can work that out once I know your deadline.',
+  whatIfReminders: "I'd remind you at {{times}}.",
+  whatIfNoReminders: "I wouldn't send reminders.",
+  whatIfSame: "That's what you have now.",
+  whatIfAsk: 'Should I change it?',
+  whatIfKept: 'OK, nothing changed.',
+  whatIfYes: 'Change it',
+  whatIfNo: 'Keep as is',
   notUnderstood: "Sorry, I didn't quite get that. You can also tap an option.",
   notReadOffline:
     "I can't read typed answers while you're offline. Send it again once you're back online, or tap an option.",
