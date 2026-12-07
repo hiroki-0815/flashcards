@@ -2,6 +2,8 @@
 // messages need no AI call and work offline. A question is never an answer: a value in it
 // ("Is 10 minutes enough?", "12/20だったら？") is only previewed, never applied without a tap.
 // Anything not read here goes to the AI (interpret-goal v4), which classifies it the same way.
+import { plainQuotes } from '@/lib/text';
+
 import type { DayKey } from '../goalPlan';
 import {
   normalize,
@@ -19,7 +21,7 @@ export type LocalReading =
   | { question: CoachTopic }
   | { whatIf: CoachChange };
 
-const fold = (text: string) => text.normalize('NFKC').toLowerCase().trim();
+const fold = (text: string) => plainQuotes(text).normalize('NFKC').toLowerCase().trim();
 
 const QUESTION_START =
   /^(what|what's|whats|how|when|why|which|is|are|am|can|could|would|will|does|do|did|should|if)\b/u;

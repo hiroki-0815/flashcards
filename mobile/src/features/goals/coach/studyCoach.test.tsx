@@ -573,17 +573,22 @@ describe('typed answers (C4)', () => {
 
   test('other text is read by the AI; the folders are never sent', async () => {
     mockServer.answer = async () => ({
-      data: { change: { deadline: '2026-12-11', minutes: 20 }, understood: true },
+      data: {
+        version: 5,
+        action: { type: 'answer', change: { deadline: '2026-12-11', minutes: 20 } },
+      },
       error: null,
     });
     await toDeadline();
     await type('来週の金曜まで、1日20分');
     expect(mockServer.calls).toHaveLength(1);
-    expect(mockServer.calls[0].body).toEqual({
+    // v5: the message with its context (the draft, the engine's facts, recent turns).
+    expect(mockServer.calls[0].body).toMatchObject({
+      version: 5,
       language: 'ja',
       today: '2026-12-05',
-      asking: 'deadline',
-      known: {},
+      step: 'deadline',
+      draft: { foldersChosen: true },
       text: '来週の金曜まで、1日20分',
     });
     expect(JSON.stringify(mockServer.calls[0].body)).not.toMatch(/駅|食べ物/);
@@ -594,14 +599,15 @@ describe('typed answers (C4)', () => {
 
   test('a change typed with the plan on screen updates the plan', async () => {
     mockServer.answer = async () => ({
-      data: { change: { minutes: 30 }, understood: true },
+      data: { version: 5, action: { type: 'answer', change: { minutes: 30 } } },
       error: null,
     });
     await openCoach();
     await choosePlan();
     await type('やっぱり30分にして');
-    expect(mockServer.calls[0].body.asking).toBe('plan');
-    expect(mockServer.calls[0].body.known).toEqual({
+    expect(mockServer.calls[0].body.step).toBe('plan');
+    expect(mockServer.calls[0].body.draft).toEqual({
+      foldersChosen: true,
       deadline: addDays(today, 13),
       minutes: 15,
       reminderTimes: [],
@@ -624,7 +630,10 @@ describe('typed answers (C4)', () => {
   });
 
   test('not understood: it says so, asks again, and the options still work', async () => {
-    mockServer.answer = async () => ({ data: { change: {}, understood: false }, error: null });
+    mockServer.answer = async () => ({
+      data: { version: 5, action: { type: 'unclear' } },
+      error: null,
+    });
     await toDeadline();
     await type('うーん');
     coachSaid("Sorry, I didn't quite get that. You can also tap an option.");
@@ -654,7 +663,7 @@ describe('typed answers (C4)', () => {
     await toDeadline();
     await type('来週の金曜');
     mockServer.answer = async () => ({
-      data: { change: { deadline: '2026-12-11' }, understood: true },
+      data: { version: 5, action: { type: 'answer', change: { deadline: '2026-12-11' } } },
       error: null,
     });
     await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
@@ -695,7 +704,10 @@ describe('typed answers (C4)', () => {
       expect(screen.getByTestId('coach-input')).toHaveDisplayValue('来週の金曜');
       expect(screen.getByTestId('coach-input')).toBeEnabled();
       await act(async () =>
-        reply({ data: { change: { deadline: '2026-12-11' }, understood: true }, error: null }),
+        reply({
+          data: { version: 5, action: { type: 'answer', change: { deadline: '2026-12-11' } } },
+          error: null,
+        }),
       );
       expect(screen.queryByText(/^Fri, Dec 11/)).toBeNull();
     } finally {
@@ -725,7 +737,10 @@ describe('typed answers (C4)', () => {
     const placeAnswer = () => screen.getAllByTestId('coach-answer')[0];
     expect(placeAnswer()).toBeDisabled();
     await act(async () =>
-      reply({ data: { change: { deadline: '2026-12-11' }, understood: true }, error: null }),
+      reply({
+        data: { version: 5, action: { type: 'answer', change: { deadline: '2026-12-11' } } },
+        error: null,
+      }),
     );
     coachSaid(/^Fri, Dec 11: 7 days/); // the answer went to the question it was typed for
     expect(placeAnswer()).toBeEnabled();
@@ -739,7 +754,10 @@ describe('typed answers (C4)', () => {
     expect(screen.getByTestId('coach-reading')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: '2 weeks' })).toBeNull();
     await act(async () =>
-      reply({ data: { change: { deadline: '2026-12-11' }, understood: true }, error: null }),
+      reply({
+        data: { version: 5, action: { type: 'answer', change: { deadline: '2026-12-11' } } },
+        error: null,
+      }),
     );
     expect(screen.queryByTestId('coach-reading')).toBeNull();
     coachSaid(/^Fri, Dec 11: 7 days/);
@@ -939,7 +957,10 @@ describe('going back and starting over (C11)', () => {
     await act(async () => {});
     expect(screen.queryByText('Start over? Your answers so far will be cleared.')).toBeNull();
     await act(async () =>
-      reply({ data: { change: { deadline: '2026-12-11' }, understood: true }, error: null }),
+      reply({
+        data: { version: 5, action: { type: 'answer', change: { deadline: '2026-12-11' } } },
+        error: null,
+      }),
     );
     coachSaid(/^Fri, Dec 11: 7 days/);
     expect(restartButton()).toBeEnabled();
@@ -1115,7 +1136,7 @@ describe('questions and what-ifs (C11)', () => {
 
   test('an unsupported question (read by the AI): a polite no, the plan stays', async () => {
     mockServer.answer = async () => ({
-      data: { change: {}, understood: false, intent: 'question', topic: 'other' },
+      data: { version: 5, action: { type: 'topic', topic: 'other' } },
       error: null,
     });
     await openCoach();
@@ -1128,7 +1149,7 @@ describe('questions and what-ifs (C11)', () => {
 
   test('ambiguous (the AI is unsure): a short check, the preview, and the choice', async () => {
     mockServer.answer = async () => ({
-      data: { change: { minutes: 30 }, understood: false, intent: 'ambiguous' },
+      data: { version: 5, action: { type: 'whatIf', change: { minutes: 30 }, clarify: true } },
       error: null,
     });
     await openCoach();
@@ -1152,7 +1173,9 @@ describe('questions and what-ifs (C11)', () => {
     await tap('このままにする');
     coachSaid('わかりました。変更はしていません。');
     await type('定着って what?');
-    coachSaid(/定着」とみなします。今は\d+語のうち0語が定着しています。目標の単語がすべて定着すると、目標の達成です。$/);
+    coachSaid(
+      /定着」とみなします。今は\d+語のうち0語が定着しています。目標の単語がすべて定着すると、目標の達成です。$/,
+    );
     expect(mockServer.calls).toHaveLength(0);
   });
 });

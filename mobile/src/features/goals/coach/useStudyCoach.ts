@@ -9,6 +9,7 @@ import { now } from '@/lib/clock';
 import { isAppError, type AppErrorCode } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 
+import { useFormatDay } from '../components/useFormatDay';
 import { useGoalActions } from '../useGoals';
 import { useNotificationPermission } from '../useReminders';
 import { createCoachEngine } from './coachEngine';
@@ -18,15 +19,31 @@ import {
   currentAsk,
   initialCoachState,
   isSendFailure,
+  OWN_PACE,
+  type CoachEntry,
   type CoachEvent,
+  type CoachOption,
 } from './coachState';
-import { askingFor, readTyped } from './interpretTyped';
+import { answerLabel, coachText } from './coachText';
+import {
+  fillReply,
+  stepOf,
+  turnDraft,
+  turnFacts,
+  turnHistory,
+  turnOptions,
+  type TurnFact,
+} from './coachTurn';
+import { askingFor, mentionsFolders, readTyped } from './interpretTyped';
+
+/** Folder names never go to the AI: in the history they read as this. */
+export const FOLDERS_HIDDEN = '[chosen folders]';
 
 const COMMAND_EVENT = { back: 'back', restart: 'restartAsk', recommend: 'recommend' } as const;
 
 export function useStudyCoach() {
   const language = useLearningLanguage();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { save } = useGoalActions();
   const notifications = useNotificationPermission();
   // One engine per conversation: the library as it was when the coach opened.
@@ -48,8 +65,63 @@ export function useStudyCoach() {
   /** The same, at once (state updates later): a second send in the same instant is ignored. */
   const readingNow = useRef(false);
   const send = useCallback(
-    (event: CoachEvent) => setState((current) => coachStep(current, event, engine.factsOf)),
+    (event: CoachEvent) =>
+      setState((current) =>
+        coachStep(
+          current,
+          // "I don't know": the engine's starter plans, in case the coach can't work out a time.
+          event.type === 'recommend' && !event.options
+            ? { ...event, options: engine.optionsOf(current.answers) }
+            : event,
+          engine.factsOf,
+        ),
+      ),
     [engine],
+  );
+  const formatDay = useFormatDay();
+  const placeNames = useMemo(
+    () => engine.places.filter((p) => p.id !== LIBRARY_PLACE).map((p) => p.name),
+    [engine],
+  );
+
+  /**
+   * An entry as the AI sees it in the history: the coach's words, or what the learner typed or
+   * tapped, with folder names left out (FOLDERS_HIDDEN) and texts naming a folder dropped.
+   */
+  const renderForAi = useCallback(
+    (entry: CoachEntry): string | null => {
+      if (entry.from === 'coach') {
+        return entry.lines
+          .map((line) =>
+            coachText(
+              line.params?.name !== undefined
+                ? { ...line, params: { ...line.params, name: FOLDERS_HIDDEN } }
+                : line,
+              t,
+              formatDay,
+            ),
+          )
+          .join(' ');
+      }
+      if (entry.text !== null) return mentionsFolders(entry.text, placeNames) ? null : entry.text;
+      return answerLabel(entry.change, t, formatDay, () => FOLDERS_HIDDEN);
+    },
+    [t, formatDay, placeNames],
+  );
+
+  /** Fills the AI's {{fact id}} with the engine's numbers, in the app's formats. */
+  const fill = useCallback(
+    (reply: string | null | undefined, facts: TurnFact[]) =>
+      reply
+        ? fillReply(reply, facts, {
+            day: formatDay,
+            minutes: (count) => t('coach.factMinutes', { count }),
+            words: (count) => t('coach.factWords', { count }),
+            percent: (value) => t('coach.factPercent', { value }),
+            times: (times) => times.join(t('coach.listSeparator')),
+          })
+        : null,
+    [t, formatDay],
   );
 
   /** Reminder times need notifications: asked when the learner picks a time, not before. */
@@ -81,30 +153,74 @@ export function useStudyCoach() {
       readingNow.current = true;
       setReading(true);
       try {
+        // The context for the AI (v5): as the conversation is now; nothing private.
+        const { answers } = state;
+        const options = engine.optionsOf(answers);
+        const facts = turnFacts(answers, engine.factsOf(answers), options);
+        const step = stepOf(currentAsk(state));
+        if (!step) return 'ignored';
         const result = await readTyped(supabase, {
           language,
+          replyLanguage: i18n.language.startsWith('ja') ? 'ja' : 'en',
           today: engine.today,
           asking,
-          answers: state.answers,
           text,
-          placeNames: engine.places.filter((p) => p.id !== LIBRARY_PLACE).map((p) => p.name),
+          placeNames,
+          context: {
+            step,
+            draft: turnDraft(answers),
+            facts,
+            options: turnOptions(options),
+            preferences: state.preferences,
+            history: turnHistory(state.entries, renderForAi),
+          },
         });
+        const typed = text.trim();
+        const notes = { reply: fill(result.reply, facts), remember: result.remember ?? [] };
         if ('command' in result) {
           const type = COMMAND_EVENT[result.command];
-          send({ type, text: text.trim() });
+          send({ type, text: typed, ...notes });
           return 'done';
         }
         if ('question' in result) {
-          send({ type: 'question', topic: result.question, text: text.trim() });
+          send({ type: 'question', topic: result.question, text: typed, ...notes });
           return 'done';
         }
         if ('whatIf' in result) {
           send({
             type: 'whatIf',
             change: result.whatIf,
-            text: text.trim(),
+            text: typed,
             clarify: result.clarify,
+            ...notes,
           });
+          return 'done';
+        }
+        if ('offer' in result) {
+          // Only the engine's own plans, as they were sent.
+          const picked = result.offer
+            .map((id) => options.find((o) => o.id === id))
+            .filter((o): o is CoachOption => o !== undefined);
+          send({
+            type: 'offer',
+            options: picked,
+            recommended: result.recommended,
+            complete: result.complete,
+            text: typed,
+            ...notes,
+          });
+          return 'done';
+        }
+        if ('ask' in result) {
+          send({ type: 'ask', slot: result.ask, text: typed, ...notes });
+          return 'done';
+        }
+        if ('say' in result) {
+          if (!notes.reply) {
+            send({ type: 'notUnderstood', text: typed, reason: 'unclear' });
+            return 'done';
+          }
+          send({ type: 'say', text: typed, ...notes });
           return 'done';
         }
         if ('notRead' in result) {
@@ -123,14 +239,23 @@ export function useStudyCoach() {
             return 'done';
           }
         }
-        send({ type: 'answer', change, text: text.trim() });
+        send({ type: 'answer', change, text: typed, ...notes });
         return 'done';
       } finally {
         readingNow.current = false;
         setReading(false);
       }
     },
-    [asking, language, engine, state.answers, notifications, send],
+    [asking, language, i18n, engine, state, notifications, send, placeNames, renderForAi, fill],
+  );
+
+  /** A starter plan chosen (a tap): applied to the draft, never saved without "Start this plan". */
+  const acceptOffer = useCallback(
+    (id: string) => {
+      if (readingNow.current) return;
+      send({ type: 'offerPick', id });
+    },
+    [send],
   );
 
   /**
@@ -155,6 +280,24 @@ export function useStudyCoach() {
     const { answers } = state;
     if (!answers.placeIds || !answers.deadline) return;
     try {
+      if (answers.deadline === OWN_PACE) {
+        // At my own pace: every word of the places, no day chosen, with the estimate shown.
+        const own = engine.planOf(answers)?.ownPace;
+        if (!own) return; // no daily time yet: nothing to save
+        save({
+          scopes: draftScopes(answers.placeIds),
+          words: null,
+          adaptive: true,
+          milestoneOn: null,
+          deadline: own.finishOn,
+          minutesPerDay: own.minutes,
+          reminderTimes: answers.reminderTimes ?? [],
+          finalCheck: false,
+        });
+        setSaveError(null);
+        send({ type: 'confirmed' });
+        return;
+      }
       save({
         scopes: draftScopes(answers.placeIds),
         // A journey: exactly the words and finish it was shown with; the chosen deadline is
@@ -172,7 +315,7 @@ export function useStudyCoach() {
       if (!isAppError(e)) throw e;
       setSaveError(e.code);
     }
-  }, [state, save, send]);
+  }, [state, engine, save, send]);
 
   return {
     state,
@@ -184,6 +327,7 @@ export function useStudyCoach() {
     reading,
     chooseTimes,
     acceptWhatIf,
+    acceptOffer,
     confirm,
     saveError,
     notificationsDenied: notifications.permission === 'denied',

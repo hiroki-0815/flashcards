@@ -11,6 +11,7 @@ import { addDays, type DayKey } from '../../goalPlan';
 import { MAX_REMINDER_TIMES } from '../../reminders';
 import type { PlaceOption } from '../coachEngine';
 import { LIBRARY_PLACE } from '../coachPlaces';
+import { dayOf, OWN_PACE, type OwnPaceAnswer } from '../coachState';
 
 /** Folders shown before "More…": the most cards still to learn first. */
 const TOP_FOLDERS = 5;
@@ -141,20 +142,35 @@ export function DeadlinePicker({
   onDone,
 }: {
   today: DayKey;
-  initial: DayKey | undefined;
-  /** The day the coach recommends: marked (a usual choice), or offered first (another day). */
-  recommended?: DayKey;
-  onDone: (deadline: DayKey) => void;
+  initial: DayKey | OwnPaceAnswer | undefined;
+  /**
+   * What the coach recommends: a day (marked if a usual choice, else offered first) or "at my
+   * own pace" (marked).
+   */
+  recommended?: DayKey | OwnPaceAnswer;
+  onDone: (deadline: DayKey | OwnPaceAnswer) => void;
 }) {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
   const [picking, setPicking] = useState(false);
-  const [day, setDay] = useState<DayKey>(initial ?? addDays(today, 13));
+  const [day, setDay] = useState<DayKey>(dayOf(initial) ?? addDays(today, 13));
   const last = addDays(today, MAX_GOAL_DAYS);
   return (
     <View className="gap-3">
       <View className="flex-row flex-wrap gap-2">
+        {/* "At my own pace" first: as good a choice as a deadline (C12). */}
+        <Chip
+          role="button"
+          label={
+            recommended === OWN_PACE
+              ? t('coach.deadlineRecommended', { label: t('coach.answerOwnPace') })
+              : t('coach.answerOwnPace')
+          }
+          selected={false}
+          onPress={() => onDone(OWN_PACE)}
+        />
         {recommended &&
+        recommended !== OWN_PACE &&
         !DEADLINE_PRESETS.some((p) => addDays(today, p.days - 1) === recommended) ? (
           <Chip
             role="button"
@@ -224,10 +240,13 @@ export function DeadlinePicker({
 
 export function MinutesPicker({
   recommended,
+  noLimit = true,
   onDone,
 }: {
   /** The time the plan needs: marked, and added if it is not one of the usual choices. */
   recommended?: number;
+  /** Offer "No limit" (not at my own pace, which is paced by the daily time). */
+  noLimit?: boolean;
   onDone: (minutes: number | null) => void;
 }) {
   const { t } = useTranslation();
@@ -236,7 +255,7 @@ export function MinutesPicker({
   choices.sort((a, b) => a - b);
   return (
     <View className="flex-row flex-wrap gap-2">
-      {[...choices, null].map((m) => (
+      {[...choices, ...(noLimit ? [null] : [])].map((m) => (
         <Chip
           key={String(m)}
           role="button"

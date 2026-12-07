@@ -20,7 +20,7 @@ import { useFormatDay } from '../../components/useFormatDay';
 import { shouldFollowNewest } from '../chatScroll';
 import { revealSteps } from '../coachPacing';
 import { draftScopes } from '../coachPlaces';
-import { slotsOf, type CoachAsk, type CoachEntry } from '../coachState';
+import { dayOf, OWN_PACE, slotsOf, type CoachAsk, type CoachEntry } from '../coachState';
 import { answerLabel, coachText } from '../coachText';
 import type { Asking } from '../interpretTyped';
 import { useReveal } from '../useReveal';
@@ -124,6 +124,8 @@ export function StudyCoachScreen() {
             return (
               <MinutesPicker
                 recommended={ask.recommended}
+                // At my own pace the plan is paced by the daily time: no "No limit".
+                noLimit={state.answers.deadline !== OWN_PACE}
                 onDone={(minutes) => send({ type: 'answer', change: { minutes }, text: null })}
               />
             );
@@ -153,13 +155,13 @@ export function StudyCoachScreen() {
                   journey.finishOn
                     ? t('coach.fixJourneyDetail', {
                         milestone: journey.milestoneWords,
-                        date: formatDay(state.answers.deadline!),
+                        date: formatDay(dayOf(state.answers.deadline)!),
                         finish: formatDay(journey.finishOn),
                         minutes,
                       })
                     : t('coach.fixJourneyDetailOpen', {
                         milestone: journey.milestoneWords,
-                        date: formatDay(state.answers.deadline!),
+                        date: formatDay(dayOf(state.answers.deadline)!),
                         minutes,
                       })
                 }
@@ -174,13 +176,20 @@ export function StudyCoachScreen() {
                 detail={t('coach.fixDetail', {
                   count: ask.words,
                   minutes: ask.minutes,
-                  date: formatDay(state.answers.deadline!),
+                  date: formatDay(dayOf(state.answers.deadline)!),
                 })}
                 onPress={() =>
                   send({ type: 'answer', change: { minutes: ask.minutes }, text: null })
                 }
               />
             ) : null}
+            {/* At my own pace: the same time, no deadline (always fits; new words wait). */}
+            <ActionButton
+              primary={!journey && ask.minutes === null}
+              testID="fix-own-pace"
+              label={t('coach.fixOwnPace', { minutes })}
+              onPress={() => send({ type: 'answer', change: { deadline: OWN_PACE }, text: null })}
+            />
             <ActionButton
               quiet={ask.severe}
               testID="fix-keep"
@@ -216,6 +225,51 @@ export function StudyCoachScreen() {
               testID="whatif-no"
               label={t('coach.whatIfNo')}
               onPress={() => send({ type: 'whatIfKeep' })}
+            />
+          </View>
+        );
+      case 'offer':
+        // Starter plans from the engine: each with its numbers; the recommended one first and
+        // marked. Choosing one only fills in the draft (saved with "Start this plan").
+        return (
+          <View className="gap-2">
+            {[...ask.options]
+              .sort((a, b) => Number(b.id === ask.recommended) - Number(a.id === ask.recommended))
+              .map((option) => {
+                const label =
+                  option.change.deadline === OWN_PACE
+                    ? t('coach.offerOwnPace', { minutes: option.minutes })
+                    : t('coach.offerBy', {
+                        date: formatDay(option.finishOn!),
+                        minutes: option.minutes,
+                      });
+                return (
+                  <ActionButton
+                    key={option.id}
+                    primary={option.id === ask.recommended}
+                    testID={`offer-${option.id}`}
+                    label={
+                      option.id === ask.recommended
+                        ? t('coach.deadlineRecommended', { label })
+                        : label
+                    }
+                    detail={
+                      option.finishOn
+                        ? t('coach.offerDetail', {
+                            count: option.newToday,
+                            finish: formatDay(option.finishOn),
+                          })
+                        : t('coach.offerDetailOpen')
+                    }
+                    onPress={() => coach.acceptOffer(option.id)}
+                  />
+                );
+              })}
+            <ActionButton
+              quiet
+              testID="offer-none"
+              label={t('coach.offerNone')}
+              onPress={() => send({ type: 'offerKeep' })}
             />
           </View>
         );

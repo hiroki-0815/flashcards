@@ -40,6 +40,18 @@ const KEYS: CoachKey[] = [
   'notReadFolders',
   'confirmed',
   'confirmedReviews',
+  'ackOwnPace',
+  'ackOwnPaceMinutes',
+  'ackOwnPaceOpen',
+  'ownPaceNeedsMinutes',
+  'recommendOwnPace',
+  'whatIfOwnPace',
+  'whatIfOwnPaceOpen',
+  'whatIfOwnPaceMinutes',
+  'offerIntro',
+  'offerKept',
+  'recommendStarter',
+  'recommendFixOwnPace',
 ];
 const PARAMS = {
   count: 3,
@@ -53,6 +65,7 @@ const PARAMS = {
   busiest: 5,
   needed: 7,
   times: ['07:30', '18:00'],
+  finish: '2027-01-10',
 };
 const formatDay = (day: string) => `<${day}>`;
 
@@ -90,4 +103,9 @@ test('English plurals: one and many', () => {
   expect(coachText({ key: 'ackPlacesNew', params: { name: '駅', count: 1 } }, t, formatDay)).toBe(
     '駅: 1 card, all new.',
   );
+});
+
+test("the AI's words are shown as they are (already checked, numbers filled in)", () => {
+  const line: CoachLine = { key: 'aiReply', params: { text: 'まずは短めに始めましょう。' } };
+  expect(coachText(line, i18n.getFixedT('ja'), formatDay)).toBe('まずは短めに始めましょう。');
 });

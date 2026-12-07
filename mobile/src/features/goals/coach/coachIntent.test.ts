@@ -123,3 +123,10 @@ describe('values in a sentence', () => {
     expect(findValues('１０分で足りる？', TODAY)).toEqual({ minutes: 10 });
   });
 });
+
+// The iOS keyboard types smart quotes (2026-12-07): the same meaning as plain ones.
+test('smart quotes: "What\u2019s FSRS?" is the same question as "What\'s FSRS?"', () => {
+  expect(isQuestion('What\u2019s FSRS?')).toBe(true);
+  expect(parseTopic('What\u2019s FSRS?')).toBe(parseTopic("What's FSRS?"));
+  expect(parseTopic('What\u2019s FSRS?')).toBe('fsrs');
+});

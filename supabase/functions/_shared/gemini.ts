@@ -14,7 +14,12 @@ export type GeminiJsonRequest = {
   /** JSON Schema the answer must follow. */
   schema: Record<string, unknown>;
   timeoutMs?: number;
+  /** Told the tokens used (Gemini's usageMetadata), when the answer says. */
+  onUsage?: (usage: GeminiUsage) => void;
 };
+
+/** Tokens used by one call: the input, the answer, and thinking (if the model thinks). */
+export type GeminiUsage = { inputTokens: number; outputTokens: number; thinkingTokens: number };
 
 /** `unavailable`: try again later (overloaded, quota, timeout); `failed`: refused or unusable. */
 export class GeminiError extends Error {
@@ -29,6 +34,7 @@ export class GeminiError extends Error {
 
 type GeminiResponse = {
   candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
 };
 
 /** Asks Gemini for JSON following `schema`; returns it parsed (still unchecked). */
@@ -65,6 +71,14 @@ export async function generateJson(
     body = (await response.json()) as GeminiResponse;
   } catch {
     throw new GeminiError('failed', 'response is not JSON');
+  }
+  const usage = body.usageMetadata;
+  if (usage && request.onUsage) {
+    request.onUsage({
+      inputTokens: usage.promptTokenCount ?? 0,
+      outputTokens: usage.candidatesTokenCount ?? 0,
+      thinkingTokens: usage.thoughtsTokenCount ?? 0,
+    });
   }
   // A blocked prompt has no candidates: it ends up as an empty answer below.
   const candidate = body.candidates?.[0];

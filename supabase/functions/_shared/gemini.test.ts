@@ -92,3 +92,16 @@ Deno.test('an empty answer or text that is not JSON: failed', async () => {
   const html = new Response('<html>', { status: 200 });
   assertEquals(await kindOf(generateJson(request, fakeFetch(html).fn)), 'failed');
 });
+
+Deno.test('reports the tokens used, when the answer says', async () => {
+  const { fn } = fakeFetch(
+    Response.json({
+      candidates: [{ content: { parts: [{ text: '{"a":1}' }] }, finishReason: 'STOP' }],
+      usageMetadata: { promptTokenCount: 1200, candidatesTokenCount: 80, thoughtsTokenCount: 0 },
+    }),
+  );
+  const seen: unknown[] = [];
+  await generateJson({ ...request, onUsage: (u) => seen.push(u) }, fn);
+  assertEquals(seen, [{ inputTokens: 1200, outputTokens: 80, thinkingTokens: 0 }]);
+});
+

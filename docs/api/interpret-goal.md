@@ -10,6 +10,10 @@ planning engine (FSRS, workload forecast, fit check), never from the AI. The app
 when it can't read the text itself (simple answers like "15", "12/20" or "7時半" are read on
 the phone). Uses Gemini; the key is a server secret.
 
+Version 5 (2026-12-07, "coach turn"; see [below](#version-5-coach-turn)): a request with
+`"version": 5` gets the conversation's context and lets Gemini choose the coach's next move and
+write a short reply. Requests without `version` are read as version 4, unchanged, so older apps
+keep working.
 Version 4 (2026-12-07): adds `intent` and `topic` to the response, so a question containing a
 value ("Is 10 minutes enough?") is never applied as an answer. Compatible with version 3 apps:
 anything that is not an answer has `understood: false`.
@@ -102,3 +106,77 @@ improve Google's products; the paid tier does not.
 
 `gemini-3.5-flash-lite`, as in [`generate-card`](generate-card.md). Changing it is a one-line
 change in `interpret-goal/core.ts`.
+
+## Version 5: coach turn
+
+Sent by the app from C13 for every typed message the phone can't read itself. Gemini reads the
+message **in context** ("それもわからない" after the time was asked; "勝手に考えて", "全部おまかせ")
+and picks the coach's next move from a fixed list. It may write a short, natural reply, but
+**every number comes from the app's planning engine**: the app sends its numbers as facts with
+ids, and the reply can only point at them (`{{own-15.finish}}`), which the app fills in.
+
+### Request
+
+```json
+{
+  "version": 5,
+  "language": "en",
+  "replyLanguage": "ja",
+  "today": "2026-12-07",
+  "step": "minutes",
+  "draft": { "foldersChosen": true },
+  "facts": [{ "id": "own-15.finish", "kind": "date", "value": "2026-12-16" }],
+  "options": [{ "id": "own-15", "deadline": "ownPace", "minutes": 15, "finish": "2026-12-16", "newToday": 4 }],
+  "preferences": ["unsureDeadline"],
+  "history": [{ "from": "coach", "text": "1日に何分くらい学習できますか？" }],
+  "text": "それもわからない"
+}
+```
+
+| Field | Rules |
+|---|---|
+| `language` / `replyLanguage` | The language being learned / the app's display language (the reply is in it). |
+| `step` | What the coach asked last: `deadline`, `minutes`, `reminders`, `plan`, `fix`, `offer`, `whatIf`. |
+| `draft` | `foldersChosen` (never which), `deadline` (`YYYY-MM-DD` or `"ownPace"`), `minutes` (1–240 or `null`), `reminderTimes`. |
+| `facts` | Up to 40 numbers from the engine: `{ id, kind, value }`, kind `date`, `minutes`, `words`, `percent` or `times`. |
+| `options` | Up to 6 starter plans from the engine (own pace at 10/15/20 min and the learner's time; by the suggested day): id, deadline, minutes, `finish` (estimate or day; `null` = none yet), `newToday`. |
+| `preferences` | Kept by the app for the whole conversation, so they outlive the history: `unsureDeadline`, `unsureTime`, `delegates`, `prefersOwnPace`, `prefersDeadline`, `prefersShortSessions`, `wantsToFinishSooner`, `noReminders`. |
+| `history` | The last 8 messages, oldest first, up to 600 characters each. Folder names are replaced by `[chosen folders]`; a message refused for naming a folder, or read on the phone and naming one, is left out. |
+| `text` | The message, 1–500 characters. |
+
+No other fields (`request/invalid`): no folder names, card words or ids.
+
+### Response `200`
+
+```json
+{
+  "version": 5,
+  "action": { "type": "offer", "options": ["own-10", "own-15"], "recommended": "own-10", "complete": false },
+  "reply": "まずは短めの時間から始めてみましょう。{{own-10.finish}}ごろには全部の単語を始められそうです。",
+  "remember": ["unsureTime"],
+  "usage": { "inputTokens": 1500, "outputTokens": 120, "thinkingTokens": 0 }
+}
+```
+
+| `action.type` | Meaning (checked on the server, and again in the app) |
+|---|---|
+| `answer` | `change`: values as in v4, plus `deadline: "ownPace"`. Applied to the draft (never saved). |
+| `whatIf` | `change` previewed by the engine; applied only with "Change it". `clarify: true` for a hedged value ("20ぐらいかな"). An `answer` marked hedged becomes this. |
+| `offer` | 1–3 option ids **from the request** (others dropped; none left: `recommend`), `recommended` among them or `null`, `complete` when the learner left everything to the coach (a choice then also leaves reminders off). Choosing one is a tap; saving still needs "Start this plan". |
+| `topic` | As v4: answered with the app's templates and the engine's numbers. |
+| `recommend` | The app's own recommendation for the step. |
+| `ask` | `slot`: `deadline`, `minutes` or `reminders` (never folders). |
+| `back`, `restart` | As typed commands ("Start over" is still confirmed). |
+| `clarify` | The reply asks the learner something; nothing changes. Needs a reply (else `unclear`). |
+| `unclear` | Nothing to do; no reply. |
+
+`reply` is `null` unless it keeps every rule: at most 300 characters, in `replyLanguage`, no
+links; placeholders (at most 4) only for fact ids that were sent; and once they are removed, no
+number at all: no digits, number words ("fifteen", "two weeks", "half", 二週間, 半分, 数分) or
+percentages ("1日" / "a day" as a unit is fine); and no promises or guarantees (guarantee,
+definitely, never forget, 必ず, 絶対, 確実, 保証, 忘れない). A reply that breaks a rule is
+dropped and the checked action still comes back; the app then uses its own words.
+`remember`: only known preferences. `usage`: Gemini's token counts for the call.
+
+Rate limits, errors and the 15-second app timeout are as in version 4.
+

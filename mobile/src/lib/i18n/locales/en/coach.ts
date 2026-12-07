@@ -83,8 +83,6 @@ export const coach = {
     "No problem. Tell me how much time you can study a day, and I'll suggest a realistic deadline.",
   recommendDeadline:
     "At {{minutes}} min a day, I'd aim for {{date}}: even the busiest day fits in your time.",
-  recommendDeadlineNone:
-    "At {{minutes}} min a day, no date within a year fits all these words. Pick a date anyway, and I'll show you a pace that fits.",
   recommendDeadlineNoLimit:
     'With no daily limit, any date works: the later it is, the less each day. Pick what suits you.',
   recommendMinutesUnknown:
@@ -94,8 +92,8 @@ export const coach = {
   recommendPlan: "This plan fits your time. I'd start it as it is.",
   recommendFixJourney: "I'd keep all your words and learn at your own pace: the first option.",
   recommendFixMinutes: "I'd study a bit longer each day: the first option.",
-  recommendFixNone:
-    "I can't find a pace that fits this time. You can tap your daily time to change it, or keep it anyway.",
+  recommendFixOwnPace:
+    "I'd learn at your own pace: your daily time stays the same, and new words start as soon as there's room.",
   deadlineRecommended: '{{label}} · Recommended',
   topicFsrs:
     "I schedule reviews with FSRS, a spaced-repetition method: each word comes back around the time you'd start to forget it (aiming for {{retention}}% recall). Easy words come back less often, hard ones sooner.",
@@ -241,4 +239,41 @@ export const coach = {
   send: 'Send',
   typing: 'The coach is typing…',
   reading: 'Reading your answer…',
+  ackOwnPace:
+    'At your own pace, then: no deadline. Your plan follows your daily time: reviews first, and new words as time allows.',
+  ackOwnPaceMinutes_one:
+    'At {{minutes}} min a day: {{count}} new word today, and every word first studied by about {{finish}}. The estimate follows your real progress.',
+  ackOwnPaceMinutes_other:
+    'At {{minutes}} min a day: {{count}} new words today, and every word first studied by about {{finish}}. The estimate follows your real progress.',
+  ackOwnPaceOpen:
+    "At {{minutes}} min a day, reviews fill your time for now, so there's no estimate yet. New words start as soon as there's room, and the estimate will follow as you study.",
+  ownPaceNeedsMinutes:
+    'Learning at your own pace needs a daily time, so the plan knows how much fits each day.',
+  recommendOwnPace:
+    "At {{minutes}} min a day, no date within a year fits all these words. I'd learn at your own pace: your time stays the same, and new words come as it allows.",
+  whatIfOwnPace:
+    "At your own pace with {{minutes}} min a day, you'd first study every word by about {{finish}} (an estimate).",
+  whatIfOwnPaceOpen:
+    "At your own pace with {{minutes}} min a day, reviews fill your time for now, so there's no estimate yet.",
+  whatIfOwnPaceMinutes: 'At your own pace, I need a daily time to work out an estimate.',
+  answerOwnPace: 'At my own pace',
+  fixOwnPace: 'At my own pace, {{minutes}} min a day (no deadline)',
+  planOwnPace: 'At your own pace (no deadline)',
+  planOwnPaceFinish: 'Every word first studied by about {{date}}',
+  planOwnPaceOpen: 'A date for first studying every word will follow as you study',
+  offerIntro: 'Here are some plans that fit. Pick one to start; you can change it any time.',
+  offerKept: "Okay, none of these. Let's go on.",
+  recommendStarter:
+    'No problem. Here are a few easy ways to start at your own pace: no deadline, and the plan adjusts as you go. Pick one; you can change it any time.',
+  offerOwnPace: 'At my own pace, {{minutes}} min a day',
+  offerBy: 'By {{date}}, {{minutes}} min a day',
+  offerDetail_one: '{{count}} new word today · every word first studied by about {{finish}}',
+  offerDetail_other: '{{count}} new words today · every word first studied by about {{finish}}',
+  offerDetailOpen: 'Reviews first for now · an estimate will follow as you study',
+  offerNone: 'None of these',
+  factMinutes_one: '{{count}} min',
+  factMinutes_other: '{{count}} min',
+  factWords_one: '{{count}} word',
+  factWords_other: '{{count}} words',
+  factPercent: '{{value}}%',
 };

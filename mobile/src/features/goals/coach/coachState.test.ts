@@ -10,8 +10,10 @@ import {
   currentAsk,
   initialCoachState,
   nextQuestion,
+  OWN_PACE,
   type CoachAnswers,
   type CoachAsk,
+  type CoachOption,
   type CoachChange,
   type CoachTopic,
   type CoachEntry,
@@ -42,7 +44,29 @@ function factsOf(answers: CoachAnswers): CoachFacts {
       }
     : null;
   let plan: CoachFacts['plan'] = null;
-  if (placeFacts && answers.deadline) {
+  if (placeFacts && answers.deadline === OWN_PACE) {
+    // At my own pace (the engine's adaptive forecast): as many new words a day as fit the
+    // minutes (minus the 1 min overhead); no estimate when none fit. Needs a daily time.
+    if (typeof answers.minutes === 'number') {
+      const perDay = Math.max(0, Math.floor((answers.minutes - 1 - reviewLoad) / 2));
+      const days = perDay > 0 ? Math.ceil(placeFacts.notStarted / perDay) : 365;
+      plan = {
+        days,
+        dailyNew: perDay,
+        busiestMinutes: Math.min(answers.minutes, perDay * 2 + 1 + reviewLoad),
+        overdueReviews: overdue,
+        overdueMinutes: Math.ceil(overdue / 4),
+        fits: true,
+        minutesNeeded: null,
+        todayNew: Math.min(perDay, placeFacts.notStarted),
+        todayMinutes: Math.min(answers.minutes, perDay * 2 + 1 + reviewLoad),
+        words: placeFacts.total,
+        journey: null,
+        reviewsFill: false,
+        ownPace: { finishOn: perDay > 0 ? addDays(TODAY, days - 1) : null },
+      };
+    }
+  } else if (placeFacts && answers.deadline) {
     const daysTo = (day: string) => (Date.parse(day) - Date.parse(TODAY)) / 86_400_000 + 1;
     // A chosen journey is planned to its finish; it keeps the minutes by design (adaptive).
     const days = daysTo(answers.journey?.finishOn ?? answers.deadline);
@@ -62,6 +86,7 @@ function factsOf(answers: CoachAnswers): CoachFacts {
       words: placeFacts.total,
       journey: null,
       reviewsFill: !fits && answers.minutes != null && reviewLoad + 1 > answers.minutes,
+      ownPace: null,
     };
     // A journey (offered whenever it does not fit, as the engine does): as many new words a
     // day as fit the minutes (minus the 1 min overhead), to the end; step 1 = started words +
@@ -407,11 +432,17 @@ describe('a goal that does not fit', () => {
     expect(currentAsk(state)).toMatchObject({ kind: 'fix', journey: null, minutes: 5 });
   });
 
-  test('nothing that would fit (no journey, more than an hour): no "here is what would work"', () => {
+  // Changed (C12, 2026-12-07): "At my own pace" always fits the time (new words wait for
+  // room), so it is offered even when no journey or longer time would fit.
+  test('no journey or longer time fits: at my own pace is still offered', () => {
     journeys = false;
     reviewLoad = 70; // reviews alone need over an hour
     const state = run(START, STATION, BY_DEC_20, answer({ minutes: 30 }));
-    expect(last(state).lines.map((l) => l.key)).toEqual(['ackMinutesSevere', 'noFitReviews']);
+    expect(last(state).lines.map((l) => l.key)).toEqual([
+      'ackMinutesSevere',
+      'noFitReviews',
+      'fixOffer',
+    ]);
     expect(currentAsk(state)).toMatchObject({ kind: 'fix', journey: null, minutes: null });
   });
 
@@ -872,13 +903,14 @@ describe('recommendations on request (C11)', () => {
     });
   });
 
-  test('no day fits within a year: said honestly, no day suggested', () => {
+  // Changed (C12, 2026-12-07): with no day, "At my own pace" is recommended (it keeps the time).
+  test('no day fits within a year: said honestly, no day suggested; own pace recommended', () => {
     const state = run(START, STATION, HELP(), answer({ minutes: 2 })); // 1 word a day needs 3
     expect(last(state)).toMatchObject({
-      lines: [{ key: 'recommendDeadlineNone', params: { minutes: 2 } }, { key: 'askDeadline' }],
-      ask: { kind: 'question', slot: 'deadline' },
+      lines: [{ key: 'recommendOwnPace', params: { minutes: 2 } }],
+      ask: { kind: 'question', slot: 'deadline', suggested: OWN_PACE },
     });
-    expect((ask(state) as { suggested?: string }).suggested).toBeUndefined();
+    expect(state.answers.deadline).toBeUndefined(); // recommended, not chosen
   });
 
   test('no daily limit: any date works; none is suggested', () => {
@@ -1192,5 +1224,292 @@ describe('questions and what-ifs (C11)', () => {
     const back = coachStep(asked, { type: 'back', text: null }, factsOf);
     expect(ask(back)).toMatchObject({ kind: 'question', slot: 'deadline' });
     expect(back.answers).toEqual(asked.answers);
+  });
+});
+
+// C12: "At my own pace" is an answer to "by when": no deadline, paced by the daily time (so
+// it needs one), with the engine's estimate of when every word is first studied.
+describe('"At my own pace" (C12)', () => {
+  const OWN = answer({ deadline: OWN_PACE });
+  const ask = (state: CoachState) => last(state).ask;
+  // Station: 18 words not started. At 10 min: 4 new words a day → every word in 5 days.
+  const FINISH_AT_10 = '2026-12-09';
+
+  test('chosen before the time: acknowledged, then the daily time is asked (no deadline)', () => {
+    const state = run(START, STATION, OWN);
+    expect(state.answers.deadline).toBe(OWN_PACE);
+    expect(keys(state)).toEqual(['ackOwnPace', 'askMinutes']);
+    expect(ask(state)).toEqual({ kind: 'question', slot: 'minutes' });
+  });
+
+  test("with a daily time: today's new words and the estimate, then reminders; always fits", () => {
+    const state = run(START, STATION, OWN, TEN_MIN);
+    expect(last(state).lines[0]).toEqual({
+      key: 'ackOwnPaceMinutes',
+      params: { minutes: 10, count: 4, finish: FINISH_AT_10 },
+    });
+    expect(ask(state)).toMatchObject({ kind: 'question', slot: 'reminders' });
+    expect(run(START, STATION, OWN, TEN_MIN, NO_REMINDERS).entries.at(-1)).toMatchObject({
+      ask: { kind: 'plan' },
+    });
+  });
+
+  test('no estimate when reviews fill the time: said so, no date, still no "does not fit"', () => {
+    reviewLoad = 9; // 10 min: reviews take 9, the overhead 1: no new word fits
+    const state = run(START, STATION, OWN, TEN_MIN);
+    expect(last(state).lines[0]).toEqual({ key: 'ackOwnPaceOpen', params: { minutes: 10 } });
+    expect(JSON.stringify(last(state).lines)).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    expect(ask(state)).toMatchObject({ kind: 'question', slot: 'reminders' });
+  });
+
+  test('needs a daily time: "No limit" chosen before is cleared, and the time asked again', () => {
+    const state = run(START, STATION, HELP_LATER(), answer({ minutes: null }), OWN);
+    expect(state.answers.minutes).toBeUndefined();
+    expect(keys(state)).toEqual(['ackOwnPace', 'ownPaceNeedsMinutes', 'askMinutes']);
+    expect(ask(state)).toEqual({ kind: 'question', slot: 'minutes' });
+  });
+
+  test('needs a daily time: "No limit" typed at its own pace is not taken', () => {
+    const state = run(START, STATION, OWN, answer({ minutes: null }, 'no limit'));
+    expect(state.answers.minutes).toBeUndefined();
+    expect(keys(state)).toEqual(['ownPaceNeedsMinutes', 'askMinutes']);
+  });
+
+  test('has no last day to check on: the final check is off', () => {
+    const on = coachStep(
+      run(START, STATION, BY_DEC_20, TEN_MIN),
+      { type: 'finalCheck', on: true },
+      factsOf,
+    );
+    expect(on.answers.finalCheck).toBe(true);
+    expect(coachStep(on, OWN, factsOf).answers.finalCheck).toBe(false);
+  });
+
+  test('switching from a deadline keeps the places, time and reminders', () => {
+    const full = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS);
+    const state = coachStep(full, OWN, factsOf);
+    expect(state.answers).toEqual({ ...full.answers, deadline: OWN_PACE, finalCheck: false });
+    expect(keys(state)).toEqual(['ackOwnPace', 'ackOwnPaceMinutes', 'planUpdated']);
+  });
+
+  test('switching back to a deadline: the fit check again, answers kept', () => {
+    const own = run(START, STATION, OWN, answer({ minutes: 4 }), NO_REMINDERS);
+    const state = coachStep(own, BY_DEC_20, factsOf); // 2 a day: busiest 5 min > 4
+    expect(state.answers).toMatchObject({ placeIds: ['station'], minutes: 4, reminderTimes: [] });
+    expect(ask(state)).toMatchObject({ kind: 'fix' });
+  });
+
+  test('a journey chosen earlier is dropped (own pace is every word, no chosen day)', () => {
+    const tight = run(START, STATION, BY_DEC_20, answer({ minutes: 4 }));
+    const fix = ask(tight) as Extract<CoachAsk, { kind: 'fix' }>;
+    const journey = coachStep(tight, answer({ journey: fix.journey! }), factsOf);
+    expect(journey.answers.journey).toBeDefined();
+    expect(coachStep(journey, OWN, factsOf).answers.journey).toBeUndefined();
+  });
+
+  test('offered whenever a goal does not fit, and chosen from there it is the plan', () => {
+    const tight = run(START, STATION, BY_DEC_20, answer({ minutes: 4 }), NO_REMINDERS);
+    expect(ask(tight)).toMatchObject({ kind: 'fix' });
+    const state = coachStep(tight, OWN, factsOf);
+    expect(state.answers.deadline).toBe(OWN_PACE);
+    expect(ask(state)).toEqual({ kind: 'plan' });
+  });
+
+  test('"what if at my own pace?": the estimate, nothing changed until "Change it"', () => {
+    const full = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS);
+    const state = coachStep(
+      full,
+      { type: 'whatIf', change: { deadline: OWN_PACE }, text: 'what if at my own pace?' },
+      factsOf,
+    );
+    expect(state.answers).toEqual(full.answers);
+    expect(keys(state)).toEqual(['whatIfOwnPace', 'whatIfAsk']);
+    expect(last(state).lines[0].params).toEqual({ minutes: 10, finish: FINISH_AT_10 });
+    expect(ask(state)).toMatchObject({ kind: 'whatIf', change: { deadline: OWN_PACE } });
+  });
+
+  test('"what if at my own pace?" without a time: says it needs one; nothing changed', () => {
+    const atDeadline = run(START, STATION);
+    const state = coachStep(
+      atDeadline,
+      { type: 'whatIf', change: { deadline: OWN_PACE }, text: '自分のペースだと？' },
+      factsOf,
+    );
+    expect(keys(state)).toEqual(['whatIfOwnPaceMinutes', 'whatIfAsk']);
+    expect(state.answers).toEqual(atDeadline.answers);
+  });
+
+  test('"when will I finish?" at its own pace: the estimate; missed days: the plan adjusts', () => {
+    const state = run(START, STATION, OWN, TEN_MIN);
+    const finish = coachStep(state, { type: 'question', topic: 'finish', text: 'when?' }, factsOf);
+    expect(last(finish).lines[0]).toEqual({
+      key: 'topicFinishJourney',
+      params: { minutes: 10, finish: FINISH_AT_10 },
+    });
+    const missed = coachStep(state, { type: 'question', topic: 'missedDays', text: '?' }, factsOf);
+    expect(keys(missed)[0]).toBe('topicMissedDaysJourney');
+  });
+
+  test('"I don\'t know" at the choice that does not fit with nothing else: own pace recommended', () => {
+    journeys = false;
+    reviewLoad = 70;
+    const state = run(START, STATION, BY_DEC_20, answer({ minutes: 30 }));
+    const helped = coachStep(state, { type: 'recommend', text: 'わからない' }, factsOf);
+    expect(keys(helped)).toEqual(['recommendFixOwnPace']);
+    expect(helped.answers).toEqual(state.answers);
+  });
+});
+
+/** "I don't know" at the deadline: the time is asked first. */
+function HELP_LATER(): CoachEvent {
+  return { type: 'recommend', text: null };
+}
+
+// v5: plans offered (the engine's), the AI's words, and preferences kept.
+describe("offers, the AI's words and preferences (v5)", () => {
+  const ask = (state: CoachState) => last(state).ask;
+  const opt = (minutes: number, finishOn: string | null = '2026-12-20'): CoachOption => ({
+    id: `own-${minutes}`,
+    change: { deadline: OWN_PACE, minutes },
+    minutes,
+    finishOn,
+    newToday: 3,
+  });
+  const OFFER: CoachEvent = {
+    type: 'offer',
+    options: [opt(10), opt(15)],
+    recommended: 'own-10',
+    complete: false,
+    text: 'それもわからない',
+  };
+
+  test('"I don\'t know" for the time with no deadline: the engine\'s plans, smallest with an estimate recommended', () => {
+    const atMinutes = run(START, STATION, { type: 'recommend', text: null });
+    const state = coachStep(
+      atMinutes,
+      { type: 'recommend', text: 'わからない', options: [opt(10, null), opt(15), opt(20)] },
+      factsOf,
+    );
+    expect(keys(state)).toEqual(['recommendStarter']);
+    expect(ask(state)).toMatchObject({ kind: 'offer', recommended: 'own-15', complete: false });
+    expect(state.answers).toEqual(atMinutes.answers); // nothing chosen
+  });
+
+  test('no plans from the engine: says what it needs, as before', () => {
+    const atMinutes = run(START, STATION, { type: 'recommend', text: null });
+    const state = coachStep(
+      atMinutes,
+      { type: 'recommend', text: 'わからない', options: [] },
+      factsOf,
+    );
+    expect(keys(state)).toEqual(['recommendMinutesUnknown']);
+  });
+
+  test('an offer changes nothing; picking a plan applies it as an answer (nothing saved)', () => {
+    const atMinutes = run(START, STATION, BY_DEC_20);
+    const offered = coachStep(atMinutes, OFFER, factsOf);
+    expect(offered.answers).toEqual(atMinutes.answers);
+    expect(ask(offered)).toMatchObject({
+      kind: 'offer',
+      resume: { kind: 'question', slot: 'minutes' },
+    });
+    const picked = coachStep(offered, { type: 'offerPick', id: 'own-15' }, factsOf);
+    expect(picked.answers).toMatchObject({ deadline: OWN_PACE, minutes: 15 });
+    expect(picked.confirmed).toBe(false);
+    expect(ask(picked)).toMatchObject({ kind: 'question', slot: 'reminders' });
+  });
+
+  test('a recommendation that is not among the plans is dropped', () => {
+    const state = coachStep(run(START, STATION), { ...OFFER, recommended: 'own-99' }, factsOf);
+    expect(ask(state)).toMatchObject({ kind: 'offer', recommended: null });
+  });
+
+  test('a plan not offered can\'t be picked; "None of these" goes back to the question', () => {
+    const offered = coachStep(run(START, STATION, BY_DEC_20), OFFER, factsOf);
+    expect(coachStep(offered, { type: 'offerPick', id: 'own-99' }, factsOf)).toBe(offered);
+    const kept = coachStep(offered, { type: 'offerKeep' }, factsOf);
+    expect(keys(kept)).toEqual(['offerKept', 'askMinutes']);
+    expect(kept.answers).toEqual(offered.answers);
+  });
+
+  test('left all to the coach: a pick answers what is left too (no reminders), then the plan', () => {
+    const offered = coachStep(run(START, STATION), { ...OFFER, complete: true }, factsOf);
+    const picked = coachStep(offered, { type: 'offerPick', id: 'own-10' }, factsOf);
+    expect(picked.answers).toMatchObject({ deadline: OWN_PACE, minutes: 10, reminderTimes: [] });
+    expect(ask(picked)).toEqual({ kind: 'plan' });
+  });
+
+  test('left all to the coach: reminders already chosen are kept', () => {
+    const withTimes = run(START, STATION, BY_DEC_20, TEN_MIN, answer({ reminderTimes: ['07:30'] }));
+    const offered = coachStep(withTimes, { ...OFFER, complete: true }, factsOf);
+    const picked = coachStep(offered, { type: 'offerPick', id: 'own-15' }, factsOf);
+    expect(picked.answers.reminderTimes).toEqual(['07:30']);
+  });
+
+  test('no offer where typing is not taken (folders, after saving)', () => {
+    const atPlaces = run(START);
+    expect(coachStep(atPlaces, OFFER, factsOf)).toBe(atPlaces);
+  });
+
+  test("the AI's words open the coach's message; the engine's lines follow", () => {
+    const state = coachStep(
+      run(START, STATION),
+      { ...answer({ deadline: OWN_PACE }), reply: 'いいですね。' },
+      factsOf,
+    );
+    expect(last(state).lines[0]).toEqual({ key: 'aiReply', params: { text: 'いいですね。' } });
+    expect(keys(state).slice(1)).toEqual(['ackOwnPace', 'askMinutes']);
+  });
+
+  test("with the AI's words, an offer has no template intro; without them it does", () => {
+    expect(keys(coachStep(run(START, STATION), OFFER, factsOf))).toEqual(['offerIntro']);
+    expect(
+      keys(coachStep(run(START, STATION), { ...OFFER, reply: 'まずは短めに。' }, factsOf)),
+    ).toEqual(['aiReply']);
+  });
+
+  test("a clarifying question: the AI's words, the same question stays; without words, nothing", () => {
+    const atMinutes = run(START, STATION, BY_DEC_20);
+    const said = coachStep(
+      atMinutes,
+      { type: 'say', text: '日による', reply: '平日だけですか？' },
+      factsOf,
+    );
+    expect(keys(said)).toEqual(['aiReply']);
+    expect(ask(said)).toEqual(currentAsk(atMinutes));
+    expect(coachStep(atMinutes, { type: 'say', text: '日による' }, factsOf)).toBe(atMinutes);
+  });
+
+  test('the AI moves to another question; folders stay tap-only', () => {
+    const plan = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS);
+    const asked = coachStep(plan, { type: 'ask', slot: 'reminders', text: '通知は？' }, factsOf);
+    expect(ask(asked)).toMatchObject({ kind: 'question', slot: 'reminders' });
+    expect(asked.answers).toEqual(plan.answers);
+    expect(coachStep(plan, { type: 'ask', slot: 'places', text: 'x' }, factsOf)).toBe(plan);
+  });
+
+  test('preferences are kept, each once, and cleared when starting over', () => {
+    let state = coachStep(
+      run(START, STATION),
+      { ...OFFER, remember: ['unsureTime', 'unsureTime'] },
+      factsOf,
+    );
+    state = coachStep(state, { type: 'offerKeep', remember: ['delegates'] }, factsOf);
+    expect(state.preferences).toEqual(['unsureTime', 'delegates']);
+    state = coachStep(state, { type: 'restartAsk', text: null }, factsOf);
+    expect(coachStep(state, { type: 'restart' }, factsOf).preferences).toEqual([]);
+  });
+
+  test("the AI's words only open a new message, never an earlier one", () => {
+    const plan = run(START, STATION, BY_DEC_20, TEN_MIN, NO_REMINDERS);
+    const switched = coachStep(plan, { type: 'finalCheck', on: true, reply: 'x' }, factsOf);
+    expect(switched.entries).toEqual(plan.entries);
+  });
+
+  test('an ignored event keeps no preferences or words', () => {
+    const atPlaces = run(START);
+    expect(coachStep(atPlaces, { ...OFFER, remember: ['delegates'], reply: 'x' }, factsOf)).toBe(
+      atPlaces,
+    );
   });
 });

@@ -7,7 +7,7 @@ import { ApiError } from '../_shared/errors.ts';
 import { GeminiError, type GeminiJsonRequest } from '../_shared/gemini.ts';
 import type { Caller } from '../_shared/withAuth.ts';
 import type { ConsumeRateLimit } from '../ping/core.ts';
-import { addDays, interpretGoal, isDay, LIMITS, MODEL } from './core.ts';
+import { addDays, interpretGoal, type Interpretation, isDay, LIMITS, MODEL } from './core.ts';
 
 const caller = { supabase: {}, isAnonymous: true } as unknown as Caller;
 const allow: ConsumeRateLimit = () => Promise.resolve(true);
@@ -48,7 +48,9 @@ function deps(ai: unknown = answer(), overrides: Partial<Parameters<typeof inter
     },
   };
 }
-const run = (ai: unknown, body: unknown = request()) => interpretGoal(caller, body, deps(ai).deps);
+// v4 requests get v4 answers (v5 has its own tests, turn.test.ts).
+const run = (ai: unknown, body: unknown = request()) =>
+  interpretGoal(caller, body, deps(ai).deps) as Promise<Interpretation>;
 async function codeOf(promise: Promise<unknown>) {
   return (await assertRejects(() => promise, ApiError)).code;
 }

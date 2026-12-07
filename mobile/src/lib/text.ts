@@ -19,6 +19,16 @@ export function normalizeTerm(term: string): string {
   return term.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+/**
+ * Typed text with plain quotes: the iOS keyboard types "smart" ones (I don’t, “so”), which
+ * NFKC keeps, so text read by rules would not match the same words typed with ' and ".
+ */
+export function plainQuotes(text: string): string {
+  return text
+    .replace(/[\u2018\u2019\u201A\u201B\u2032\uFF07]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F\u2033\uFF02]/g, '"');
+}
+
 // CJK ideographs (incl. extensions A and B and compatibility forms) plus the repeat mark 々.
 const KANJI = /[\u3005\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u{20000}-\u{2A6DF}]/u;
 

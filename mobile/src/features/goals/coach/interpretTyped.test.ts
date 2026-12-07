@@ -5,7 +5,13 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 
 import type { FunctionCaller } from '@/features/account/callFunction';
 
-import { askingFor, mentionsFolders, READ_TIMEOUT_MS, readTyped } from './interpretTyped';
+import {
+  askingFor,
+  mentionsFolders,
+  READ_TIMEOUT_MS,
+  readTyped,
+  type TurnContext,
+} from './interpretTyped';
 
 const TODAY = '2026-12-05';
 const calls: { name: string; body: Record<string, unknown> }[] = [];
@@ -29,20 +35,41 @@ const httpError = (status: number, code: string) => async () => ({
   error: new FunctionsHttpError(new Response(JSON.stringify({ error: { code } }), { status })),
 });
 
+/** The server's v5 turn: an action, words and preferences (nothing unless given). */
+const turn =
+  (action: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+  async () => ({
+    data: { version: 5, action, reply: null, remember: [], usage: null, ...extra },
+    error: null,
+  });
+
 beforeEach(() => {
   calls.length = 0;
-  respond = async () => ({ data: { change: {}, understood: false }, error: null });
+  respond = turn({ type: 'unclear' });
 });
 
 const PLACES = ['未整理', 'Travel', 'Travel / 駅前', '駅'];
-const read = (asking: Parameters<typeof readTyped>[1]['asking'], text: string, answers = {}) =>
+const OPTIONS = [
+  { id: 'own-10', deadline: 'ownPace', minutes: 10, finish: '2026-12-20', newToday: 3 },
+  { id: 'own-15', deadline: 'ownPace', minutes: 15, finish: '2026-12-14', newToday: 5 },
+];
+const context = (asking: string): TurnContext => ({
+  step: (asking === 'plan' ? 'plan' : asking) as TurnContext['step'],
+  draft: { foldersChosen: true },
+  facts: [{ id: 'own-10.finish', kind: 'date', value: '2026-12-20' }],
+  options: OPTIONS,
+  preferences: [],
+  history: [],
+});
+const read = (asking: Parameters<typeof readTyped>[1]['asking'], text: string) =>
   readTyped(client, {
     language: 'ja',
+    replyLanguage: 'en',
     today: TODAY,
     asking,
-    answers: { finalCheck: false, ...answers },
     text,
     placeNames: PLACES,
+    context: context(asking),
   });
 
 test('a simple answer to the open question is read on the phone: no AI call', async () => {
@@ -54,25 +81,21 @@ test('a simple answer to the open question is read on the phone: no AI call', as
   expect(calls).toHaveLength(0);
 });
 
-test('other text goes to the AI with the answers so far, but never the folders', async () => {
-  respond = async () => ({
-    data: { change: { deadline: '2026-12-11' }, understood: true },
-    error: null,
-  });
-  const result = await read('deadline', '  来週の金曜まで ', {
-    placeIds: ['secret-folder-id'],
-    minutes: null,
-    reminderTimes: [],
-  });
-  expect(result).toEqual({ change: { deadline: '2026-12-11' } });
+// Changed (v5, 2026-12-07): the AI gets the conversation's context (coachTurn.ts) instead of
+// v4's `asking` and `known`; still never folders (see coachTurn.test.ts for the context).
+test('other text goes to the AI as a v5 turn with its context, trimmed', async () => {
+  respond = turn({ type: 'answer', change: { deadline: '2026-12-11' } });
+  const result = await read('deadline', '  来週の金曜まで ');
+  expect(result).toEqual({ change: { deadline: '2026-12-11' }, reply: null, remember: [] });
   expect(calls).toEqual([
     {
       name: 'interpret-goal',
       body: {
+        version: 5,
         language: 'ja',
+        replyLanguage: 'en',
         today: TODAY,
-        asking: 'deadline',
-        known: { minutes: null, reminderTimes: [] },
+        ...context('deadline'),
         text: '来週の金曜まで',
       },
     },
@@ -81,26 +104,47 @@ test('other text goes to the AI with the answers so far, but never the folders',
 
 test('with the plan on screen, every typed change goes to the AI (no question to read it by)', async () => {
   await read('plan', '15');
-  expect(calls[0].body.asking).toBe('plan');
+  expect(calls[0].body.step).toBe('plan');
 });
 
 test('folders in an answer are dropped, whatever the server says', async () => {
-  respond = async () => ({
-    data: { change: { placeIds: ['library'], minutes: 20 }, understood: true },
-    error: null,
+  respond = turn({ type: 'answer', change: { placeIds: ['library'], minutes: 20 } });
+  expect(await read('plan', '全部、20分')).toEqual({
+    change: { minutes: 20 },
+    reply: null,
+    remember: [],
   });
-  expect(await read('plan', '全部、20分')).toEqual({ change: { minutes: 20 } });
-  respond = async () => ({
-    data: { change: { placeIds: ['library'] }, understood: true },
-    error: null,
-  });
+  respond = turn({ type: 'answer', change: { placeIds: ['library'] } });
   expect(await read('plan', '全部')).toEqual({ notRead: 'unclear' });
 });
 
-test('not understood, or an empty answer: unclear', async () => {
+test('values are checked again: out-of-range days and times, bad reminders are dropped', async () => {
+  respond = turn({
+    type: 'answer',
+    change: { deadline: '2028-01-01', minutes: 500, reminderTimes: ['25:00'] },
+  });
+  expect(await read('plan', 'whenever')).toEqual({ notRead: 'unclear' });
+  respond = turn({ type: 'answer', change: { deadline: 'ownPace', minutes: 15 } });
+  expect(await read('deadline', 'のんびりやりたい')).toMatchObject({
+    change: { deadline: 'ownPace', minutes: 15 },
+  });
+});
+
+// Changed (v5, 2026-12-07): an empty or unknown answer from the server is "AI trouble" (the
+// text comes back to send again), not "not understood": nothing was read.
+test('not understood: unclear; an empty or non-v5 answer: busy (send again)', async () => {
   expect(await read('plan', 'hmm')).toEqual({ notRead: 'unclear' });
   respond = async () => ({ data: null, error: null });
-  expect(await read('plan', 'hmm')).toEqual({ notRead: 'unclear' });
+  expect(await read('plan', 'hmm')).toEqual({ notRead: 'busy' });
+  // An answer without the v5 mark: never applied.
+  respond = async () => ({
+    data: { action: { type: 'answer', change: { minutes: 25 } } },
+    error: null,
+  });
+  expect(await read('plan', 'hmm')).toEqual({ notRead: 'busy' });
+  // A server still on v4 answering: never applied.
+  respond = async () => ({ data: { change: { minutes: 25 }, understood: true }, error: null });
+  expect(await read('plan', 'hmm')).toEqual({ notRead: 'busy' });
 });
 
 test('blank text is not sent', async () => {
@@ -127,10 +171,11 @@ test('offline: said as offline; the limit or AI trouble: said as busy; never thr
 test('no Supabase settings at all: offline', async () => {
   const result = await readTyped(null, {
     language: 'ja',
+    replyLanguage: 'en',
     today: TODAY,
     asking: 'plan',
-    answers: { finalCheck: false },
-    text: '20分',
+    text: '20分にしよう',
+    context: context('plan'),
   });
   expect(result).toEqual({ notRead: 'offline' });
 });
@@ -196,10 +241,11 @@ test('"go back" and "start over" are read on the phone, at any step, even offlin
   expect(calls).toHaveLength(0);
   const noClient = await readTyped(null, {
     language: 'ja',
+    replyLanguage: 'en',
     today: TODAY,
     asking: 'plan',
-    answers: { finalCheck: false },
     text: '最初からやり直して',
+    context: context('plan'),
   });
   expect(noClient).toEqual({ command: 'restart' });
 });
@@ -218,60 +264,42 @@ describe('questions and what-ifs (C11)', () => {
   });
 
   test('a question from the AI: its topic; one off the list is "other"', async () => {
-    respond = async () => ({
-      data: { change: {}, understood: false, intent: 'question', topic: 'missedDays' },
-      error: null,
+    respond = turn({ type: 'topic', topic: 'missedDays' });
+    expect(await read('plan', '旅行で1週間いないんだけど')).toMatchObject({
+      question: 'missedDays',
     });
-    expect(await read('plan', '旅行で1週間いないんだけど')).toEqual({ question: 'missedDays' });
-    respond = async () => ({
-      data: { change: {}, understood: false, intent: 'question', topic: 'weather' },
-      error: null,
-    });
-    expect(await read('plan', 'Tell me a joke')).toEqual({ question: 'other' });
+    respond = turn({ type: 'topic', topic: 'weather' });
+    expect(await read('plan', 'Tell me a joke')).toMatchObject({ question: 'other' });
     expect(calls).toHaveLength(2);
   });
 
-  test('a what-if from the AI is previewed, never an answer, even with understood true', async () => {
-    respond = async () => ({
-      data: { change: { deadline: '2026-12-11' }, understood: true, intent: 'hypothetical' },
-      error: null,
-    });
-    expect(await read('plan', 'What if I finish by next Friday')).toEqual({
+  test('a what-if from the AI is previewed, never an answer', async () => {
+    respond = turn({ type: 'whatIf', change: { deadline: '2026-12-11' }, clarify: false });
+    expect(await read('plan', 'What if I finish by next Friday')).toMatchObject({
       whatIf: { deadline: '2026-12-11' },
       clarify: false,
     });
   });
 
-  test('ambiguous: previewed with a check first', async () => {
-    respond = async () => ({
-      data: { change: { minutes: 20 }, understood: false, intent: 'ambiguous' },
-      error: null,
+  test('hedged: previewed with a check first', async () => {
+    respond = turn({ type: 'whatIf', change: { minutes: 20 }, clarify: true });
+    expect(await read('plan', 'maybe 20')).toMatchObject({
+      whatIf: { minutes: 20 },
+      clarify: true,
     });
-    expect(await read('plan', 'maybe 20')).toEqual({ whatIf: { minutes: 20 }, clarify: true });
   });
 
   test('a what-if without values: not understood', async () => {
-    respond = async () => ({
-      data: { change: {}, understood: false, intent: 'hypothetical' },
-      error: null,
-    });
+    respond = turn({ type: 'whatIf', change: {} });
     expect(await read('plan', 'what if')).toEqual({ notRead: 'unclear' });
   });
 
   test('folders never become a what-if, whatever the AI sends', async () => {
-    respond = async () => ({
-      data: { change: { placeIds: ['x'], minutes: 15 }, understood: false, intent: 'hypothetical' },
-      error: null,
-    });
-    expect(await read('plan', 'what about a quarter hour')).toEqual({
+    respond = turn({ type: 'whatIf', change: { placeIds: ['x'], minutes: 15 } });
+    expect(await read('plan', 'what about a quarter hour')).toMatchObject({
       whatIf: { minutes: 15 },
       clarify: false,
     });
-  });
-
-  test('an older server (v3, no intent): an understood text is an answer, as before', async () => {
-    respond = async () => ({ data: { change: { minutes: 25 }, understood: true }, error: null });
-    expect(await read('minutes', 'about twenty-five')).toEqual({ change: { minutes: 25 } });
   });
 
   test('during a what-if, typing answers what it interrupted', () => {
@@ -285,5 +313,69 @@ describe('questions and what-ifs (C11)', () => {
     expect(askingFor({ kind: 'whatIf', change: { minutes: 5 }, resume: { kind: 'plan' } })).toBe(
       'plan',
     );
+  });
+});
+
+// v5: the AI chooses the coach's next move; the phone checks it again.
+describe('coach turns (v5)', () => {
+  test('starter plans: only those the app sent, at most 3, the recommendation among them', async () => {
+    respond = turn({
+      type: 'offer',
+      options: ['own-15', 'own-99', 'own-15', 'own-10'],
+      recommended: 'own-99',
+      complete: false,
+    });
+    expect(await read('minutes', 'それもわからない')).toEqual({
+      offer: ['own-15', 'own-10'],
+      recommended: null,
+      complete: false,
+      reply: null,
+      remember: [],
+    });
+  });
+
+  test('no plan the app sent: the app recommends instead', async () => {
+    respond = turn({ type: 'offer', options: ['own-99'], recommended: 'own-99' });
+    expect(await read('minutes', '勝手に考えて')).toMatchObject({ command: 'recommend' });
+  });
+
+  test('leaving it all to the coach: a complete plan offered', async () => {
+    respond = turn({ type: 'offer', options: ['own-10'], recommended: 'own-10', complete: true });
+    expect(await read('deadline', '全部おまかせ')).toMatchObject({
+      offer: ['own-10'],
+      recommended: 'own-10',
+      complete: true,
+    });
+  });
+
+  test('the words and preferences come along; unknown preferences are dropped', async () => {
+    respond = turn(
+      { type: 'recommend' },
+      {
+        reply: '{{own-10.finish}}ごろを目安に、少しずつ進めましょう。',
+        remember: ['unsureTime', 'likesCats'],
+      },
+    );
+    expect(await read('minutes', 'うーん')).toEqual({
+      command: 'recommend',
+      reply: '{{own-10.finish}}ごろを目安に、少しずつ進めましょう。',
+      remember: ['unsureTime'],
+    });
+  });
+
+  test('another question, or a clarifying question (which needs its words)', async () => {
+    respond = turn({ type: 'ask', slot: 'reminders' });
+    expect(await read('plan', '通知はどうする？')).toMatchObject({ ask: 'reminders' });
+    respond = turn({ type: 'ask', slot: 'places' });
+    expect(await read('plan', 'フォルダを変えたい')).toEqual({ notRead: 'folders' }); // never sent
+    respond = turn({ type: 'ask', slot: 'places' });
+    expect(await read('plan', 'ほかのにしたい')).toEqual({ notRead: 'unclear' });
+    respond = turn({ type: 'clarify' }, { reply: '平日と週末で変えたいですか？' });
+    expect(await read('plan', '日によって違う')).toMatchObject({
+      say: true,
+      reply: '平日と週末で変えたいですか？',
+    });
+    respond = turn({ type: 'clarify' });
+    expect(await read('plan', '日によって違う')).toEqual({ notRead: 'unclear' });
   });
 });

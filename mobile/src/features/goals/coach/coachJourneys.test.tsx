@@ -28,6 +28,7 @@ import { fakeNotifications } from '@/lib/testNotifications';
 
 import { addDays, toDayKey } from '../goalPlan';
 import { getGoal } from '../goalService';
+import { planOwnPace } from '../journeyService';
 import { previewGoal } from '../workloadService';
 
 const mockDb: { current?: Db } = {};
@@ -159,7 +160,7 @@ const coachSaid = (text: string | RegExp) =>
 /** The step the coach is on: the options shown belong to it. */
 const atStep = (step: string) => expect(screen.getByTestId(`coach-step-${step}`)).toBeOnTheScreen();
 const nothingSaved = () => expect(getGoal(db, 'ja')).toBeNull();
-/** What the AI server answers next (the real v4 shape). */
+/** What the AI server answers next (the real v5 shape). */
 const ai = (data: Record<string, unknown>) => {
   mockServer.answer = async () => ({ data, error: null });
 };
@@ -211,12 +212,21 @@ test('1. a normal plan: each step in order, saved only with "Start this plan", a
   expect(mockServer.calls).toHaveLength(0);
 });
 
-test('2. not knowing: the time first, a recommended deadline, nothing chosen without a tap', async () => {
+// Changed (C12/v5, 2026-12-07): not knowing the time either now gets starter plans at my own
+// pace (the engine's, one recommended) instead of "I need a deadline or a daily time". The
+// learner can still decline them and pick a time, then get a recommended deadline.
+test('2. not knowing: the time first, then starter plans; declined, a recommended deadline', async () => {
   await startOn(/^駅 · 30$/, 'Use this folder');
   await type("I'm not sure");
   atStep('question-minutes');
-  await type('おまかせ'); // no deadline yet: says what it needs, no number
-  coachSaid(/^I need a deadline or a daily time to work out the other\./);
+  await type('おまかせ'); // no deadline yet: starter plans at my own pace
+  coachSaid(/^No problem\. Here are a few easy ways to start at your own pace/);
+  atStep('offer');
+  expect(
+    screen.getByRole('button', { name: /^At my own pace, 10 min a day · Recommended/ }),
+  ).toBeTruthy();
+  nothingSaved();
+  await press('offer-none');
   atStep('question-minutes');
   await tap('10 min');
   atStep('question-deadline');
@@ -318,7 +328,10 @@ test('6. accepting a what-if: changed with the tap, then saved as changed', asyn
   await tap('2 weeks');
   await tap('15 min');
   await tap('No reminders');
-  ai({ change: { deadline: '2026-12-11' }, understood: false, intent: 'hypothetical' });
+  ai({
+    version: 5,
+    action: { type: 'whatIf', change: { deadline: '2026-12-11' }, clarify: false },
+  });
   await type('What if I finish by next Friday instead?');
   atStep('whatIf');
   // The plan as it is stays on screen to compare with, but can't be started meanwhile.
@@ -337,7 +350,7 @@ test('7. corrections, typed or tapped: only what changed; back to the step it wa
   await tap('2 weeks');
   await tap('15 min');
   atStep('question-reminders');
-  ai({ change: { minutes: 30 }, understood: true, intent: 'answer' });
+  ai({ version: 5, action: { type: 'answer', change: { minutes: 30 } } });
   await type('やっぱり30分にして');
   atStep('question-reminders'); // the open question again
   await tap('No reminders');
@@ -349,7 +362,7 @@ test('7. corrections, typed or tapped: only what changed; back to the step it wa
   expect(planRow('deadline')).toHaveTextContent('By Sun, Jan 3 · 30 days');
   expect(planRow('minutes')).toHaveTextContent('Up to 30 min a day');
   // Typed with the plan on screen: the AI reads it; only the minutes change.
-  ai({ change: { minutes: 45 }, understood: true, intent: 'answer' });
+  ai({ version: 5, action: { type: 'answer', change: { minutes: 45 } } });
   await type('make it 45 minutes');
   atStep('plan');
   expect(planRow('minutes')).toHaveTextContent('Up to 45 min a day');
@@ -361,7 +374,7 @@ test('7. corrections, typed or tapped: only what changed; back to the step it wa
 test('8. ambiguous: checked first; "Keep as is" returns to the step; "Change it" applies', async () => {
   await startOn(/^駅 · 30$/, 'Use this folder');
   await tap('2 weeks');
-  ai({ change: { minutes: 20 }, understood: false, intent: 'ambiguous' });
+  ai({ version: 5, action: { type: 'whatIf', change: { minutes: 20 }, clarify: true } });
   await type('hmm, 20 maybe');
   coachSaid("Just to check, here's what that would mean.");
   const asked = screen.getAllByText('How much time can you study a day?').length;
@@ -422,9 +435,14 @@ test('10. offline and AI trouble: said, the text kept, taps and local questions 
   });
   await type('about a quarter of an hour');
   coachSaid("I can't read typed answers right now. Try again later, or tap an option.");
-  ai({ nonsense: true }); // a reply of the wrong shape: not understood, nothing changes
+  // Changed (v5, 2026-12-07): a reply of the wrong shape is AI trouble (the text can be sent
+  // again), not "not understood". Nothing changes either way.
+  ai({ nonsense: true });
   await type('about a quarter of an hour');
-  coachSaid("Sorry, I didn't quite get that. You can also tap an option.");
+  expect(
+    screen.getAllByText("I can't read typed answers right now. Try again later, or tap an option."),
+  ).toHaveLength(2);
+  expect(screen.getByTestId('coach-input')).toHaveDisplayValue('about a quarter of an hour');
   atStep('question-minutes');
   await tap('15 min');
   await tap('No reminders');
@@ -456,7 +474,9 @@ test('11. a large goal that does not fit: said honestly, what-ifs at the choice,
   expect(getGoal(db, 'ja')).toMatchObject({ milestoneOn: '2026-12-11', minutesPerDay: 5 });
 });
 
-test('11b. reviews alone fill the time: no deadline is invented', async () => {
+// Changed (C12, 2026-12-07): when no date fits, "At my own pace" is recommended (marked), not
+// nothing: the same time a day, new words as it allows. Still no deadline is invented.
+test('11b. reviews alone fill the time: no deadline is invented; own pace is recommended', async () => {
   const busy = createFolder(db, '忙', T0).id;
   for (let i = 0; i < 60; i++) {
     const card = createCard(db, { term: `忙${i}`, folderId: busy }, T0);
@@ -465,8 +485,12 @@ test('11b. reviews alone fill the time: no deadline is invented', async () => {
   await startOn(/^食べ物 · 40$/, 'Use this folder');
   await type('わからない');
   await type('1分');
-  coachSaid(/^At 1 min a day, no date within a year fits all these words\./);
-  expect(screen.queryByRole('button', { name: / · Recommended$/ })).toBeNull();
+  coachSaid(
+    /^At 1 min a day, no date within a year fits all these words\. I'd learn at your own pace/,
+  );
+  // Only own pace is marked: no day.
+  expect(screen.getAllByRole('button', { name: / · Recommended$/ })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'At my own pace · Recommended' })).toBeTruthy();
   atStep('question-deadline');
   nothingSaved();
 });
@@ -495,4 +519,225 @@ test('12. back and start over: back keeps answers; "Keep going" resumes; "Start 
   await tap(/^食べ物 · 40$/, 'checkbox');
   await tap('Use this folder');
   atStep('question-deadline');
+});
+
+// C12: "At my own pace" from the deadline question, and from a goal that does not fit, on the
+// real engine: the estimate shown is the one saved; nothing is saved before "Start this plan".
+test('13. at my own pace: a daily time is needed; the estimate shown is the one saved', async () => {
+  await startOn(/^駅 · 30$/, 'Use this folder');
+  await tap('At my own pace');
+  coachSaid(/^At your own pace, then: no deadline\./);
+  atStep('question-minutes');
+  expect(screen.queryByRole('button', { name: 'No limit' })).toBeNull();
+  await tap('10 min');
+  const own = planOwnPace(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station }], minutesPerDay: 10 },
+    T0,
+  )!;
+  expect(own.finishOn).not.toBeNull();
+  atStep('question-reminders');
+  await tap('No reminders');
+  atStep('plan');
+  expect(screen.getByTestId('plan-own-pace')).toHaveTextContent('At your own pace (no deadline)');
+  expect(screen.getByTestId('plan-own-pace-finish')).toHaveTextContent(
+    /^Every word first studied by about /,
+  );
+  expect(screen.queryByTestId('plan-deadline')).toBeNull();
+  expect(screen.queryByRole('switch')).toBeNull(); // no final check without a last day
+  nothingSaved();
+  await press('coach-confirm');
+  expect(getGoal(db, 'ja')).toMatchObject({
+    scopes: [{ kind: 'folder', folderId: station }],
+    adaptive: true,
+    milestoneOn: null,
+    deadline: null,
+    estimatedFinish: own.finishOn,
+    minutesPerDay: 10,
+    finalCheck: false,
+    words: null,
+  });
+  expect(mockServer.calls).toHaveLength(0);
+});
+
+test('14. a goal that does not fit: "At my own pace" keeps the time and every word', async () => {
+  addCards(300, food, '多');
+  await startOn(/^All cards · 372$/, 'Use all cards');
+  await tap('1 week');
+  await tap('5 min');
+  atStep('fix');
+  await press('fix-own-pace');
+  atStep('question-reminders');
+  await tap('No reminders');
+  atStep('plan');
+  nothingSaved();
+  await press('coach-confirm');
+  expect(getGoal(db, 'ja')).toMatchObject({
+    scopes: [{ kind: 'library' }],
+    adaptive: true,
+    milestoneOn: null,
+    minutesPerDay: 5,
+    words: null,
+  });
+});
+
+test('15. typed in Japanese: 自分のペースで, then a time; "制限なし" is not taken at its own pace', async () => {
+  await i18n.changeLanguage('ja');
+  try {
+    await startOn(/^駅 · 30$/, 'このフォルダにする');
+    await type('自分のペースで');
+    atStep('question-minutes');
+    await type('制限なし');
+    coachSaid(/^自分のペースで学習するには、1日の時間が必要です/);
+    atStep('question-minutes');
+    await type('15分');
+    atStep('question-reminders');
+    nothingSaved();
+    expect(mockServer.calls).toHaveLength(0);
+  } finally {
+    await i18n.changeLanguage('en');
+  }
+});
+
+// ---- v5: the AI leads the conversation within the engine's numbers ------------------------
+
+const fmtDay = (day: string) =>
+  new Date(`${day}T12:00:00`).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+/** The v5 turn the AI server answers next. */
+const turnReply = (action: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+  ai({ version: 5, action, reply: null, remember: [], usage: null, ...extra });
+const ownPaceAt = (minutes: number) =>
+  planOwnPace(
+    db,
+    'ja',
+    { scopes: [{ kind: 'folder', folderId: station }], minutesPerDay: minutes },
+    T0,
+  )!;
+
+test('16. the iPhone conversation: "I don’t know", then "それもわからない": starter plans, one recommended', async () => {
+  await startOn(/^駅 · 30$/, 'Use this folder');
+  await type('I don’t know'); // the iOS keyboard's apostrophe: read on the phone
+  atStep('question-minutes');
+  expect(mockServer.calls).toHaveLength(0);
+  turnReply(
+    { type: 'offer', options: ['own-10', 'own-15'], recommended: 'own-10', complete: false },
+    {
+      reply:
+        "Let's start small at your own pace: you'd first study every word by about {{own-10.finish}}.",
+      remember: ['unsureDeadline', 'unsureTime'],
+    },
+  );
+  await type('それもわからない');
+  // The AI's words, with the engine's date filled in; its plans as buttons with their numbers.
+  const at10 = ownPaceAt(10);
+  coachSaid(
+    `Let's start small at your own pace: you'd first study every word by about ${fmtDay(at10.finishOn!)}.`,
+  );
+  atStep('offer');
+  expect(screen.getByTestId('offer-own-10')).toHaveTextContent(
+    /At my own pace, 10 min a day · Recommended/,
+  );
+  expect(screen.getByTestId('offer-own-15')).toBeTruthy();
+  expect(screen.queryByTestId('offer-own-20')).toBeNull(); // only what the AI picked
+  // The context the AI got: the draft, the engine's plans and the conversation so far.
+  const body = mockServer.calls[0].body as Record<string, unknown>;
+  expect(body).toMatchObject({ version: 5, step: 'minutes', text: 'それもわからない' });
+  expect((body.options as { id: string }[]).map((o) => o.id)).toEqual([
+    'own-10',
+    'own-15',
+    'own-20',
+  ]);
+  expect((body.history as { from: string; text: string }[]).at(-1)).toMatchObject({
+    from: 'coach',
+  });
+  expect((body.history as { text: string }[]).some((h) => h.text === 'I don’t know')).toBe(true);
+  nothingSaved();
+  await press('offer-own-10');
+  atStep('question-reminders');
+  await tap('No reminders');
+  atStep('plan');
+  expect(screen.getByTestId('plan-own-pace')).toBeTruthy();
+  nothingSaved();
+  await press('coach-confirm');
+  expect(getGoal(db, 'ja')).toMatchObject({
+    adaptive: true,
+    milestoneOn: null,
+    minutesPerDay: 10,
+    estimatedFinish: at10.finishOn,
+  });
+});
+
+test('17. "全部おまかせ": a complete plan in one step, still confirmed twice before saving', async () => {
+  await startOn(/^駅 · 30$/, 'Use this folder');
+  turnReply(
+    { type: 'offer', options: ['own-15'], recommended: 'own-15', complete: true },
+    { reply: 'I picked a steady pace for you. You can add reminders later.' },
+  );
+  await type('全部おまかせ');
+  atStep('offer');
+  nothingSaved();
+  await press('offer-own-15');
+  // Nothing else asked: reminders left off (changeable on the plan).
+  atStep('plan');
+  expect(screen.getByTestId('plan-reminders')).toHaveTextContent('No reminders');
+  nothingSaved();
+  await press('coach-confirm');
+  expect(getGoal(db, 'ja')).toMatchObject({ adaptive: true, minutesPerDay: 15, reminderTimes: [] });
+});
+
+test('18. what the AI gets: never folder names, card words or ids, nor text that named a folder', async () => {
+  await startOn(/^駅 · 30$/, 'Use this folder');
+  await tap('2 weeks');
+  await type('食べ物も入れて'); // names a folder: pointed to tapping, never sent
+  // A what-if read on the phone that names a folder: answered here, and kept out of the AI's history.
+  await type('食べ物だけなら15分で足りる？');
+  atStep('whatIf');
+  await tap('Keep as is');
+  expect(mockServer.calls).toHaveLength(0);
+  turnReply({ type: 'clarify' }, { reply: 'Do you mean on weekdays only?' });
+  await type('it depends on the day');
+  expect(mockServer.calls).toHaveLength(1);
+  const sent = JSON.stringify(mockServer.calls[0].body);
+  expect(sent).not.toMatch(/駅|食べ物|食\d|受\d/);
+  expect(sent).not.toContain(station);
+  expect(sent).not.toContain(food);
+  // The conversation is there, with the chosen folders hidden.
+  expect(sent).toContain('[chosen folders]');
+  coachSaid('Do you mean on weekdays only?');
+  atStep('question-minutes'); // a clarifying question changes nothing
+});
+
+test('19. invalid AI answers change nothing and save nothing', async () => {
+  await startOn(/^駅 · 30$/, 'Use this folder');
+  await tap('2 weeks');
+  // Plans the app never sent: the app's own recommendation instead.
+  turnReply({ type: 'offer', options: ['own-999'], recommended: 'own-999' });
+  await type('you choose');
+  expect(screen.queryByTestId('offer-own-999')).toBeNull();
+  // A value out of range: not applied.
+  turnReply({ type: 'answer', change: { minutes: 999, deadline: '2030-01-01' } });
+  await type('lots of time');
+  coachSaid(/^Sorry, I didn't quite get that\./);
+  // A reply naming a fact that was not sent: its words are not shown; the action still checked.
+  turnReply({ type: 'topic', topic: 'workload' }, { reply: 'About {{made.up}} a day.' });
+  await type('how heavy is it');
+  expect(screen.queryByText(/About .* a day\./)).toBeNull();
+  nothingSaved();
+});
+
+test('20. preferences said earlier go to the AI with every later message', async () => {
+  await startOn(/^駅 · 30$/, 'Use this folder');
+  turnReply(
+    { type: 'clarify' },
+    { reply: 'Got it. What matters most to you?', remember: ['prefersShortSessions'] },
+  );
+  await type('I only have short breaks');
+  turnReply({ type: 'clarify' }, { reply: 'Okay.' });
+  await type('mostly on the train');
+  expect(mockServer.calls[1].body.preferences).toEqual(['prefersShortSessions']);
 });

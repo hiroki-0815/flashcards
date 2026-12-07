@@ -11,10 +11,17 @@ import type { StudyScope } from '@/features/study/studyScope';
 import { DEADLINE_PRESETS } from '../goalChoices';
 import { addDays, daysBetween, fromDayKey, toDayKey, type DayKey } from '../goalPlan';
 import { cardsOf, countsFor } from '../goalService';
-import { planJourney } from '../journeyService';
+import { planJourney, planOwnPace } from '../journeyService';
 import { previewAdaptive, previewGoal, type GoalPreview } from '../workloadService';
 import { draftScopes, goalPlaces, type GoalPlaceInput } from './coachPlaces';
-import type { CoachAnswers, CoachFacts, CoachJourney, PlanFacts } from './coachState';
+import {
+  OWN_PACE,
+  type CoachAnswers,
+  type CoachFacts,
+  type CoachJourney,
+  type CoachOption,
+  type PlanFacts,
+} from './coachState';
 
 /** A place the coach offers, with what makes it relevant (cards not started yet). */
 export type PlaceOption = GoalPlaceInput & { notStarted: number };
@@ -34,6 +41,8 @@ export type CoachPlan = {
    * word is introduced (null: none yet).
    */
   journey: { milestoneOn: DayKey; milestoneWords: number; finishOn: DayKey | null } | null;
+  /** At its own pace: the daily time and the estimate (null: none yet). null otherwise. */
+  ownPace: { minutes: number; finishOn: DayKey | null } | null;
 };
 
 export type CoachEngine = {
@@ -42,7 +51,15 @@ export type CoachEngine = {
   places: PlaceOption[];
   factsOf: (answers: CoachAnswers) => CoachFacts;
   planOf: (answers: CoachAnswers) => CoachPlan | null;
+  /**
+   * Starter plans for the chosen places (none before they are chosen): at my own pace at the
+   * usual daily times (and the learner's own time), and by the suggested day for their time.
+   */
+  optionsOf: (answers: CoachAnswers) => CoachOption[];
 };
+
+/** The daily times starter plans are offered at (with the learner's own, if they gave one). */
+export const STARTER_MINUTES = [10, 15, 20] as const;
 
 export function createCoachEngine(
   db: Db,
@@ -70,12 +87,35 @@ export function createCoachEngine(
     cardsOf(db, language, scopes).filter((row) => row.state !== 0 && row.due < startOfTomorrow)
       .length;
 
+  // "At my own pace": every word of the places in the adaptive plan at the minutes (as saved).
+  const ownPaces = new Map<string, { preview: GoalPreview; finishOn: DayKey | null } | null>();
+  const ownPaceOf = (placeIds: string[], minutes: number) => {
+    const key = JSON.stringify([placeIds, minutes]);
+    if (!ownPaces.has(key)) {
+      const own = planOwnPace(
+        db,
+        language,
+        { scopes: draftScopes(placeIds), minutesPerDay: minutes },
+        now,
+      );
+      ownPaces.set(key, own && { preview: own.preview, finishOn: own.finishOn });
+    }
+    return ownPaces.get(key) ?? null;
+  };
+  /** At its own pace with a daily time: its forecast; null when not at its own pace or no time yet. */
+  const ownPaceFor = (answers: CoachAnswers) =>
+    answers.deadline === OWN_PACE && answers.placeIds?.length && typeof answers.minutes === 'number'
+      ? ownPaceOf(answers.placeIds, answers.minutes)
+      : null;
+
   const previews = new Map<string, GoalPreview>();
   const previewOf = (answers: CoachAnswers): GoalPreview | null => {
     if (!answers.placeIds?.length || !answers.deadline) return null;
+    if (answers.deadline === OWN_PACE) return ownPaceFor(answers)?.preview ?? null;
+    const deadline = answers.deadline;
     const minutes = answers.minutes ?? null;
     const { journey } = answers;
-    const key = JSON.stringify([answers.placeIds, answers.deadline, minutes, journey ?? null]);
+    const key = JSON.stringify([answers.placeIds, deadline, minutes, journey ?? null]);
     let preview = previews.get(key);
     if (!preview) {
       const scopes = draftScopes(answers.placeIds);
@@ -91,7 +131,7 @@ export function createCoachEngine(
           : previewGoal(
               db,
               language,
-              { scopes, words: null, deadline: answers.deadline, minutesPerDay: minutes },
+              { scopes, words: null, deadline, minutesPerDay: minutes },
               now,
             );
       previews.set(key, preview);
@@ -171,7 +211,26 @@ export function createCoachEngine(
     }
     const preview = placeFacts && placeFacts.total > 0 ? previewOf(answers) : null;
     let plan: PlanFacts | null = null;
-    if (preview && answers.deadline) {
+    const own = placeFacts && placeFacts.total > 0 ? ownPaceFor(answers) : null;
+    if (preview && own) {
+      // At its own pace: the adaptive plan keeps the minutes by design (new words wait).
+      const first = preview.days[0];
+      plan = {
+        days: preview.days.length,
+        dailyNew: preview.dailyNew,
+        busiestMinutes: preview.busiestMinutes,
+        overdueReviews: preview.overdue.reviews,
+        overdueMinutes: preview.overdue.minutes,
+        fits: true,
+        minutesNeeded: null,
+        todayNew: first?.newCards ?? 0,
+        todayMinutes: (first?.minutes ?? 0) + preview.overdue.minutes,
+        words: preview.total,
+        journey: null,
+        reviewsFill: false,
+        ownPace: { finishOn: own.finishOn },
+      };
+    } else if (preview && answers.deadline && answers.deadline !== OWN_PACE) {
       const fit = preview.feasibility;
       const first = preview.days[0];
       plan = {
@@ -192,6 +251,7 @@ export function createCoachEngine(
             : null,
         // No new word fits: reviews alone fill the time (see PlanFacts).
         reviewsFill: !fit.fits && fit.cardsThatFit === 0,
+        ownPace: null,
       };
     }
     const facts: CoachFacts = { library: libraryFacts, places: placeFacts, plan };
@@ -209,25 +269,72 @@ export function createCoachEngine(
   const planOf = (answers: CoachAnswers): CoachPlan | null => {
     const preview = previewOf(answers);
     if (!preview || !answers.deadline) return null;
+    const own = ownPaceFor(answers);
+    const deadline = answers.deadline === OWN_PACE ? null : answers.deadline;
     let reviewOnlyDays = 0;
     for (let i = preview.days.length - 1; i >= 0 && preview.days[i].newCards === 0; i--)
       reviewOnlyDays++;
     return {
       preview,
-      days: answers.journey ? preview.days.length : daysBetween(today, answers.deadline) + 1,
+      days:
+        answers.journey || deadline === null
+          ? preview.days.length
+          : daysBetween(today, deadline) + 1,
       totalNew: preview.days.reduce((sum, d) => sum + d.newCards, 0),
       totalReviews: preview.days.reduce((sum, d) => sum + d.reviews, 0) + preview.overdue.reviews,
       reviewOnlyDays: reviewOnlyDays === preview.days.length ? 0 : reviewOnlyDays,
       words: preview.total,
-      journey: answers.journey
-        ? {
-            milestoneOn: answers.deadline,
-            milestoneWords: answers.journey.milestoneWords,
-            finishOn: answers.journey.finishOn,
-          }
-        : null,
+      journey:
+        answers.journey && deadline
+          ? {
+              milestoneOn: deadline,
+              milestoneWords: answers.journey.milestoneWords,
+              finishOn: answers.journey.finishOn,
+            }
+          : null,
+      ownPace:
+        own && typeof answers.minutes === 'number'
+          ? { minutes: answers.minutes, finishOn: own.finishOn }
+          : null,
     };
   };
 
-  return { today, places, factsOf, planOf };
+  const optionsOf = (answers: CoachAnswers): CoachOption[] => {
+    const { placeIds } = answers;
+    if (!placeIds?.length) return [];
+    const own = typeof answers.minutes === 'number' ? answers.minutes : null;
+    const times = [...new Set([...STARTER_MINUTES, ...(own === null ? [] : [own])])].sort(
+      (a, b) => a - b,
+    );
+    const options: CoachOption[] = [];
+    for (const minutes of times) {
+      const plan = ownPaceOf(placeIds, minutes);
+      if (!plan) continue;
+      options.push({
+        id: `own-${minutes}`,
+        change: { deadline: OWN_PACE, minutes },
+        minutes,
+        finishOn: plan.finishOn,
+        newToday: plan.preview.days[0]?.newCards ?? 0,
+      });
+    }
+    // By a day: the engine's suggestion for the learner's own time (when one fits).
+    if (own !== null) {
+      const day = suggestDeadline(placeIds, own);
+      const preview =
+        day && previewOf({ finalCheck: false, placeIds, deadline: day, minutes: own });
+      if (day && preview) {
+        options.push({
+          id: `by-${own}`,
+          change: { deadline: day, minutes: own },
+          minutes: own,
+          finishOn: day,
+          newToday: preview.days[0]?.newCards ?? 0,
+        });
+      }
+    }
+    return options;
+  };
+
+  return { today, places, factsOf, planOf, optionsOf };
 }

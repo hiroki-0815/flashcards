@@ -13,6 +13,22 @@ test('normalize: full-width to half-width, case, spaces and end punctuation', ()
 });
 
 describe('deadline', () => {
+  // C12: the "At my own pace" option, typed as its label (other wordings go to the AI).
+  test.each([
+    'At my own pace',
+    'at my own pace.',
+    '自分のペースで学習',
+    '自分のペースで',
+    'マイペース',
+    '期限なし',
+  ])('"%s" is at my own pace (no day)', (text) => {
+    expect(parse('deadline', text)).toEqual({ deadline: 'ownPace' });
+  });
+
+  test('own pace is only an answer to "by when", not to the daily time', () => {
+    expect(parse('minutes', '自分のペースで')).toBeNull();
+  });
+
   test('ISO and slashed dates, and Japanese dates', () => {
     expect(parse('deadline', '2026-12-20')).toEqual({ deadline: '2026-12-20' });
     expect(parse('deadline', '2027/1/5')).toEqual({ deadline: '2027-01-05' });
@@ -149,6 +165,22 @@ describe('going back and starting over, read on the phone (C11)', () => {
     'please',
   ])('"%s" is not navigation (it may be an answer)', (text) => {
     expect(parseCommand(text)).toBeNull();
+  });
+});
+
+// Bug (2026-12-07, on an iPhone): the iOS keyboard types "smart" quotes (’ U+2019), so
+// "I don’t know" was not read on the phone. Typed text means the same with either quote.
+describe('smart quotes from the iOS keyboard read as plain ones', () => {
+  test.each([
+    ['I don\u2019t know', 'recommend'],
+    ['I\u2019m not sure', 'recommend'],
+    ['It\u2019s up to you', 'recommend'],
+    ['don\u2018t know', 'recommend'],
+  ])('"%s" is read as with a plain quote', (text, command) => {
+    expect(parseCommand(text)).toBe(command);
+    expect(parseCommand(text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"'))).toBe(
+      command,
+    );
   });
 });
 

@@ -3,7 +3,7 @@
 import type { TFunction } from 'i18next';
 
 import type { DayKey } from '../goalPlan';
-import type { CoachChange, CoachLine } from './coachState';
+import { OWN_PACE, type CoachChange, type CoachLine } from './coachState';
 
 /** Values named `date` or `finish` are days; `times` are lists. */
 export function coachText(
@@ -18,6 +18,8 @@ export function coachText(
       values[name] = formatDay(value);
     else values[name] = value;
   }
+  // The AI's words (v5): already checked, with the engine's numbers filled in.
+  if (line.key === 'aiReply') return String(values.text ?? '');
   // Keys are checked by the coach tests (every key renders in both languages).
   return t(`coach.${line.key}` as never, values);
 }
@@ -31,7 +33,8 @@ export function answerLabel(
 ): string {
   const parts: string[] = [];
   if (change.placeIds) parts.push(change.placeIds.map(placeName).join(t('coach.listSeparator')));
-  if (change.deadline) parts.push(formatDay(change.deadline));
+  if (change.deadline === OWN_PACE) parts.push(t('coach.answerOwnPace'));
+  else if (change.deadline) parts.push(formatDay(change.deadline));
   if (change.minutes !== undefined) {
     parts.push(
       change.minutes === null

@@ -2,8 +2,10 @@
 // number of minutes, times, "none". Anything else returns null, and only then does the app ask
 // the AI (C4). Folders are never read from text: they are picked with buttons. Japanese and
 // English, full-width or half-width.
+import { plainQuotes } from '@/lib/text';
+
 import { addDays, fromDayKey, toDayKey, type DayKey } from '../goalPlan';
-import type { CoachChange, CoachSlot } from './coachState';
+import { OWN_PACE, type CoachChange, type CoachSlot } from './coachState';
 
 /** The questions that can be answered by typing (folders are tap-only). */
 export type TypedSlot = Exclude<CoachSlot, 'places'>;
@@ -15,6 +17,21 @@ const MAX_MINUTES = 240;
 
 // Not "none" or なし: for minutes they could mean "no time" (the AI reads those).
 const NO_LIMIT_WORDS = ['no limit', 'unlimited', '制限なし', '指定なし', '無制限'];
+/**
+ * The "At my own pace" option typed as its label (offline). Other wordings are understood by
+ * the AI, from the conversation, not by more phrases here.
+ */
+const OWN_PACE_WORDS = [
+  'at my own pace',
+  'my own pace',
+  'own pace',
+  'no deadline',
+  '自分のペースで学習',
+  '自分のペースで',
+  '自分のペース',
+  'マイペース',
+  '期限なし',
+];
 const NO_REMINDER_WORDS = [
   'no',
   'none',
@@ -34,7 +51,7 @@ const TOMORROW_WORDS = ['tomorrow', '明日', 'あした'];
 
 /** Same text for comparing: NFKC (full-width → half-width), lower case, trimmed, no end punctuation. */
 export function normalize(text: string): string {
-  return text
+  return plainQuotes(text)
     .normalize('NFKC')
     .toLowerCase()
     .trim()
@@ -104,6 +121,7 @@ export function parseAnswer(slot: TypedSlot, text: string, today: DayKey): Coach
   if (!clean) return null;
   switch (slot) {
     case 'deadline': {
+      if (OWN_PACE_WORDS.includes(clean)) return { deadline: OWN_PACE };
       const deadline = parseDeadline(clean, today);
       return deadline ? { deadline } : null;
     }

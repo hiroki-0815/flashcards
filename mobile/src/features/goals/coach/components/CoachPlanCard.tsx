@@ -13,7 +13,7 @@ import colors from '@/theme/colors';
 import { ScheduleChart } from '../../components/ScheduleChart';
 import { useFormatDay } from '../../components/useFormatDay';
 import type { CoachPlan } from '../coachEngine';
-import type { CoachAnswers, CoachSlot } from '../coachState';
+import { dayOf, type CoachAnswers, type CoachSlot } from '../coachState';
 import { ActionButton } from './CoachOptions';
 
 function Row({
@@ -73,7 +73,7 @@ export function CoachPlanCard({
   const formatDay = useFormatDay();
   const [why, setWhy] = useState(false);
   const [details, setDetails] = useState(false);
-  const { preview, journey } = plan;
+  const { preview, journey, ownPace } = plan;
   const edit = (slot: CoachSlot) => (active ? () => onEdit(slot) : undefined);
   const times = answers.reminderTimes ?? [];
 
@@ -82,7 +82,8 @@ export function CoachPlanCard({
       <Text accessibilityRole="header" className="text-lg font-semibold text-ink">
         {t('coach.planTitle')}
       </Text>
-      {journey ? (
+      {/* A journey or at my own pace: the adaptive plan (estimates, no deadline to keep). */}
+      {journey || ownPace ? (
         <>
           <View>
             <Row
@@ -106,24 +107,49 @@ export function CoachPlanCard({
               onPress={edit('minutes')}
               testID="plan-minutes"
             />
-            <Row
-              icon="flag-outline"
-              text={t('coach.planStep1', {
-                date: formatDay(journey.milestoneOn),
-                count: journey.milestoneWords,
-              })}
-              onPress={edit('deadline')}
-              testID="plan-step1"
-            />
-            <Row
-              icon="trophy-outline"
-              text={
-                journey.finishOn
-                  ? t('coach.planStep2', { date: formatDay(journey.finishOn), total: plan.words })
-                  : t('coach.planStep2Open', { total: plan.words })
-              }
-              testID="plan-step2"
-            />
+            {journey ? (
+              <>
+                <Row
+                  icon="flag-outline"
+                  text={t('coach.planStep1', {
+                    date: formatDay(journey.milestoneOn),
+                    count: journey.milestoneWords,
+                  })}
+                  onPress={edit('deadline')}
+                  testID="plan-step1"
+                />
+                <Row
+                  icon="trophy-outline"
+                  text={
+                    journey.finishOn
+                      ? t('coach.planStep2', {
+                          date: formatDay(journey.finishOn),
+                          total: plan.words,
+                        })
+                      : t('coach.planStep2Open', { total: plan.words })
+                  }
+                  testID="plan-step2"
+                />
+              </>
+            ) : ownPace ? (
+              <>
+                <Row
+                  icon="leaf-outline"
+                  text={t('coach.planOwnPace')}
+                  onPress={edit('deadline')}
+                  testID="plan-own-pace"
+                />
+                <Row
+                  icon="trophy-outline"
+                  text={
+                    ownPace.finishOn
+                      ? t('coach.planOwnPaceFinish', { date: formatDay(ownPace.finishOn) })
+                      : t('coach.planOwnPaceOpen')
+                  }
+                  testID="plan-own-pace-finish"
+                />
+              </>
+            ) : null}
             <Row
               icon="notifications-outline"
               text={
@@ -188,7 +214,7 @@ export function CoachPlanCard({
             <Row
               icon="calendar-outline"
               text={t('coach.planDeadline', {
-                date: formatDay(answers.deadline!),
+                date: formatDay(dayOf(answers.deadline)!),
                 count: plan.days,
               })}
               onPress={edit('deadline')}
@@ -265,8 +291,8 @@ export function CoachPlanCard({
           ) : null}
         </>
       )}
-      {/* A journey has no last day: no final check. */}
-      {journey ? null : (
+      {/* A journey or at my own pace has no last day: no final check. */}
+      {journey || ownPace ? null : (
         <View className="flex-row items-center gap-3 border-t border-line pt-3">
           <View className="flex-1">
             <Text className="text-base text-ink">{t('goals.finalCheckLabel')}</Text>

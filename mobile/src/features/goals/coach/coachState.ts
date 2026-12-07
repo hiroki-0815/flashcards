@@ -12,10 +12,22 @@ export type CoachSlot = 'places' | 'deadline' | 'minutes' | 'reminders';
 /** The order the coach asks in; an answered slot is skipped. */
 export const SLOT_ORDER: readonly CoachSlot[] = ['places', 'deadline', 'minutes', 'reminders'];
 
+/**
+ * "At my own pace" (C12), the answer to "by when" without a day: an adaptive goal paced by
+ * the daily time (so it needs one), with the engine's estimate of when every word is first
+ * studied.
+ */
+export const OWN_PACE = 'ownPace';
+export type OwnPaceAnswer = typeof OWN_PACE;
+/** A deadline answer that is a day (not "at my own pace"). */
+export const dayOf = (deadline: DayKey | OwnPaceAnswer | undefined): DayKey | undefined =>
+  deadline === OWN_PACE ? undefined : deadline;
+
 /** What the learner decided so far; undefined = not answered yet. */
 export type CoachAnswers = {
   placeIds?: string[];
-  deadline?: DayKey;
+  /** A day, or "at my own pace". */
+  deadline?: DayKey | OwnPaceAnswer;
   /** null = no daily limit. */
   minutes?: number | null;
   /** [] = no reminders. */
@@ -88,6 +100,11 @@ export type PlanFacts = {
    * started word count, whatever the goal's folders, and a later deadline only adds days).
    */
   reviewsFill: boolean;
+  /**
+   * At its own pace: the adaptive forecast's day every word is first studied (null: none
+   * within a year). The plan always fits its minutes (new words wait for room). null otherwise.
+   */
+  ownPace: { finishOn: DayKey | null } | null;
 };
 export type CoachFacts = {
   library: LibraryFacts;
@@ -100,6 +117,35 @@ export type CoachFacts = {
    */
   suggestedDeadline?: DayKey | null;
 };
+/**
+ * A starter plan the coach can offer (C12/v5), worked out by the planning engine: at my own
+ * pace (or by the engine's suggested day) at a daily time, with the estimate (null: none yet)
+ * and today's new words. The AI only picks among them by `id`; choosing one applies `change`.
+ */
+export type CoachOption = {
+  id: string;
+  change: CoachChange;
+  minutes: number;
+  finishOn: DayKey | null;
+  newToday: number;
+};
+
+/**
+ * What the learner said earlier that still matters (v5): kept for the whole conversation and
+ * sent to the AI each turn, so it outlives the recent history it sees.
+ */
+export const PREFERENCES = [
+  'unsureDeadline',
+  'unsureTime',
+  'delegates',
+  'prefersOwnPace',
+  'prefersDeadline',
+  'prefersShortSessions',
+  'wantsToFinishSooner',
+  'noReminders',
+] as const;
+export type Preference = (typeof PREFERENCES)[number];
+
 /** Reads the facts for a set of answers (the app passes the planning engine; tests a fake). */
 export type FactsOf = (answers: CoachAnswers) => CoachFacts;
 
@@ -155,14 +201,13 @@ export type CoachKey =
   | 'confirmedReviews'
   | 'recommendDeadlineLater'
   | 'recommendDeadline'
-  | 'recommendDeadlineNone'
   | 'recommendDeadlineNoLimit'
   | 'recommendMinutesUnknown'
   | 'recommendReminders'
   | 'recommendPlan'
   | 'recommendFixJourney'
   | 'recommendFixMinutes'
-  | 'recommendFixNone'
+  | 'recommendFixOwnPace'
   | 'restartConfirm'
   | 'restartCancelled'
   | 'topicFsrs'
@@ -191,7 +236,19 @@ export type CoachKey =
   | 'whatIfNoReminders'
   | 'whatIfSame'
   | 'whatIfAsk'
-  | 'whatIfKept';
+  | 'whatIfKept'
+  | 'ackOwnPace'
+  | 'ackOwnPaceMinutes'
+  | 'ackOwnPaceOpen'
+  | 'ownPaceNeedsMinutes'
+  | 'recommendOwnPace'
+  | 'whatIfOwnPace'
+  | 'whatIfOwnPaceOpen'
+  | 'whatIfOwnPaceMinutes'
+  | 'aiReply'
+  | 'offerIntro'
+  | 'offerKept'
+  | 'recommendStarter';
 
 /**
  * What a question is about (C11): answered with a template and the engine's numbers, never
@@ -214,12 +271,19 @@ export const COACH_TOPICS: readonly CoachTopic[] = [
 export type CoachAsk =
   /**
    * `recommended`: for minutes, the daily time the plan needs (the coach says why).
-   * `suggested`: for the deadline, the day the engine recommends for the minutes (on request).
+   * `suggested`: for the deadline, the day the engine recommends for the minutes (on request),
+   * or "at my own pace" when no day within a year fits them.
    */
-  | { kind: 'question'; slot: CoachSlot; recommended?: number; suggested?: DayKey }
+  | {
+      kind: 'question';
+      slot: CoachSlot;
+      recommended?: number;
+      suggested?: DayKey | OwnPaceAnswer;
+    }
   /**
    * The goal does not fit: offer what would (either may be null): every word in two steps
-   * (recommended), or more minutes a day; or keep it anyway. `words`: the goal's words.
+   * (recommended), or more minutes a day; or at my own pace (always fits); or keep it anyway.
+   * `words`: the goal's words.
    */
   | {
       kind: 'fix';
@@ -241,7 +305,19 @@ export type CoachAsk =
    * "What if…?": the change was previewed with the engine; applied only if the learner taps
    * yes, else the conversation goes on with `resume`.
    */
-  | { kind: 'whatIf'; change: CoachChange; resume: CoachAsk | null };
+  | { kind: 'whatIf'; change: CoachChange; resume: CoachAsk | null }
+  /**
+   * Starter plans (the engine's), one perhaps `recommended`: choosing one applies it (nothing
+   * is saved); "None of these" goes on with `resume`. `complete`: the learner left it all to
+   * the coach, so a choice also answers what is left (no reminders, added later if wanted).
+   */
+  | {
+      kind: 'offer';
+      options: CoachOption[];
+      recommended: string | null;
+      complete: boolean;
+      resume: CoachAsk | null;
+    };
 
 export type CoachEntry =
   | { id: number; from: 'coach'; lines: CoachLine[]; ask: CoachAsk | null }
@@ -261,6 +337,8 @@ export type CoachState = {
    */
   deadlineLater: boolean;
   confirmed: boolean;
+  /** What the learner said earlier that still matters (see PREFERENCES). */
+  preferences: Preference[];
 };
 
 /**
@@ -282,7 +360,13 @@ const NOT_READ_KEY: Record<NotReadReason, CoachKey> = {
   folders: 'notReadFolders',
 };
 
-export type CoachEvent =
+/**
+ * What the AI adds to an event it chose (v5): its words, with the facts already filled in by
+ * the app, shown first in the coach's message; and preferences to keep.
+ */
+export type AiNotes = { reply?: string | null; remember?: Preference[] };
+
+export type CoachEvent = (
   | { type: 'start' }
   /** An answer: tapped (`text` null) or read from typed text (one or more slots). */
   | { type: 'answer'; change: CoachChange; text: string | null }
@@ -303,7 +387,12 @@ export type CoachEvent =
    * what is asked, never applied without a tap; answers are kept. Not knowing the deadline
    * asks the minutes first, then suggests a deadline that fits them.
    */
-  | { type: 'recommend'; text: string | null }
+  | {
+      type: 'recommend';
+      text: string | null;
+      /** Starter plans from the engine, for a daily time the coach can't work out alone. */
+      options?: CoachOption[];
+    }
   /** A question about planning or memory (typed): answered, then the open question again. */
   | { type: 'question'; topic: CoachTopic; text: string | null }
   /**
@@ -320,7 +409,27 @@ export type CoachEvent =
   | { type: 'keepTight' }
   | { type: 'finalCheck'; on: boolean }
   /** The plan was saved (the app saves first, then sends this). */
-  | { type: 'confirmed' };
+  | { type: 'confirmed' }
+  /**
+   * Starter plans offered (v5: the AI picked them among the engine's; ids already checked).
+   */
+  | {
+      type: 'offer';
+      options: CoachOption[];
+      recommended: string | null;
+      complete: boolean;
+      text: string | null;
+    }
+  /** The learner chose an offered plan (a tap): applied as an answer. */
+  | { type: 'offerPick'; id: string }
+  /** "None of these": nothing changes. */
+  | { type: 'offerKeep' }
+  /** The AI's words only (a clarifying question): the same question stays open. */
+  | { type: 'say'; text: string | null }
+  /** The AI moves to another question (typed `text`). */
+  | { type: 'ask'; slot: CoachSlot; text: string | null }
+) &
+  AiNotes;
 
 export const initialCoachState = (): CoachState => ({
   answers: { finalCheck: false },
@@ -329,6 +438,7 @@ export const initialCoachState = (): CoachState => ({
   tightAccepted: false,
   deadlineLater: false,
   confirmed: false,
+  preferences: [],
 });
 
 /** The next thing to ask: a slot being changed, else the first unanswered one, else the plan. */
@@ -396,6 +506,7 @@ function acknowledge(
       return lines;
     }
     case 'deadline': {
+      if (answers.deadline === OWN_PACE) return [{ key: 'ackOwnPace' }];
       if (!plan || !answers.deadline) return [];
       const date = answers.deadline;
       if (plan.dailyNew === 0) {
@@ -406,8 +517,21 @@ function acknowledge(
     }
     case 'minutes': {
       if (!plan || answers.minutes === undefined) return [];
-      const lines: CoachLine[] =
-        answers.minutes === null
+      const lines: CoachLine[] = plan.ownPace
+        ? // At its own pace: the time always fits; the estimate, or none yet.
+          [
+            plan.ownPace.finishOn
+              ? {
+                  key: 'ackOwnPaceMinutes',
+                  params: {
+                    minutes: answers.minutes ?? 0,
+                    count: plan.todayNew,
+                    finish: plan.ownPace.finishOn,
+                  },
+                }
+              : { key: 'ackOwnPaceOpen', params: { minutes: answers.minutes ?? 0 } },
+          ]
+        : answers.minutes === null
           ? [{ key: 'ackNoLimit', params: { busiest: plan.busiestMinutes } }]
           : plan.fits
             ? [
@@ -470,7 +594,8 @@ function reply(
     if (!plan.journey) {
       fixLines.push({ key: plan.reviewsFill ? 'noFitReviews' : 'noFitYear', params: { minutes } });
     }
-    if (plan.journey || more !== null) fixLines.push({ key: 'fixOffer' });
+    // At my own pace always fits the time (new words wait for room): something always works.
+    fixLines.push({ key: 'fixOffer' });
     return {
       id,
       from: 'coach',
@@ -517,10 +642,11 @@ function deadlineSuggestion(
     return { from: 'coach', lines: [...lines, ask], ask: { kind: 'question', slot: 'deadline' } };
   }
   if (suggested === null) {
+    // No day within a year fits these minutes: at my own pace does (new words wait for room).
     return {
       from: 'coach',
-      lines: [...lines, { key: 'recommendDeadlineNone', params: { minutes } }, ask],
-      ask: { kind: 'question', slot: 'deadline' },
+      lines: [...lines, { key: 'recommendOwnPace', params: { minutes } }],
+      ask: { kind: 'question', slot: 'deadline', suggested: OWN_PACE },
     };
   }
   return {
@@ -569,8 +695,33 @@ const withEntry = (state: CoachState, entry: NewEntry): CoachState => ({
   entries: [...state.entries, { ...entry, id: state.entries.length } as CoachEntry],
 });
 
+/**
+ * Starter plans at my own pace (the engine's), for a learner who knows neither the deadline nor
+ * the daily time: a few daily times with their estimates; the smallest time with an estimate
+ * is recommended. null when the engine has none.
+ */
+function starterOffer(
+  state: CoachState,
+  options: CoachOption[],
+  resume: CoachAsk,
+): CoachState | null {
+  const own = options.filter((o) => o.change.deadline === OWN_PACE).slice(0, 3);
+  if (own.length === 0) return null;
+  const recommended = own.find((o) => o.finishOn !== null)?.id ?? null;
+  return withEntry(state, {
+    from: 'coach',
+    lines: [{ key: 'recommendStarter' }],
+    ask: { kind: 'offer', options: own, recommended, complete: false, resume },
+  });
+}
+
 /** The coach's recommendation for what is asked now (see the `recommend` event). */
-function recommend(state: CoachState, text: string | null, factsOf: FactsOf): CoachState {
+function recommend(
+  state: CoachState,
+  text: string | null,
+  factsOf: FactsOf,
+  options: CoachOption[] = [],
+): CoachState {
   const ask = openAsk(currentAsk(state));
   if (!ask || ask.kind === 'start' || ask.kind === 'addCards' || ask.kind === 'restart') {
     return state;
@@ -602,8 +753,8 @@ function recommend(state: CoachState, text: string | null, factsOf: FactsOf): Co
         if (facts.plan && facts.plan.busiestMinutes > 0) {
           return withEntry(said, question(said, 'minutes', [], facts));
         }
-        // No deadline yet (or nothing to do): no number to recommend.
-        return again([{ key: 'recommendMinutesUnknown' }]);
+        // No deadline to work a time out from: starter plans at my own pace, if any.
+        return starterOffer(said, options, ask) ?? again([{ key: 'recommendMinutesUnknown' }]);
       }
       case 'reminders':
         return again([{ key: 'recommendReminders' }]);
@@ -612,7 +763,7 @@ function recommend(state: CoachState, text: string | null, factsOf: FactsOf): Co
   if (ask.kind === 'fix') {
     if (ask.journey) return again([{ key: 'recommendFixJourney' }]);
     if (ask.minutes !== null) return again([{ key: 'recommendFixMinutes' }]);
-    return again([{ key: 'recommendFixNone' }]);
+    return again([{ key: 'recommendFixOwnPace' }]);
   }
   // The plan: if it was kept although it doesn't fit, the choices that fit come again.
   if (state.tightAccepted && facts.plan && !facts.plan.fits) {
@@ -636,7 +787,7 @@ function canType(ask: CoachAsk | null): ask is CoachAsk {
 
 /** What the learner is answering now: under a what-if, the question it interrupted. */
 const openAsk = (ask: CoachAsk | null): CoachAsk | null =>
-  ask?.kind === 'whatIf' ? ask.resume : ask;
+  ask?.kind === 'whatIf' || ask?.kind === 'offer' ? ask.resume : ask;
 
 /** Back to what was asked: a question is asked again; options on screen speak for themselves. */
 function askAgain(state: Pick<CoachState, 'editing'>, ask: CoachAsk | null): CoachLine[] {
@@ -671,7 +822,14 @@ function topicLines(topic: CoachTopic, answers: CoachAnswers, facts: CoachFacts)
         ? [{ key: 'topicWorkload', params: { count: plan.dailyNew, busiest: plan.busiestMinutes } }]
         : [{ key: 'topicWorkloadUnknown' }];
     case 'missedDays':
-      return [{ key: answers.journey ? 'topicMissedDaysJourney' : 'topicMissedDays' }];
+      return [
+        {
+          key:
+            answers.journey || answers.deadline === OWN_PACE
+              ? 'topicMissedDaysJourney'
+              : 'topicMissedDays',
+        },
+      ];
     case 'finish':
       return finishLines(answers, facts);
     case 'adjust':
@@ -685,6 +843,13 @@ function topicLines(topic: CoachTopic, answers: CoachAnswers, facts: CoachFacts)
 function finishLines(answers: CoachAnswers, facts: CoachFacts): CoachLine[] {
   const { plan } = facts;
   const minutes = answers.minutes;
+  if (answers.deadline === OWN_PACE) {
+    // At its own pace: the adaptive estimate (the same words as a journey's message).
+    if (!plan?.ownPace || typeof minutes !== 'number') return [{ key: 'topicFinishUnknown' }];
+    return plan.ownPace.finishOn
+      ? [{ key: 'topicFinishJourney', params: { minutes, finish: plan.ownPace.finishOn } }]
+      : [{ key: 'topicFinishJourneyOpen' }];
+  }
   if (answers.journey && typeof minutes === 'number') {
     const { finishOn } = answers.journey;
     return finishOn
@@ -724,7 +889,13 @@ function previewLines(answers: CoachAnswers, change: CoachChange, factsOf: Facts
   const lines: CoachLine[] = [];
   if (change.deadline !== undefined || change.minutes !== undefined) {
     const minutes = after.minutes;
-    if (plan && after.deadline) {
+    if (after.deadline === OWN_PACE) {
+      // At its own pace: needs a daily time (no limit can't pace it); then the estimate.
+      if (typeof minutes !== 'number') lines.push({ key: 'whatIfOwnPaceMinutes' });
+      else if (plan?.ownPace?.finishOn)
+        lines.push({ key: 'whatIfOwnPace', params: { minutes, finish: plan.ownPace.finishOn } });
+      else lines.push({ key: 'whatIfOwnPaceOpen', params: { minutes } });
+    } else if (plan && after.deadline) {
       if (change.deadline !== undefined) {
         lines.push({
           key: 'whatIfDeadline',
@@ -791,8 +962,29 @@ export function currentAsk(state: CoachState): CoachAsk | null {
   return null;
 }
 
-/** One step of the conversation. `factsOf` reads the planning engine for the new answers. */
+/**
+ * One step of the conversation. `factsOf` reads the planning engine for the new answers. The
+ * AI's words (v5) open the coach's new message; its preferences are kept.
+ */
 export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf): CoachState {
+  const next = step(state, event, factsOf);
+  if (next === state) return state;
+  let result = next;
+  const reply = event.reply?.trim();
+  const last = result.entries.at(-1);
+  if (reply && last?.from === 'coach' && last.id >= state.entries.length) {
+    const lines: CoachLine[] = [{ key: 'aiReply', params: { text: reply } }, ...last.lines];
+    result = { ...result, entries: [...result.entries.slice(0, -1), { ...last, lines }] };
+  }
+  const remember = [...new Set(event.remember ?? [])].filter(
+    (p) => PREFERENCES.includes(p) && !result.preferences.includes(p),
+  );
+  if (remember.length > 0)
+    result = { ...result, preferences: [...result.preferences, ...remember] };
+  return result;
+}
+
+function step(state: CoachState, event: CoachEvent, factsOf: FactsOf): CoachState {
   if (state.confirmed && event.type !== 'start') return state; // the plan is saved: the talk is over
   switch (event.type) {
     case 'start': {
@@ -826,6 +1018,16 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
       let answers = withChange(state.answers, event.change);
       // A journey has no last day to check on.
       if (event.change.journey) answers.finalCheck = false;
+      // At my own pace: no last day to check on (a journey went with the old deadline); it
+      // needs a daily time (no limit can't pace it).
+      const ownPaceLines: CoachLine[] = [];
+      if (answers.deadline === OWN_PACE) {
+        answers.finalCheck = false;
+        if (answers.minutes === null) {
+          delete answers.minutes;
+          ownPaceLines.push({ key: 'ownPaceNeedsMinutes' });
+        }
+      }
       let facts = factsOf(answers);
       const lines: CoachLine[] = [];
       // Places without cards cannot be a goal: say so and ask again.
@@ -850,8 +1052,9 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
         tightAccepted: affectsFit ? false : next.tightAccepted,
       };
       for (const slot of changed) lines.push(...acknowledge(slot, answers, facts));
+      lines.push(...ownPaceLines);
       // A journey: every word at the learner's pace, in two steps (dates are estimates).
-      if (event.change.journey && answers.journey && answers.deadline) {
+      if (event.change.journey && answers.journey && dayOf(answers.deadline)) {
         const { finishOn } = answers.journey;
         lines.push({
           key: finishOn ? 'ackJourney' : 'ackJourneyOpen',
@@ -859,7 +1062,7 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
             count: answers.journey.words.length,
             minutes: answers.minutes ?? 0,
             milestone: answers.journey.milestoneWords,
-            date: answers.deadline,
+            date: dayOf(answers.deadline)!,
             ...(finishOn ? { finish: finishOn } : {}),
           },
         });
@@ -900,7 +1103,77 @@ export function coachStep(state: CoachState, event: CoachEvent, factsOf: FactsOf
     }
 
     case 'recommend':
-      return recommend(state, event.text, factsOf);
+      return recommend(state, event.text, factsOf, event.options);
+
+    case 'offer': {
+      const ask = currentAsk(state);
+      if (!canType(ask) || event.options.length === 0) return state;
+      const said =
+        event.text === null
+          ? state
+          : withEntry(state, { from: 'learner', change: {}, text: event.text });
+      const recommended = event.options.some((o) => o.id === event.recommended)
+        ? event.recommended
+        : null;
+      return withEntry(said, {
+        from: 'coach',
+        // The AI's words say why; without them, the coach's own.
+        lines: event.reply ? [] : [{ key: 'offerIntro' }],
+        ask: {
+          kind: 'offer',
+          options: event.options,
+          recommended,
+          complete: event.complete,
+          resume: openAsk(ask),
+        },
+      });
+    }
+
+    case 'offerPick': {
+      const ask = currentAsk(state);
+      if (ask?.kind !== 'offer') return state;
+      const option = ask.options.find((o) => o.id === event.id);
+      if (!option) return state;
+      // Left all to the coach: what is left gets its quiet default (no reminders for now).
+      const rest: CoachChange =
+        ask.complete && state.answers.reminderTimes === undefined ? { reminderTimes: [] } : {};
+      return coachStep(
+        state,
+        { type: 'answer', change: { ...option.change, ...rest }, text: null },
+        factsOf,
+      );
+    }
+
+    case 'offerKeep': {
+      const ask = currentAsk(state);
+      if (ask?.kind !== 'offer') return state;
+      return withEntry(state, {
+        from: 'coach',
+        lines: [{ key: 'offerKept' }, ...askAgain(state, ask.resume)],
+        ask: ask.resume,
+      });
+    }
+
+    case 'say': {
+      const ask = currentAsk(state);
+      if (!canType(ask) || !event.reply) return state;
+      const said =
+        event.text === null
+          ? state
+          : withEntry(state, { from: 'learner', change: {}, text: event.text });
+      return withEntry(said, { from: 'coach', lines: [], ask });
+    }
+
+    case 'ask': {
+      const ask = currentAsk(state);
+      if (!canType(ask) || event.slot === 'places') return state;
+      const said =
+        event.text === null
+          ? state
+          : withEntry(state, { from: 'learner', change: {}, text: event.text });
+      const next = { ...said, editing: event.slot };
+      return withEntry(next, question(next, event.slot, [], factsOf(next.answers)));
+    }
 
     case 'question': {
       const ask = currentAsk(state);

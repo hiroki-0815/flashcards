@@ -64,8 +64,6 @@ export const coach: JapaneseTranslation['coach'] = {
     '大丈夫です。1日に学習できる時間を教えてください。それに合わせて、無理のない期限をおすすめします。',
   recommendDeadline:
     '1日{{minutes}}分なら、{{date}}までがおすすめです。いちばん忙しい日も、この時間に収まります。',
-  recommendDeadlineNone:
-    '1日{{minutes}}分では、1年以内にすべての単語が収まる日はありません。期限を選んでもらえれば、時間に合うペースを提案します。',
   recommendDeadlineNoLimit:
     '1日の時間に上限がないので、いつでも大丈夫です。期限が先になるほど、1日の量は少なくなります。',
   recommendMinutesUnknown:
@@ -76,8 +74,8 @@ export const coach: JapaneseTranslation['coach'] = {
   recommendFixJourney:
     'すべての単語を残して、自分のペースで学ぶのがおすすめです（いちばん上の選択肢）。',
   recommendFixMinutes: '1日の時間を少し増やすのがおすすめです（いちばん上の選択肢）。',
-  recommendFixNone:
-    'この時間に合うペースが見つかりません。1日の時間をタップして変えるか、このまま続けることもできます。',
+  recommendFixOwnPace:
+    '自分のペースで学習するのがおすすめです。1日の時間はそのままで、余裕ができしだい新しい単語を始めます。',
   deadlineRecommended: '{{label}}（おすすめ）',
   topicFsrs:
     '復習のタイミングは、FSRSという間隔反復の方法で決めています。忘れかけるころに単語がまた出てきます（思い出せる確率{{retention}}%が目安）。覚えやすい単語は間隔が長く、難しい単語は短くなります。',
@@ -208,4 +206,37 @@ export const coach: JapaneseTranslation['coach'] = {
   send: '送信',
   typing: 'コーチが入力中…',
   reading: '答えを読み取っています…',
+  ackOwnPace:
+    'では、期限を決めずに自分のペースで学習しましょう。1日の時間に合わせて、復習を優先し、余裕があれば新しい単語を追加します。',
+  ackOwnPaceMinutes_other:
+    '1日{{minutes}}分なら、今日の新しい単語は{{count}}語で、{{finish}}ごろまでにすべての単語の初回学習を終える見込みです。見込みは実際の進み具合に合わせて変わります。',
+  ackOwnPaceOpen:
+    '1日{{minutes}}分では、今は復習で時間がいっぱいなので、まだ見込みは出せません。余裕ができしだい新しい単語を始め、学習を進めるうちに見込みが決まります。',
+  ownPaceNeedsMinutes:
+    '自分のペースで学習するには、1日の時間が必要です。毎日どれだけ学習できるかに合わせてプランを決めます。',
+  recommendOwnPace:
+    '1日{{minutes}}分では、1年以内にすべての単語が収まる日はありません。時間はそのままで、余裕に合わせて新しい単語を進める「自分のペースで学習」がおすすめです。',
+  whatIfOwnPace:
+    '1日{{minutes}}分の自分のペースなら、{{finish}}ごろまでにすべての単語の初回学習を終える見込みです（目安）。',
+  whatIfOwnPaceOpen:
+    '1日{{minutes}}分の自分のペースでは、今は復習で時間がいっぱいなので、まだ見込みは出せません。',
+  whatIfOwnPaceMinutes: '自分のペースの場合、見込みを出すには1日の時間が必要です。',
+  answerOwnPace: '自分のペースで学習',
+  fixOwnPace: '期限なしで自分のペースで学習（1日{{minutes}}分）',
+  planOwnPace: '自分のペースで学習（期限なし）',
+  planOwnPaceFinish: '{{date}}ごろまでにすべての単語の初回学習を終える見込み',
+  planOwnPaceOpen: 'すべての単語の初回学習を終える日は、学習を進めるうちに決まります',
+  offerIntro:
+    '時間に収まるプランをいくつか用意しました。ひとつ選んで始めましょう。あとからいつでも変えられます。',
+  offerKept: 'わかりました。どれも選ばずに続けましょう。',
+  recommendStarter:
+    '大丈夫です。自分のペースで無理なく始められるプランをいくつか用意しました。期限はなく、学習に合わせてプランが調整されます。ひとつ選んでください。あとからいつでも変えられます。',
+  offerOwnPace: '自分のペースで学習・1日{{minutes}}分',
+  offerBy: '{{date}}まで・1日{{minutes}}分',
+  offerDetail_other: '今日の新しい単語{{count}}語・{{finish}}ごろまでにすべての単語の初回学習',
+  offerDetailOpen: '今は復習を優先・見込みは学習を進めるうちに決まります',
+  offerNone: 'どれも選ばない',
+  factMinutes_other: '{{count}}分',
+  factWords_other: '{{count}}語',
+  factPercent: '{{value}}%',
 };

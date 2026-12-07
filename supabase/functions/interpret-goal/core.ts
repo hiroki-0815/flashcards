@@ -1,4 +1,4 @@
-// interpret-goal v4: reads what the learner typed in the Study Coach: an answer (changes to their
+// interpret-goal v4 (and the v5 coach turn, turn.ts): reads what the learner typed in the Study Coach: an answer (changes to their
 // goal answers: deadline, minutes a day, reminders, corrections included), a "what if" question
 // with values, or a question on a fixed list of topics (answered by the app's own templates). Folders are chosen with
 // buttons only, so their names never reach the AI (spec: docs/api/interpret-goal.md). The AI only reads text:
@@ -6,34 +6,20 @@
 import { z } from 'npm:zod@4.6.7';
 
 import { ApiError } from '../_shared/errors.ts';
-import { GeminiError, type GeminiJsonRequest } from '../_shared/gemini.ts';
+import { GeminiError, type GeminiJsonRequest, type GeminiUsage } from '../_shared/gemini.ts';
 import type { Caller } from '../_shared/withAuth.ts';
 import type { ConsumeRateLimit } from '../ping/core.ts';
+import { addDays, isDay, MAX_GOAL_DAYS, MAX_REMINDER_TIMES, TOPICS, type Topic, weekday } from './rules.ts';
+import { buildTurnPrompt, toTurnResult, TURN_SCHEMA, TurnRequestSchema, type TurnResult } from './turn.ts';
 
 export const MODEL = 'gemini-3.5-flash-lite';
 export const LIMITS = {
   perMinute: { bucket: 'interpret-goal', maxCalls: 10, windowSeconds: 60 },
   perDay: { bucket: 'interpret-goal:day', maxCalls: 30, windowSeconds: 86_400 },
 } as const;
-/** A goal's deadline is at most this many days after today (as in the app). */
-export const MAX_GOAL_DAYS = 365;
-export const MAX_REMINDER_TIMES = 3;
 const LANGUAGE_NAMES = { ja: 'Japanese', en: 'English' } as const;
 const SLOTS = ['deadline', 'minutes', 'reminders', 'plan'] as const;
 export const INTENTS = ['answer', 'hypothetical', 'ambiguous', 'question', 'unclear'] as const;
-export const TOPICS = ['fsrs', 'forgotten', 'established', 'workload', 'missedDays', 'finish', 'adjust', 'other'] as const;
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-// ---- Dates (whole days, no time zone: the learner's local date comes from the app) ----------
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const toUtc = (day: string) => new Date(`${day}T00:00:00Z`);
-/** A real calendar date in YYYY-MM-DD (not 2026-02-30). */
-export const isDay = (day: string) =>
-  DAY.test(day) && !Number.isNaN(toUtc(day).getTime()) && toUtc(day).toISOString().slice(0, 10) === day;
-export const addDays = (day: string, days: number) =>
-  new Date(toUtc(day).getTime() + days * 86_400_000).toISOString().slice(0, 10);
-const weekday = (day: string) => WEEKDAYS[toUtc(day).getUTCDay()];
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -93,7 +79,8 @@ export type GoalChange = {
   reminderTimes?: string[];
 };
 export type Intent = (typeof INTENTS)[number];
-export type Topic = (typeof TOPICS)[number];
+export type { Topic } from './rules.ts';
+export { addDays, isDay, MAX_GOAL_DAYS, MAX_REMINDER_TIMES, TOPICS };
 /**
  * `understood`: an answer to apply (as in v3, so older apps keep working). A what-if
  * (`hypothetical`, or `ambiguous` when it may be a change) carries its values in `change` with
@@ -186,10 +173,19 @@ export type InterpretGoalDeps = {
   generate: (request: GeminiJsonRequest) => Promise<unknown>;
 };
 
-export async function interpretGoal(caller: Caller, body: unknown, deps: InterpretGoalDeps): Promise<Interpretation> {
-  const request = RequestSchema.safeParse(body);
-  if (!request.success) throw new ApiError('request/invalid');
-  const input = request.data;
+/**
+ * v5 (`version: 5`): a coach turn (turn.ts). Anything else is a v4 request, read as before, so
+ * apps that send v4 keep working unchanged.
+ */
+export async function interpretGoal(
+  caller: Caller,
+  body: unknown,
+  deps: InterpretGoalDeps,
+): Promise<Interpretation | TurnResult> {
+  const v5 = typeof body === 'object' && body !== null && (body as { version?: unknown }).version === 5;
+  const turn = v5 ? TurnRequestSchema.safeParse(body) : null;
+  const v4 = v5 ? null : RequestSchema.safeParse(body);
+  if (!(turn?.success || v4?.success)) throw new ApiError('request/invalid');
 
   for (const limit of [LIMITS.perMinute, LIMITS.perDay]) {
     if (!(await deps.consume(caller, limit.bucket, limit.maxCalls, limit.windowSeconds))) {
@@ -198,16 +194,21 @@ export async function interpretGoal(caller: Caller, body: unknown, deps: Interpr
   }
   if (!deps.apiKey) throw new Error('GEMINI_API_KEY is not set');
 
+  let usage: GeminiUsage | null = null;
+  const ask = (prompt: { system: string; prompt: string }, schema: Record<string, unknown>) =>
+    deps.generate({ apiKey: deps.apiKey!, model: MODEL, ...prompt, schema, onUsage: (u) => (usage = u) });
   let answer: unknown;
   try {
-    answer = await deps.generate({ apiKey: deps.apiKey, model: MODEL, ...buildPrompt(input), schema: ANSWER_SCHEMA });
+    answer = turn?.success
+      ? await ask(buildTurnPrompt(turn.data), TURN_SCHEMA)
+      : await ask(buildPrompt(v4!.data!), ANSWER_SCHEMA);
   } catch (error) {
     if (error instanceof GeminiError) {
       throw new ApiError(error.kind === 'unavailable' ? 'ai/unavailable' : 'ai/failed');
     }
     throw error;
   }
-  const result = toInterpretation(answer, input);
+  const result = turn?.success ? toTurnResult(answer, turn.data, usage) : toInterpretation(answer, v4!.data!);
   if (!result) throw new ApiError('ai/failed');
   return result;
 }
