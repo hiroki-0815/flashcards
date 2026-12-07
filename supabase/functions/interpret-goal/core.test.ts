@@ -239,7 +239,7 @@ Deno.test('an unknown intent is the wrong shape (ai/failed)', async () => {
 Deno.test('the prompt names the intents and topics and forbids invented numbers', async () => {
   const { deps: d, sent } = deps();
   await interpretGoal(caller, request(), d);
-  for (const word of ['"hypothetical"', '"ambiguous"', '"question"', '"fsrs"', '"missedDays"', 'never write numbers']) {
+  for (const word of ['"hypothetical"', '"ambiguous"', 'hedged values', '"question"', '"fsrs"', '"missedDays"', 'never write numbers']) {
     assertStringIncludes(sent[0].system, word);
   }
   const schema = sent[0].schema as { required: string[] };

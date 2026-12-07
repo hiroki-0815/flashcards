@@ -125,7 +125,7 @@ export function buildPrompt(input: InterpretGoalRequest): { system: string; prom
     '"intent": what the text is:',
     '- "answer": the learner gives or changes a value, as a statement or a request ("20 minutes", "make it the 25th", "can you set it to 20 min?").',
     '- "hypothetical": the learner asks what a value would mean without deciding ("is 10 minutes enough?", "what if I finish by the 20th?", "20分だったらどう？"). Return the values asked about.',
-    '- "ambiguous": the text gives a value but it is unclear whether the learner wants the change. Return the values.',
+    '- "ambiguous": the text gives a value but it is unclear whether the learner wants the change, including hedged values ("maybe 20", "20 I guess", "20ぐらいかな", "20かも"). Return the values.',
     '- "question": a question without values. "topic" is what it is about: "fsrs" (how reviews are scheduled, spaced repetition, the science behind it), "forgotten" (forgetting a word), "established" (when a word counts as memorized), "workload" (how many words, reviews or minutes a day), "missedDays" (missing or skipping days), "finish" (when the goal will be done), "adjust" (changing the goal later), "other" (anything else).',
     '- "unclear": anything else (off topic, nonsense). Never answer a question yourself, and never write numbers that are not in the text.',
     '"topic": "none" unless intent is "question".',
