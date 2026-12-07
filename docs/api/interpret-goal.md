@@ -160,7 +160,7 @@ No other fields (`request/invalid`): no folder names, card words or ids.
 
 | `action.type` | Meaning (checked on the server, and again in the app) |
 |---|---|
-| `answer` | `change`: values as in v4, plus `deadline: "ownPace"`. Applied to the draft (never saved). |
+| `answer` | `change`: values as in v4, plus `deadline: "ownPace"`. Only the values the learner **gave** are applied (to the draft; never saved). Gemini quotes the learner's words for each value, and the server checks them rather than trusting Gemini: the words must appear in the learner's own messages (this one or earlier; not the coach's), and a daily time or reminder time must be an amount they wrote ("少しだけ" is not one). A value without such words was chosen by Gemini and is left out ("deadlineはないけど、なるべく早めに" sets own pace, not a daily time). If none was given, the values come back as a `whatIf` with `clarify: true`: a suggestion the learner confirms with "Change it". |
 | `whatIf` | `change` previewed by the engine; applied only with "Change it". `clarify: true` for a hedged value ("20ぐらいかな"). An `answer` marked hedged becomes this. |
 | `offer` | 1–3 option ids **from the request** (others dropped; none left: `recommend`), `recommended` among them or `null`, `complete` when the learner left everything to the coach (a choice then also leaves reminders off). Choosing one is a tap; saving still needs "Start this plan". |
 | `topic` | As v4: answered with the app's templates and the engine's numbers. |
@@ -170,8 +170,12 @@ No other fields (`request/invalid`): no folder names, card words or ids.
 | `clarify` | The reply asks the learner something; nothing changes. Needs a reply (else `unclear`). |
 | `unclear` | Nothing to do; no reply. |
 
-`reply` is `null` unless it keeps every rule: at most 300 characters, in `replyLanguage`, no
-links; placeholders (at most 4) only for fact ids that were sent; and once they are removed, no
+`reply` opens the coach's message, before the app's own lines (the engine's numbers and the
+next question). It is `null` with `topic` and `unclear`, where the app explains in its own words
+(the live check found claims about memory there), and `null` unless it keeps every rule: at most 300 characters, in `replyLanguage`, no
+links; placeholders (at most 4) only for **daily-time** (`minutes`) facts that were sent, since
+dates and word counts are estimates the app words itself (a unit typed after a placeholder is
+dropped: "{{own-10.minutes}}分" becomes "{{own-10.minutes}}"); and once they are removed, no
 number at all: no digits, number words ("fifteen", "two weeks", "half", 二週間, 半分, 数分) or
 percentages ("1日" / "a day" as a unit is fine); and no promises or guarantees (guarantee,
 definitely, never forget, 必ず, 絶対, 確実, 保証, 忘れない). A reply that breaks a rule is

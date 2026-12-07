@@ -24,6 +24,8 @@ const turn = (overrides: Record<string, unknown> = {}) => ({
     { id: 'selection.words', kind: 'words', value: 30 },
     { id: 'own-10.finish', kind: 'date', value: '2026-12-20' },
     { id: 'own-15.finish', kind: 'date', value: '2026-12-14' },
+    { id: 'own-10.minutes', kind: 'minutes', value: 10 },
+    { id: 'own-15.minutes', kind: 'minutes', value: 15 },
   ],
   options: [
     { id: 'own-10', deadline: 'ownPace', minutes: 10, finish: '2026-12-20', newToday: 3 },
@@ -48,6 +50,10 @@ const gemini = (overrides: Record<string, unknown> = {}) => ({
   remindersMentioned: false,
   reminderTimes: [],
   hedged: false,
+  // The learner's words Gemini quotes for each value ("" = it chose the value itself).
+  deadlineWords: '',
+  minutesWords: '',
+  remindersWords: '',
   topic: 'none',
   options: [],
   recommended: '',
@@ -154,7 +160,10 @@ Deno.test('leaving it all to the coach: a complete plan is offered (still to be 
 });
 
 Deno.test('an answer: "at my own pace" and checked values', async () => {
-  const result = await run(gemini({ action: 'answer', deadline: 'ownPace', minutes: 20 }), turn({ step: 'deadline' }));
+  const result = await run(
+    gemini({ action: 'answer', deadline: 'ownPace', deadlineWords: '自分のペースで', minutes: 20, minutesWords: '1日20分' }),
+    turn({ step: 'deadline', text: '自分のペースで、1日20分' }),
+  );
   assertEquals(result.action, { type: 'answer', change: { deadline: 'ownPace', minutes: 20 } });
 });
 
@@ -200,44 +209,134 @@ Deno.test('an answer of the wrong shape is ai/failed', async () => {
 
 Deno.test('the reply may point at facts the app sent, never make up its own numbers', () => {
   const i = input();
-  assertEquals(checkReply('1日15分なら{{own-15.finish}}ごろです。', i), null); // a number of its own
-  assertEquals(checkReply('この時間なら{{own-15.finish}}ごろに全部始められそうです。', i), 'この時間なら{{own-15.finish}}ごろに全部始められそうです。');
-  assertEquals(checkReply('{{own-30.finish}}ごろです。', i), null); // a fact that was not sent
-  assertEquals(checkReply('{{selection.words}}{{selection.words}}{{selection.words}}{{selection.words}}{{selection.words}}語', i), null);
+  assertEquals(checkReply('1日15分なら無理なく続けられそうです。', i), null); // a number of its own
+  assertEquals(checkReply('{{own-15.minutes}}なら無理なく続けられそうです。', i), '{{own-15.minutes}}なら無理なく続けられそうです。');
+  assertEquals(checkReply('{{own-30.minutes}}がおすすめです。', i), null); // a fact that was not sent
+  assertEquals(checkReply('{{own-10.minutes}}{{own-10.minutes}}{{own-10.minutes}}{{own-10.minutes}}{{own-10.minutes}}', i), null);
 });
 
-Deno.test('the reply: numbers in words are numbers too (English and Japanese)', () => {
+Deno.test('the reply names only daily times: dates and word counts are estimates the app words itself', () => {
+  const i = input();
+  // Live check: "{{own-20.finish}}に完了できます" stated an estimate as certain.
+  assertEquals(checkReply('{{own-15.finish}}に完了できます。', i), null);
+  assertEquals(checkReply('{{selection.words}}語を始めましょう。', i), null);
+});
+
+Deno.test('the reply: a unit typed after a daily time is left out (shown once, with the value)', () => {
+  assertEquals(checkReply('{{own-10.minutes}}分なら続けられそうです。', input()), '{{own-10.minutes}}なら続けられそうです。');
+  assertEquals(checkReply('{{own-10.minutes}}間なら大丈夫そうです。', input()), '{{own-10.minutes}}間なら大丈夫そうです。');
   const en = input({ replyLanguage: 'en' });
-  for (const text of ['Try fifteen minutes a day.', 'In two weeks you could be done.', 'About half of them.', 'Give it a month.']) {
-    assertEquals(checkReply(text, en), null, text);
-  }
-  for (const text of ['十五分くらいがいいですよ。', '二週間で終わります。', '半分くらいです。', '９０％覚えられます。', '数分でも大丈夫です。']) {
-    assertEquals(checkReply(text, input()), null, text);
-  }
-  // "A day" is a unit, not an amount.
-  assertEquals(checkReply('1日の時間を決めましょう。', input()), '1日の時間を決めましょう。');
-  assertEquals(checkReply('Pick a time you can keep every day.', en), 'Pick a time you can keep every day.');
+  assertEquals(checkReply('Try {{own-10.minutes}} minutes a day.', en), 'Try {{own-10.minutes}} a day.');
+  assertEquals(checkReply('Try {{own-10.minutes}} a day.', en), 'Try {{own-10.minutes}} a day.');
 });
 
-Deno.test('the reply: no promises or guarantees about finishing or remembering', () => {
-  for (const text of ['これで必ず覚えられます。', '絶対に間に合います。', '忘れないようになります。']) {
-    assertEquals(checkReply(text, input()), null, text);
+Deno.test('a value Gemini chose for the learner is never applied, only suggested', async () => {
+  // Live check: "deadlineはないけど、なるべく早めに終わらせたい" came back with 20 minutes a day.
+  const wish = turn({ step: 'deadline', text: 'deadlineはないけど、なるべく早めに終わらせたい' });
+  const mixed = await run(
+    gemini({ action: 'answer', deadline: 'ownPace', deadlineWords: 'deadlineはないけど', minutes: 20, minutesWords: '' }),
+    wish,
+  );
+  assertEquals(mixed.action, { type: 'answer', change: { deadline: 'ownPace' } });
+  // Nothing given: a suggestion the learner confirms ("Change it").
+  const tired = turn({ step: 'plan', text: "this feels like too much, I'm tired after work" });
+  assertEquals((await run(gemini({ action: 'answer', minutes: 10 }), tired)).action, {
+    type: 'whatIf',
+    change: { minutes: 10 },
+    clarify: true,
+  });
+});
+
+Deno.test("the words Gemini quotes must be the learner's own", async () => {
+  // Words the learner never wrote: not given.
+  const made = await run(gemini({ action: 'answer', minutes: 20, minutesWords: '1日20分' }), turn({ text: 'もっと早く' }));
+  assertEquals(made.action.type, 'whatIf');
+  // Their words, in another width, case or with a smart quote: given.
+  const own = await run(
+    gemini({ action: 'answer', minutes: 15, minutesWords: "15 MIN, I'D SAY" }),
+    turn({ text: '１５ min, I’d say' }),
+  );
+  assertEquals(own.action, { type: 'answer', change: { minutes: 15 } });
+  // Said earlier in the conversation: given.
+  const earlier = turn({
+    history: [{ from: 'learner', text: '通勤で20分' }, { from: 'coach', text: '期限は？' }],
+    text: '年内',
+  });
+  const both = await run(
+    gemini({ action: 'answer', deadline: '2026-12-31', deadlineWords: '年内', minutes: 20, minutesWords: '20分' }),
+    earlier,
+  );
+  assertEquals(both.action, { type: 'answer', change: { deadline: '2026-12-31', minutes: 20 } });
+  // The coach's words are not the learner's.
+  const coach = turn({ history: [{ from: 'coach', text: '15分がおすすめです' }], text: 'うん' });
+  assertEquals((await run(gemini({ action: 'answer', minutes: 15, minutesWords: '15分' }), coach)).action.type, 'whatIf');
+});
+
+Deno.test('a daily time or reminder time must be an amount the learner wrote', async () => {
+  // Live check: "朝の通勤のときに少しだけ" was quoted for 10 minutes.
+  const little = turn({ text: '朝の通勤のときに少しだけ' });
+  assertEquals((await run(gemini({ action: 'answer', minutes: 10, minutesWords: '少しだけ' }), little)).action.type, 'whatIf');
+  for (const [text, words, minutes] of [
+    ['一日ちょうど二十分で', '二十分', 20],
+    ['half an hour on weekdays', 'half an hour', 30],
+    ['1時間くらいなら毎日', '1時間', 60],
+  ] as const) {
+    const result = await run(gemini({ action: 'answer', minutes, minutesWords: words }), turn({ text }));
+    assertEquals(result.action, { type: 'answer', change: { minutes } }, text);
   }
-  for (const text of ['I guarantee you will finish.', "You'll never forget them.", 'You will definitely make it.']) {
-    assertEquals(checkReply(text, input({ replyLanguage: 'en' })), null, text);
+  // No daily limit is not an amount, but must be their words.
+  const noLimit = await run(gemini({ action: 'answer', minutes: 0, minutesWords: '制限なし' }), turn({ text: '時間は制限なしで' }));
+  assertEquals(noLimit.action, { type: 'answer', change: { minutes: null } });
+  // Reminders: a time they wrote; "no reminders" needs only their words.
+  const night = turn({ step: 'reminders', text: '毎晩9時に通知して' });
+  const nine = await run(
+    gemini({ action: 'answer', remindersMentioned: true, reminderTimes: ['21:00'], remindersWords: '毎晩9時' }),
+    night,
+  );
+  assertEquals(nine.action, { type: 'answer', change: { reminderTimes: ['21:00'] } });
+  const morning = turn({ step: 'reminders', text: '朝に通知して' });
+  const guessed = await run(
+    gemini({ action: 'answer', remindersMentioned: true, reminderTimes: ['07:00'], remindersWords: '朝' }),
+    morning,
+  );
+  assertEquals(guessed.action.type, 'whatIf');
+  const none = await run(
+    gemini({ action: 'answer', remindersMentioned: true, reminderTimes: [], remindersWords: '通知はいらない' }),
+    turn({ step: 'reminders', text: '通知はいらない' }),
+  );
+  assertEquals(none.action, { type: 'answer', change: { reminderTimes: [] } });
+  // A deadline needs their words too: none quoted, a suggestion ("来年の春くらいかな").
+  const spring = turn({ step: 'deadline', text: '来年の春くらいかな' });
+  assertEquals((await run(gemini({ action: 'answer', deadline: '2027-03-31' }), spring)).action.type, 'whatIf');
+  // A deadline needs only their words, no amount ("年内", "next Friday").
+  const year = await run(gemini({ action: 'answer', deadline: '2026-12-31', deadlineWords: '年内' }), turn({ text: '年内に' }));
+  assertEquals(year.action, { type: 'answer', change: { deadline: '2026-12-31' } });
+});
+
+Deno.test('a value the learner gave is applied, also once the plan is shown', async () => {
+  for (const step of ['minutes', 'plan', 'fix']) {
+    const result = await run(
+      gemini({ action: 'answer', minutes: 30, minutesWords: '30分' }),
+      turn({ step, text: 'やっぱり30分にして' }),
+    );
+    assertEquals(result.action, { type: 'answer', change: { minutes: 30 } }, step);
   }
 });
 
-Deno.test('the reply: in the learner\'s language, short, no links', () => {
-  assertEquals(checkReply('Let us start small.', input()), null); // Japanese expected
-  assertEquals(checkReply('少しずつ始めましょう。', input({ replyLanguage: 'en' })), null);
-  assertEquals(checkReply('あ'.repeat(301), input()), null);
-  assertEquals(checkReply('詳しくは https://example.com へ', input()), null);
-});
-
-Deno.test('a reply that breaks the rules is dropped; the checked action still comes back', async () => {
-  const result = await run(gemini({ action: 'offer', options: ['own-10'], recommended: 'own-10', reply: '1日10分なら必ず終わります。' }));
-  assertEquals(result.reply, null);
-  assertEquals(result.action, { type: 'offer', options: ['own-10'], recommended: 'own-10', complete: false });
-  assert(result.version === 5);
+Deno.test("the AI's words open the coach's message, except for a topic (the app explains)", async () => {
+  const reply = 'いいですね。';
+  for (const answer of [
+    { action: 'answer', minutes: 10 },
+    { action: 'whatIf', minutes: 20 },
+    { action: 'offer', options: ['own-10'] },
+    { action: 'recommend' },
+    { action: 'back' },
+    { action: 'restart' },
+    { action: 'ask', askAbout: 'reminders' },
+    { action: 'clarify' },
+  ]) {
+    assertEquals((await run(gemini({ ...answer, reply }))).reply, reply, answer.action);
+  }
+  assertEquals((await run(gemini({ action: 'topic', topic: 'forgotten', reply }))).reply, null);
+  assertEquals((await run(gemini({ action: 'unclear', reply }))).reply, null);
 });
