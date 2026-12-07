@@ -72,6 +72,9 @@ export const goals: JapaneseTranslation['goals'] = {
   reviewsToday_other: '復習：あと{{count}}語',
   progressHeader: '進み具合',
   startedOf: '初回学習：{{total}}語中{{started}}語',
+  ownPace: '自分のペースで学習',
+  ownPaceLine: '自分のペースで学習 · 1日{{minutes}}分',
+  ownPaceNeedsMinutes: '1日に学習できる時間を選んでください。その時間に合わせてペースを決めます。',
   estimate: '{{date}}ごろまでにすべての単語の初回学習を終える見込み',
   estimateLater: 'すべての単語の初回学習を終える日は、学習を進めるうちに決まります',
   adaptiveHint:

@@ -26,7 +26,7 @@ import {
 } from './completionService';
 import { getFinalCheckResult } from './finalCheckService';
 import { getJourneyProgress } from './journeyService';
-import { getGoalWorkload, previewGoal } from './workloadService';
+import { forecastAdaptiveGoal, getGoalWorkload, previewGoal } from './workloadService';
 
 const GOAL_TABLES = [
   'cards',
@@ -61,6 +61,29 @@ export function useGoalPreview(
   const key = `${language}|${JSON.stringify(scopes)}|${deadline}|${minutesPerDay}|${JSON.stringify(words)}`;
   return useLiveRead(
     () => previewGoal(db, language, { scopes, words, deadline, minutesPerDay }, now()),
+    ['cards', 'review_states', 'review_logs', 'app_settings'],
+    key,
+  );
+}
+
+/**
+ * "At my own pace" for the form: the estimated day every word is first studied at
+ * `minutesPerDay`, from the adaptive forecast (null: none within a year). Not worked out
+ * (undefined) without a daily time or when the learner keeps a deadline.
+ */
+export function useOwnPaceEstimate(
+  scopes: StudyScope[],
+  minutesPerDay: number | null,
+  words: string[] | null,
+  enabled: boolean,
+): DayKey | null | undefined {
+  const language = useLearningLanguage();
+  const key = `own|${language}|${JSON.stringify(scopes)}|${minutesPerDay}|${JSON.stringify(words)}|${enabled}`;
+  return useLiveRead(
+    () =>
+      enabled && minutesPerDay !== null
+        ? forecastAdaptiveGoal(db, language, { scopes, words, minutesPerDay }, now()).allStartedOn
+        : undefined,
     ['cards', 'review_states', 'review_logs', 'app_settings'],
     key,
   );

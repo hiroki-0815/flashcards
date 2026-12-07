@@ -24,7 +24,7 @@ import { getToastMessage, showToast } from '@/lib/toast';
 
 import { addDays, toDayKey } from './goalPlan';
 import { getGoal, pauseGoal, saveGoal } from './goalService';
-import { planJourney } from './journeyService';
+import { planJourney, planOwnPace } from './journeyService';
 import { checkGoal } from './workloadService';
 import { ReminderSync } from './components/ReminderSync';
 import { fakeNotifications } from '@/lib/testNotifications';
@@ -949,12 +949,19 @@ describe('an adaptive goal (C9)', () => {
     expect(getGoal(db, 'ja')!.finalCheck).toBe(false);
   });
 
-  test('the form: other places make it an ordinary goal with a deadline again', async () => {
+  // Changed (C12, 2026-12-07): the pace is the learner's explicit choice. Other places keep
+  // it at its own pace (without the journey's chosen day); choosing a deadline makes it an
+  // ordinary goal, with the deadline and the final check again.
+  test('the form: other places keep it at its own pace; a deadline makes it ordinary', async () => {
     addCards(3, null);
     saveJourney();
     await openToday();
     await openSavedGoalForm();
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Inbox' }));
+    await act(async () => {});
+    expect(screen.getByTestId('goal-adaptive')).toBeTruthy();
+    expect(screen.queryByTestId('goal-deadline')).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: '2 weeks' }));
     await act(async () => {});
     expect(screen.queryByTestId('goal-adaptive')).toBeNull();
     expect(screen.getByTestId('goal-deadline')).toBeTruthy();
@@ -1165,5 +1172,203 @@ describe('continue learning after the deadline (C10)', () => {
     await press(/^Continue learning/);
     expect(screen.queryByTestId('continue-minutes')).toBeNull();
     expect(getGoal(db, 'ja')).toMatchObject({ deadline: null, minutesPerDay: 30 });
+  });
+});
+
+describe('"At my own pace" goals (C12)', () => {
+  let station: string;
+  const scopes = () => [{ kind: 'folder' as const, folderId: station }];
+  const fmt = (day: string) =>
+    new Date(`${day}T12:00:00`).toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  function saveOwnPace(minutesPerDay = 10) {
+    const own = planOwnPace(db, 'ja', { scopes: scopes(), minutesPerDay }, T0)!;
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: scopes(),
+        deadline: own.finishOn,
+        adaptive: true,
+        milestoneOn: null,
+        minutesPerDay,
+      },
+      T0,
+    );
+    return own;
+  }
+  const radio = async (name: string) => {
+    await fireEvent.press(screen.getByRole('radio', { name }));
+    await act(async () => {});
+  };
+  const progressRows = () =>
+    db.all(sql`SELECT card_id, reps, state, stability, due FROM review_states ORDER BY card_id`);
+  const wordIds = () =>
+    db.all<{ id: string }>(sql`SELECT id FROM cards ORDER BY id`).map((r) => r.id);
+  beforeEach(() => {
+    station = createFolder(db, '駅', T0).id;
+    addCards(60, station);
+  });
+
+  test('Today: "At your own pace" and the daily time, no date; progress; one study button', async () => {
+    saveOwnPace();
+    await openToday();
+    expect(screen.getByTestId('goal-date')).toHaveTextContent('At your own pace · 10 min a day');
+    expect(screen.getByTestId('goal-started')).toHaveTextContent('First studied: 0 of 60');
+    expect(screen.getByTestId('goal-learned')).toHaveTextContent('Memory established: 0 of 60');
+    expect(screen.queryByText(/On track|behind|by \w{3}, \w{3} \d+/i)).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^(Start|Continue) studying$/ })).toHaveLength(1);
+  });
+
+  test('details: the pace, the estimated day every word is first studied; no steps, no days left', async () => {
+    const own = saveOwnPace();
+    await openToday();
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    expect(screen.getByTestId('details-pace')).toHaveTextContent('At your own pace · 10 min a day');
+    expect(screen.getByTestId('details-deadline')).toHaveTextContent(
+      `Every word first studied by about ${fmt(own.finishOn!)}`,
+    );
+    expect(screen.queryByTestId('details-steps')).toBeNull();
+    expect(screen.queryByTestId('details-step1')).toBeNull();
+    expect(screen.queryByText(/days? left/)).toBeNull();
+  });
+
+  test('no estimate yet: says it will follow as the learner studies (no date shown)', async () => {
+    saveOwnPace();
+    // As the plan reads it when no day within a year can be worked out (worked out today).
+    db.run(
+      sql`UPDATE study_plans SET deadline = NULL, estimated_on = ${today}, new_words_today = 3`,
+    );
+    await openToday();
+    expect(screen.getByTestId('goal-date')).toHaveTextContent('At your own pace · 10 min a day');
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    expect(screen.getByTestId('details-deadline')).toHaveTextContent(
+      'A date for first studying every word will follow as you study',
+    );
+  });
+
+  test('the form: at its own pace, with its estimate; "No limit" is not offered', async () => {
+    const own = saveOwnPace();
+    await openToday();
+    await openSavedGoalForm();
+    expect(screen.getByRole('radio', { name: 'At my own pace' })).toBeChecked();
+    expect(screen.getByTestId('goal-estimate')).toHaveTextContent(
+      `Every word first studied by about ${fmt(own.finishOn!)}`,
+    );
+    expect(screen.queryByRole('radio', { name: 'No limit' })).toBeNull();
+    expect(screen.queryByTestId('goal-deadline')).toBeNull();
+  });
+
+  test('switching a deadline goal to its own pace: a daily time first; progress kept', async () => {
+    gradeCard(db, wordIds()[0], 'good', T0);
+    saveGoal(db, 'ja', { scopes: scopes(), deadline: addDays(today, 29) }, T0); // no daily time
+    const before = progressRows();
+    await openToday();
+    await openSavedGoalForm();
+    await radio('At my own pace');
+    expect(screen.getByTestId('goal-estimate')).toHaveTextContent(
+      'Choose how much time you can study a day, so the plan can pace itself.',
+    );
+    await press('Save'); // waits for a daily time
+    expect(getGoal(db, 'ja')).toMatchObject({ adaptive: false });
+    await radio('15 min');
+    expect(screen.getByTestId('goal-estimate')).toHaveTextContent(
+      /^Every word first studied by about /,
+    );
+    await press('Save');
+    expect(getGoal(db, 'ja')).toMatchObject({
+      adaptive: true,
+      milestoneOn: null,
+      deadline: null,
+      minutesPerDay: 15,
+    });
+    expect(progressRows()).toEqual(before);
+  });
+
+  test('switching back to a deadline: an ordinary goal again; progress kept', async () => {
+    saveOwnPace();
+    gradeCard(db, wordIds()[0], 'good', T0);
+    const before = progressRows();
+    await openToday();
+    await openSavedGoalForm();
+    await radio('1 month');
+    expect(screen.getByTestId('goal-deadline')).toBeTruthy();
+    await press('Save');
+    expect(getGoal(db, 'ja')).toMatchObject({
+      adaptive: false,
+      milestoneOn: null,
+      deadline: addDays(today, 29),
+      minutesPerDay: 10,
+    });
+    expect(progressRows()).toEqual(before);
+  });
+
+  test('a journey switched to a deadline: ordinary, its chosen day dropped; progress kept', async () => {
+    const journey = planJourney(
+      db,
+      'ja',
+      { scopes: scopes(), milestoneOn: addDays(today, 3), minutesPerDay: 5 },
+      T0,
+    )!;
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: scopes(),
+        words: journey.words,
+        deadline: journey.finishOn,
+        milestoneOn: journey.milestoneOn,
+        minutesPerDay: 5,
+      },
+      T0,
+    );
+    gradeCard(db, wordIds()[0], 'good', T0);
+    const before = progressRows();
+    await openToday();
+    await openSavedGoalForm();
+    await radio('1 month');
+    await press('Save');
+    expect(getGoal(db, 'ja')).toMatchObject({
+      adaptive: false,
+      milestoneOn: null,
+      deadline: addDays(today, 29),
+    });
+    expect(progressRows()).toEqual(before);
+  });
+
+  test('a journey kept at its own pace in the form keeps its chosen day', async () => {
+    const journey = planJourney(
+      db,
+      'ja',
+      { scopes: scopes(), milestoneOn: addDays(today, 3), minutesPerDay: 5 },
+      T0,
+    )!;
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: scopes(),
+        words: journey.words,
+        deadline: journey.finishOn,
+        milestoneOn: journey.milestoneOn,
+        minutesPerDay: 5,
+      },
+      T0,
+    );
+    await openToday();
+    expect(screen.getByTestId('goal-date')).toHaveTextContent(/^Every word first studied by about/);
+    await openSavedGoalForm();
+    await radio('10 min');
+    await press('Save');
+    expect(getGoal(db, 'ja')).toMatchObject({
+      adaptive: true,
+      milestoneOn: journey.milestoneOn,
+      minutesPerDay: 10,
+    });
   });
 });

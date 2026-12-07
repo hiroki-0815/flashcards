@@ -81,6 +81,9 @@ export const goals = {
   reviewsToday_other: '{{count}} reviews left',
   progressHeader: 'Progress',
   startedOf: 'First studied: {{started}} of {{total}}',
+  ownPace: 'At my own pace',
+  ownPaceLine: 'At your own pace · {{minutes}} min a day',
+  ownPaceNeedsMinutes: 'Choose how much time you can study a day, so the plan can pace itself.',
   estimate: 'Every word first studied by about {{date}}',
   estimateLater: 'A date for first studying every word will follow as you study',
   adaptiveHint:

@@ -98,6 +98,11 @@ export function GoalDetailsScreen() {
               {t('goals.wordsOf', { count: counts.total, total: progress.wordsInPlaces })}
             </Text>
           ) : null}
+          {goal.adaptive && !goal.milestoneOn && goal.minutesPerDay !== null ? (
+            <Text testID="details-pace" className="text-base text-ink">
+              {t('goals.ownPaceLine', { minutes: goal.minutesPerDay })}
+            </Text>
+          ) : null}
           <Text testID="details-deadline" className="text-base text-inkMuted">
             {goal.deadline
               ? ended

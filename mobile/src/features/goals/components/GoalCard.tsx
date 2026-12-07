@@ -169,11 +169,14 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
             </Text>
           ) : null}
           <Text testID="goal-date" className="text-base text-inkMuted">
-            {goal.deadline
-              ? t('goals.deadline', { date: formatDay(goal.deadline) })
-              : goal.estimatedFinish
-                ? t('goals.estimate', { date: formatDay(goal.estimatedFinish) })
-                : t('goals.estimateLater')}
+            {/* At its own pace (no chosen day): the pace and daily time, not a date. */}
+            {goal.adaptive && !goal.milestoneOn && goal.minutesPerDay !== null
+              ? t('goals.ownPaceLine', { minutes: goal.minutesPerDay })
+              : goal.deadline
+                ? t('goals.deadline', { date: formatDay(goal.deadline) })
+                : goal.estimatedFinish
+                  ? t('goals.estimate', { date: formatDay(goal.estimatedFinish) })
+                  : t('goals.estimateLater')}
           </Text>
         </View>
         <View className="gap-1.5">

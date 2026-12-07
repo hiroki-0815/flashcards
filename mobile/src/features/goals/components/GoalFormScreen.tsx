@@ -17,8 +17,7 @@ import colors from '@/theme/colors';
 import { DEADLINE_PRESETS, MINUTE_CHOICES, TIME_CHOICES } from '../goalChoices';
 import { addDays, daysBetween, toDayKey, type DayKey } from '../goalPlan';
 import { MAX_REMINDER_TIMES } from '../reminders';
-import { staysAdaptive } from '../goalService';
-import { useGoalActions, useGoalPreview, useSavedGoal } from '../useGoals';
+import { useGoalActions, useGoalPreview, useOwnPaceEstimate, useSavedGoal } from '../useGoals';
 import { useNotificationPermission } from '../useReminders';
 import { useFormatDay } from './useFormatDay';
 
@@ -68,6 +67,11 @@ export function GoalFormScreen() {
     saved?.deadline && saved.deadline >= today ? saved.deadline : addDays(today, 13),
   );
   const [minutes, setMinutes] = useState<number | null>(() => saved?.minutesPerDay ?? null);
+  /**
+   * "At my own pace" (an adaptive goal: no deadline, the plan adjusts within the daily time)
+   * or by a deadline. A saved adaptive goal starts at its own pace; the learner can switch.
+   */
+  const [ownPace, setOwnPace] = useState(() => !!saved?.adaptive);
   const [finalCheck, setFinalCheck] = useState(() => saved?.finalCheck ?? false);
   const [times, setTimes] = useState<string[]>(() => saved?.reminderTimes ?? []);
   const notifications = useNotificationPermission();
@@ -86,9 +90,14 @@ export function GoalFormScreen() {
   };
   const [error, setError] = useState<AppErrorCode | null>(null);
   const preview = useGoalPreview(scopes, deadline, minutes, words);
-  // An adaptive goal (same places) has no deadline or final check: its plan adjusts itself,
-  // always within its minutes (so it needs a daily time).
-  const adaptive = staysAdaptive(saved, scopes);
+  // At its own pace a goal has no deadline or final check: its plan adjusts itself, always
+  // within its minutes (so it needs a daily time).
+  const adaptive = ownPace;
+  // A journey (adaptive with a chosen day) keeps its day while its places stay the same.
+  // The adaptive forecast for these words and minutes (a journey's fixed words too; it keeps
+  // its chosen day while its places stay the same).
+  const estimate = useOwnPaceEstimate(scopes, minutes, words, ownPace);
+  const needsMinutes = ownPace && minutes === null;
   const days = daysBetween(today, deadline) + 1;
   const minuteChoices: (number | null)[] = (
     minutes === null || (MINUTE_CHOICES as readonly (number | null)[]).includes(minutes)
@@ -136,8 +145,11 @@ export function GoalFormScreen() {
       save({
         scopes,
         words,
-        // Adaptive: the saved estimate is kept by the service.
-        deadline: adaptive ? null : deadline,
+        // At its own pace: no deadline, the estimate (a journey keeps its saved one). By a
+        // deadline: an ordinary goal, even if it was adaptive before (progress is kept).
+        adaptive: ownPace,
+        ...(ownPace ? {} : { milestoneOn: null }),
+        deadline: ownPace ? (estimate ?? null) : deadline,
         minutesPerDay: minutes,
         finalCheck: adaptive ? false : finalCheck,
         reminderTimes: times,
@@ -163,8 +175,19 @@ export function GoalFormScreen() {
             </Pressable>
           ),
           headerRight: () => (
-            <Pressable onPress={submit} hitSlop={12} accessibilityRole="button">
-              <Text className="text-base font-semibold text-ink">{t('goals.save')}</Text>
+            // At its own pace a goal needs a daily time: saving waits for one.
+            <Pressable
+              onPress={submit}
+              disabled={needsMinutes}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: needsMinutes }}
+            >
+              <Text
+                className={`text-base font-semibold text-ink ${needsMinutes ? 'opacity-30' : ''}`}
+              >
+                {t('goals.save')}
+              </Text>
             </Pressable>
           ),
         }}
@@ -222,32 +245,47 @@ export function GoalFormScreen() {
           <Text className="px-1 text-sm text-inkMuted">{t('goals.whatHint')}</Text>
         </View>
 
-        {adaptive ? (
-          <View testID="goal-adaptive" className="gap-1 rounded-xl bg-surface p-4">
-            <Text className="text-base text-ink">
-              {saved?.estimatedFinish
-                ? t('goals.estimate', { date: formatDay(saved.estimatedFinish) })
-                : t('goals.estimateLater')}
-            </Text>
-            <Text className="text-sm text-inkMuted">{t('goals.adaptiveHint')}</Text>
+        <View className="gap-3">
+          <SectionTitle>{t('goals.byWhenLabel')}</SectionTitle>
+          {/* "At my own pace" first: a goal without a deadline is as good a choice as one with. */}
+          <Chip
+            label={t('goals.ownPace')}
+            selected={ownPace}
+            onPress={() => change(() => setOwnPace(true))}
+          />
+          <View className="flex-row gap-2">
+            {DEADLINE_PRESETS.map((preset) => {
+              const key = addDays(today, preset.days - 1);
+              return (
+                <View key={preset.days} className="flex-1">
+                  <Chip
+                    label={t(preset.label)}
+                    selected={!ownPace && key === deadline}
+                    onPress={() =>
+                      change(() => {
+                        setDeadline(key);
+                        setOwnPace(false);
+                      })
+                    }
+                  />
+                </View>
+              );
+            })}
           </View>
-        ) : (
-          <View className="gap-3">
-            <SectionTitle>{t('goals.byWhenLabel')}</SectionTitle>
-            <View className="flex-row gap-2">
-              {DEADLINE_PRESETS.map((preset) => {
-                const key = addDays(today, preset.days - 1);
-                return (
-                  <View key={preset.days} className="flex-1">
-                    <Chip
-                      label={t(preset.label)}
-                      selected={key === deadline}
-                      onPress={() => change(() => setDeadline(key))}
-                    />
-                  </View>
-                );
-              })}
+          {ownPace ? (
+            <View testID="goal-adaptive" className="gap-1 rounded-xl bg-surface p-4">
+              <Text testID="goal-estimate" className="text-base text-ink">
+                {needsMinutes
+                  ? t('goals.ownPaceNeedsMinutes')
+                  : estimate
+                    ? t('goals.estimate', {
+                        date: formatDay(estimate!),
+                      })
+                    : t('goals.estimateLater')}
+              </Text>
+              <Text className="text-sm text-inkMuted">{t('goals.adaptiveHint')}</Text>
             </View>
+          ) : (
             <View className="flex-row items-center gap-3 rounded-xl bg-surface px-3 py-3">
               <Pressable
                 onPress={() => change(() => setDeadline(addDays(deadline, -1)))}
@@ -278,8 +316,8 @@ export function GoalFormScreen() {
                 <Ionicons name="add-circle-outline" size={30} color={colors.ink} />
               </Pressable>
             </View>
-          </View>
-        )}
+          )}
+        </View>
 
         <View className="gap-3">
           <SectionTitle>{t('goals.minutesLabel')}</SectionTitle>

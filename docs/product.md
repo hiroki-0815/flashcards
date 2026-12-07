@@ -89,6 +89,7 @@ Update the status whenever a feature ships or changes. Statuses: `planned`, `in 
 | Goal form: several places, minutes a day, whether it fits (busiest day), achievable alternatives, pause / resume | MVP-2 | done |
 | Goals with fewer words: when a goal doesn't fit, focus on the words that do (chosen by the app); the rest stay for a later goal | MVP-2 | replaced by learning journeys (goals saved this way keep working) |
 | Learning journey: when a goal doesn't fit, keep every word in two steps at the learner's minutes (step 1 by the chosen day, then an estimated finish that follows real progress) | MVP-2 | done as one adaptive plan (no deadline; an estimate of when every word is introduced, or none yet); completes automatically when every word's memory is established (C10) |
+| "At my own pace" (自分のペースで学習): a goal with no deadline, paced by the daily time (adaptive plan: reviews first, new words as room allows); offered as a deadline option, not only when nothing fits; the estimated day every word is first studied, or none yet | MVP-2 | data, rules and goal screens done (C12 parts 1–2); coach next |
 | Deadline top-up: in a goal's last 3 days, words likely forgotten by the deadline come back early, within the daily minutes | MVP-2 | done |
 | Final check on a goal's last day: every goal card once, then "recalled 42 of 50" | MVP-2 | done |
 | Memory target setting (Standard 90 % / High 95 %) for how soon words come back | MVP-2 | done |
