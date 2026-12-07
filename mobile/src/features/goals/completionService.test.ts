@@ -397,3 +397,36 @@ describe('the stored update on its own (atomic and idempotent, whoever calls it)
     expect(planRow()).toMatchObject({ status: 'paused', memory_milestone: 0, ended_at: null });
   });
 });
+
+test('an "At my own pace" goal completes the same way: every word established', () => {
+  const ids = addWords(5);
+  const at = establish(ids);
+  saveGoal(
+    db,
+    'ja',
+    {
+      scopes: [{ kind: 'folder', folderId: station }],
+      words: ids,
+      deadline: null,
+      adaptive: true,
+      milestoneOn: null,
+      minutesPerDay: 10,
+    },
+    at,
+  );
+  expect(checkGoalCompletion(db, 'ja', at)).toBe(100);
+  expect(planRow()).toMatchObject({ status: 'completed', adaptive: 1, milestone_on: null });
+});
+
+test('continuing an ordinary goal past its deadline: adaptive, the old deadline its chosen day', () => {
+  const ids = addWords(3);
+  saveOrdinary(START, 5);
+  const later = new Date(START.getTime() + 10 * DAY);
+  continueGoal(db, 'ja', 10, later);
+  expect(getGoal(db, 'ja')).toMatchObject({
+    adaptive: true,
+    milestoneOn: addDays(toDayKey(START), 5),
+    minutesPerDay: 10,
+  });
+  expect(ids).toHaveLength(3);
+});

@@ -1143,7 +1143,13 @@ describe('goal completion (0015 allows "completed" in study_plans, 0016 adds mem
     expect(plans).toHaveLength(4);
     await upgradeTestDb(db, before);
     expect(all(db, PLANS)).toEqual(
-      plans.map((p) => ({ ...p, memory_milestone: 0, celebrated_milestone: 0 })),
+      // Later, 0018 marks the adaptive one (a chosen day and minutes) with the 0017 flag.
+      plans.map((p) => ({
+        ...p,
+        memory_milestone: 0,
+        celebrated_milestone: 0,
+        adaptive: p.id === 'adaptive' ? 1 : 0,
+      })),
     );
   });
 
@@ -1238,5 +1244,213 @@ describe('goal completion (0015 allows "completed" in study_plans, 0016 adds mem
       sql: d.prepare("SELECT sql FROM sqlite_master WHERE name = 'study_plans'").get(),
     });
     expect(shape(db)).toEqual(shape(fresh));
+  });
+});
+
+describe('"At my own pace" (0017 adds study_plans.adaptive, 0018 marks earlier adaptive goals)', () => {
+  /** A phone in use just before 0017: every kind of plan, with targets, words and progress. */
+  async function populatedBefore0017() {
+    const before = readJournal().findIndex((e) => e.tag.startsWith('0017_'));
+    expect(before).toBeGreaterThan(0);
+    const db = await createTestDb(before);
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1');
+    insertCard(db, 'c2', 'f1', '切符');
+    db.prepare(
+      `INSERT INTO review_states (card_id, due, stability, difficulty, scheduled_days, learning_steps, reps, lapses, state, last_review, updated_at)
+       VALUES ('c1', ?, 30.5, 4.2, 30, 0, 6, 1, 2, ?, ?)`,
+    ).run(NOW + 30 * 86_400_000, NOW, NOW);
+    insertReviewState(db, 'c2');
+    db.prepare(
+      `INSERT INTO review_logs (id, card_id, rating, state_before, due_before, stability, difficulty, scheduled_days, reviewed_at, created_at, updated_at)
+       VALUES ('l1', 'c1', 3, 2, ?, 30.5, 4.2, 30, ?, ?, ?)`,
+    ).run(NOW - 86_400_000, NOW, NOW, NOW);
+    const plan = db.prepare(
+      `INSERT INTO study_plans (id, language, status, scope, deadline, started_on, minutes_per_day,
+         reminder_times, final_check, milestone_on, estimated_on, finish_moved_from, new_words_today,
+         memory_milestone, celebrated_milestone, ended_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, '2026-12-01', ?, '[]', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    // id, language, status, scope, deadline (estimate for adaptive), minutes, milestone,
+    // estimated_on, moved_from, new today, memory, celebrated, ended_at
+    const rows: (string | number | null)[][] = [
+      ['ordinary', 'ja', 'active', 'folders', '2026-12-20', 15, null, null, null, null, 0, 0, null],
+      [
+        'journey',
+        'en',
+        'paused',
+        'words',
+        '2027-01-15',
+        10,
+        '2026-12-10',
+        '2026-12-05',
+        '2026-12-30',
+        7,
+        90,
+        90,
+        null,
+      ],
+      [
+        'journey-no-estimate',
+        'ja',
+        'ended',
+        'words',
+        null,
+        5,
+        '2026-11-30',
+        '2026-11-20',
+        null,
+        0,
+        0,
+        0,
+        NOW - 9,
+      ],
+      [
+        'completed',
+        'en',
+        'completed',
+        'folders',
+        '2026-11-30',
+        null,
+        null,
+        null,
+        null,
+        null,
+        100,
+        100,
+        NOW - 5,
+      ],
+      // Damaged rows the app never read as adaptive: a milestone without minutes, a bad day.
+      [
+        'no-minutes',
+        'ja',
+        'cancelled',
+        'folders',
+        '2026-11-10',
+        null,
+        '2026-11-01',
+        null,
+        null,
+        null,
+        0,
+        0,
+        NOW - 7,
+      ],
+      [
+        'bad-day',
+        'en',
+        'cancelled',
+        'folders',
+        '2026-11-10',
+        10,
+        'someday',
+        null,
+        null,
+        null,
+        0,
+        0,
+        NOW - 8,
+      ],
+    ];
+    for (const r of rows) plan.run(...r, NOW, NOW);
+    for (const [id, planId, kind, folderId] of [
+      ['t1', 'ordinary', 'folder', 'f1'],
+      ['t2', 'journey', 'inbox', null],
+      ['t3', 'journey-no-estimate', 'library', null],
+    ]) {
+      db.prepare(
+        `INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(id, planId, kind, folderId, NOW, NOW);
+    }
+    for (const [id, planId, cardId] of [
+      ['w1', 'journey', 'c1'],
+      ['w2', 'journey-no-estimate', 'c2'],
+    ]) {
+      db.prepare(
+        `INSERT INTO study_plan_cards (id, plan_id, card_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(id, planId, cardId, NOW, NOW);
+    }
+    return { db, before };
+  }
+  const all = (db: DatabaseSync, sql: string) => db.prepare(sql).all();
+  const PLANS = 'SELECT * FROM study_plans ORDER BY id';
+  const ADAPTIVE = new Set(['journey', 'journey-no-estimate']);
+
+  test('adaptive goals (a chosen day and minutes) are marked; every other value is kept', async () => {
+    const { db, before } = await populatedBefore0017();
+    const plans = all(db, PLANS) as Record<string, unknown>[];
+    expect(plans).toHaveLength(6);
+    await upgradeTestDb(db, before);
+    expect(all(db, PLANS)).toEqual(
+      plans.map((p) => ({ ...p, adaptive: ADAPTIVE.has(p.id as string) ? 1 : 0 })),
+    );
+  });
+
+  test('milestone dates and estimates are kept as they were; none is invented', async () => {
+    const { db, before } = await populatedBefore0017();
+    await upgradeTestDb(db, before);
+    expect(
+      all(db, 'SELECT id, milestone_on, deadline FROM study_plans WHERE adaptive = 1 ORDER BY id'),
+    ).toEqual([
+      { id: 'journey', milestone_on: '2026-12-10', deadline: '2027-01-15' },
+      { id: 'journey-no-estimate', milestone_on: '2026-11-30', deadline: null },
+    ]);
+  });
+
+  test('targets, goal words, cards, progress and answers are untouched', async () => {
+    const { db, before } = await populatedBefore0017();
+    const tables = [
+      'study_plan_targets',
+      'study_plan_cards',
+      'cards',
+      'review_states',
+      'review_logs',
+      'folders',
+    ];
+    const rows = tables.map((t) => all(db, `SELECT * FROM ${t} ORDER BY rowid`));
+    expect(rows.every((r) => r.length > 0)).toBe(true);
+    await upgradeTestDb(db, before);
+    expect(tables.map((t) => all(db, `SELECT * FROM ${t} ORDER BY rowid`))).toEqual(rows);
+    expect(all(db, 'PRAGMA foreign_key_check')).toEqual([]);
+  });
+
+  test('a new plan is ordinary unless marked; an own-pace plan needs no date at all', async () => {
+    const { db, before } = await populatedBefore0017();
+    await upgradeTestDb(db, before);
+    db.prepare(
+      `INSERT INTO study_plans (id, language, status, deadline, started_on, created_at, updated_at)
+       VALUES ('new', 'en', 'cancelled', '2026-12-30', '2026-12-06', ?, ?)`,
+    ).run(NOW, NOW);
+    expect(all(db, "SELECT adaptive FROM study_plans WHERE id = 'new'")).toEqual([{ adaptive: 0 }]);
+    db.prepare("DELETE FROM study_plans WHERE id = 'new'").run();
+    db.prepare(
+      `INSERT INTO study_plans (id, language, status, started_on, minutes_per_day, adaptive, created_at, updated_at)
+       VALUES ('own', 'ja', 'cancelled', '2026-12-06', 10, 1, ?, ?)`,
+    ).run(NOW, NOW);
+    expect(
+      all(db, "SELECT deadline, milestone_on, adaptive FROM study_plans WHERE id = 'own'"),
+    ).toEqual([{ deadline: null, milestone_on: null, adaptive: 1 }]);
+  });
+
+  test('the indexes are the same; still one current plan per language', async () => {
+    const { db, before } = await populatedBefore0017();
+    const indexes = () =>
+      all(
+        db,
+        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
+      );
+    const beforeIndexes = indexes();
+    await upgradeTestDb(db, before);
+    expect(indexes()).toEqual(beforeIndexes);
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO study_plans (id, language, status, started_on, minutes_per_day, adaptive, created_at, updated_at)
+           VALUES ('second', 'ja', 'active', '2026-12-06', 10, 1, ?, ?)`,
+        )
+        .run(NOW, NOW),
+    ).toThrow(/UNIQUE/);
   });
 });

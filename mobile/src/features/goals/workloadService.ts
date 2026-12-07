@@ -142,7 +142,7 @@ export function forecastSavedGoal(
   now: Date = new Date(),
 ): WorkloadForecast {
   if (goal.deadline === null) {
-    // Adaptive goals always have minutes a day (see StudyGoal.milestoneOn).
+    // Adaptive goals always have minutes a day (see StudyGoal.adaptive).
     return adaptiveAsWorkload(
       forecastAdaptiveGoal(db, language, { ...goal, minutesPerDay: goal.minutesPerDay ?? 0 }, now),
     );

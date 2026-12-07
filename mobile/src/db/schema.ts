@@ -254,8 +254,12 @@ export const studyPlans = sqliteTable(
     reminderTimes: text('reminder_times', { mode: 'json' }).$type<string[]>().notNull().default([]),
     // A final check on the last day (one pass through every card of the goal).
     finalCheck: integer('final_check', { mode: 'boolean' }).notNull().default(false),
-    // Learning journey (two steps): the day the learner chose. Set: `deadline` is the app's
-    // estimated finish for every word, which moves with progress; this day never moves.
+    // An adaptive goal (since 0017; earlier ones are marked by 0018): reviews first, new words
+    // as room allows, no deadline (`deadline` holds the estimate). Needs minutes a day.
+    adaptive: integer('adaptive', { mode: 'boolean' }).notNull().default(false),
+    // An adaptive goal's step 1: the day the learner chose, which never moves; null for one
+    // learned "at my own pace" from the start (no day chosen). Then `deadline` is the app's
+    // estimated finish for every word, which moves with progress.
     milestoneOn: text('milestone_on'),
     // The day the journey's finish was last estimated (at most once a day).
     estimatedOn: text('estimated_on'),

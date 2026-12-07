@@ -76,6 +76,7 @@ test('a saved goal is read back, starting today', () => {
     minutesPerDay: null,
     reminderTimes: [],
     finalCheck: false,
+    adaptive: false,
     milestoneOn: null, // an ordinary goal, not adaptive
     estimatedFinish: null,
     estimatedOn: null,

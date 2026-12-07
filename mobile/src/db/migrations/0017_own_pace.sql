@@ -1,0 +1,1 @@
+ALTER TABLE `study_plans` ADD `adaptive` integer DEFAULT false NOT NULL;

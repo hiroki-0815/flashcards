@@ -120,7 +120,8 @@ export function GoalDetailsScreen() {
           ) : null}
         </View>
 
-        {journey ? (
+        {/* Two steps only with a chosen day; at its own pace there is no step 1. */}
+        {journey?.milestone && journey.milestoneOn ? (
           <View testID="details-steps" className="gap-1 rounded-2xl bg-surface p-4">
             <Text accessibilityRole="header" className="pb-1 text-sm font-semibold text-inkMuted">
               {t('goals.stepsHeader')}
@@ -155,6 +156,13 @@ export function GoalDetailsScreen() {
           </View>
         ) : null}
 
+        {journey && !journey.milestone && journey.movedFrom && journey.finishOn ? (
+          <Text testID="details-moved" className="pt-1 text-sm text-inkMuted">
+            {t(journey.finishOn < journey.movedFrom ? 'goals.movedEarlier' : 'goals.movedLater', {
+              date: formatDay(journey.finishOn),
+            })}
+          </Text>
+        ) : null}
         {active ? (
           <View className="gap-1 rounded-2xl bg-surface p-4">
             <Text accessibilityRole="header" className="pb-1 text-sm font-semibold text-inkMuted">

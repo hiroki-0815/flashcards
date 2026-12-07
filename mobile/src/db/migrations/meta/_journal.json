@@ -120,6 +120,20 @@
       "when": 1796558318792,
       "tag": "0016_shiny_rogue",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796641419356,
+      "tag": "0017_own_pace",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796641420119,
+      "tag": "0018_mark_adaptive_goals",
+      "breakpoints": true
     }
   ]
 }

@@ -41,6 +41,7 @@ import { finishMoves, wordsStartedBy } from './journey';
 import {
   getJourneyProgress,
   planJourney,
+  planOwnPace,
   refreshAdaptiveDay,
   type Journey,
 } from './journeyService';
@@ -622,7 +623,10 @@ describe('after every word is introduced', () => {
     expect(goalShapesToday(progress)).toBe(true);
     // The words' reviews keep coming (FSRS as always).
     expect(getTodayPlan(db, 'ja', atDay(3, 7)).reviewsLeft).toBeGreaterThan(0);
-    expect(getJourneyProgress(db, 'ja', atDay(3, 7))).toMatchObject({ started: 30, established: 0 });
+    expect(getJourneyProgress(db, 'ja', atDay(3, 7))).toMatchObject({
+      started: 30,
+      established: 0,
+    });
   });
 });
 
@@ -698,4 +702,184 @@ test('a phone upgraded with a journey from before: the app reads it as adaptive 
   expect(plan.newLeft).toBeGreaterThan(0);
   expect(getGoal(upgraded, 'ja')).toMatchObject({ estimatedOn: today, milestoneOn: '2026-12-10' });
   expect(getTopUpCardIds(upgraded, 'ja', atDay(20))).toEqual([]);
+});
+
+describe('"At my own pace": adaptive from the start, no chosen day (C11)', () => {
+  function startOwnPace(minutesPerDay = 5, now = T0) {
+    const own = planOwnPace(db, 'ja', { scopes: stationScope(), minutesPerDay }, now)!;
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: stationScope(),
+        words: own.words,
+        deadline: own.finishOn,
+        adaptive: true,
+        milestoneOn: null,
+        minutesPerDay,
+      },
+      now,
+    );
+    return own;
+  }
+  const planRow = () =>
+    sqlite
+      .prepare('SELECT deadline, milestone_on, adaptive, minutes_per_day FROM study_plans')
+      .get();
+
+  test('saved with no date of its own: no deadline, no chosen day; the estimate only', () => {
+    addWords(120);
+    const own = startOwnPace();
+    expect(own.finishOn).not.toBeNull();
+    expect(getGoal(db, 'ja')).toMatchObject({
+      adaptive: true,
+      milestoneOn: null,
+      deadline: null,
+      estimatedFinish: own.finishOn,
+      minutesPerDay: 5,
+    });
+    expect(planRow()).toEqual({
+      deadline: own.finishOn,
+      milestone_on: null,
+      adaptive: 1,
+      minutes_per_day: 5,
+    });
+  });
+
+  test('the same plan as a journey: the adaptive forecast for the same words and minutes', () => {
+    addWords(120);
+    const own = planOwnPace(db, 'ja', { scopes: stationScope(), minutesPerDay: 5 }, T0)!;
+    const journey = planJourney(db, 'ja', tight(), T0)!;
+    expect(own.words).toEqual(journey.words);
+    expect(own.finishOn).toBe(journey.finishOn);
+    expect(newByDay(own as Journey)).toEqual(newByDay(journey));
+  });
+
+  test("today's list follows it; the goal details have no step 1", () => {
+    addWords(120);
+    const own = startOwnPace();
+    expect(getTodayPlan(db, 'ja', T0).newLeft).toBe(own.forecast.days[0].newWords);
+    expect(getJourneyProgress(db, 'ja', T0)).toEqual({
+      milestoneOn: null,
+      finishOn: own.finishOn,
+      total: 120,
+      started: 0,
+      established: 0,
+      milestone: null,
+      movedFrom: null,
+    });
+  });
+
+  test('no estimate yet (reviews fill the time): saved and planned all the same, no date made up', () => {
+    addWords(20);
+    // As for journeys: 1,500 forgotten words at 1 min a day fill every day of the year.
+    const old = addWords(1500, null, '古');
+    for (const w of old) gradeCard(db, w.id, 'easy', atDay(-30));
+    for (const w of old) gradeCard(db, w.id, 'again', atDay(-1));
+    const own = startOwnPace(1);
+    expect(own.finishOn).toBeNull();
+    expect(getGoal(db, 'ja')).toMatchObject({
+      adaptive: true,
+      estimatedFinish: null,
+      milestoneOn: null,
+    });
+    expect(() => getTodayPlan(db, 'ja', T0)).not.toThrow();
+    expect(getJourneyProgress(db, 'ja', T0)).toMatchObject({ finishOn: null, milestone: null });
+  });
+
+  test('needs minutes a day', () => {
+    addWords(10);
+    expect(() =>
+      saveGoal(
+        db,
+        'ja',
+        { scopes: stationScope(), deadline: null, adaptive: true, minutesPerDay: null },
+        T0,
+      ),
+    ).toThrow(/needs minutes/);
+  });
+
+  test('the estimate follows progress, as for a journey (once a day)', () => {
+    addWords(120);
+    startOwnPace();
+    sqlite
+      .prepare("UPDATE study_plans SET deadline = '2026-12-05', estimated_on = '2026-12-03'")
+      .run();
+    expect(refreshAdaptiveDay(db, 'ja', T0)).toMatchObject({ from: '2026-12-05' });
+    expect(getGoal(db, 'ja')).toMatchObject({ estimatedOn: today, milestoneOn: null });
+  });
+
+  test('no deadline: no top-ups, no final check, never expires', () => {
+    addWords(120);
+    startOwnPace();
+    sqlite.prepare('UPDATE study_plans SET final_check = 1').run();
+    const goal = getGoal(db, 'ja')!;
+    for (const day of [0, 40, 400]) {
+      expect(getTopUpCardIds(db, 'ja', atDay(day))).toEqual([]);
+      expect(finalCheckOpen(goal, atDay(day))).toBe(false);
+      expect(goalShapesToday(getGoalProgress(db, 'ja', atDay(day)))).toBe(true);
+    }
+  });
+
+  test('a change of minutes (same places) keeps it at its own pace, with no day', () => {
+    addWords(120);
+    startOwnPace();
+    saveGoal(db, 'ja', { scopes: stationScope(), deadline: null, minutesPerDay: 10 }, atDay(1));
+    expect(getGoal(db, 'ja')).toMatchObject({
+      adaptive: true,
+      milestoneOn: null,
+      minutesPerDay: 10,
+    });
+  });
+
+  test('switching: own pace → a deadline → own pace; progress is kept', () => {
+    const words = addWords(30);
+    startOwnPace();
+    gradeCard(db, words[0].id, 'good', T0);
+    const before = reviewRows();
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: stationScope(),
+        deadline: addDays(today, 30),
+        adaptive: false,
+        milestoneOn: null,
+        minutesPerDay: 15,
+      },
+      atDay(1),
+    );
+    expect(getGoal(db, 'ja')).toMatchObject({
+      adaptive: false,
+      deadline: addDays(today, 30),
+      milestoneOn: null,
+    });
+    startOwnPace(5, atDay(2));
+    expect(getGoal(db, 'ja')).toMatchObject({ adaptive: true, deadline: null, milestoneOn: null });
+    expect(reviewRows()).toEqual(before);
+    expect(logCount()).toBe(1);
+  });
+
+  test('a journey keeps its chosen day (adaptive with step 1, as before)', () => {
+    addWords(120);
+    const journey = startJourney();
+    expect(getGoal(db, 'ja')).toMatchObject({ adaptive: true, milestoneOn: journey.milestoneOn });
+  });
+
+  test('a chosen day needs an adaptive goal', () => {
+    addWords(10);
+    expect(() =>
+      saveGoal(
+        db,
+        'ja',
+        {
+          scopes: stationScope(),
+          deadline: addDays(today, 9),
+          adaptive: false,
+          milestoneOn: addDays(today, 3),
+        },
+        T0,
+      ),
+    ).toThrow(/Only an adaptive goal/);
+  });
 });

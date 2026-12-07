@@ -93,7 +93,7 @@ export function continueGoal(
 ) {
   const goal = getGoal(db, language);
   const deadline: DayKey | null = goal?.deadline ?? null;
-  if (!goal || goal.milestoneOn !== null || deadline === null || toDayKey(now) <= deadline) {
+  if (!goal || goal.adaptive || deadline === null || toDayKey(now) <= deadline) {
     throw new Error('Only an ordinary goal past its deadline can be continued');
   }
   saveGoal(
@@ -103,6 +103,7 @@ export function continueGoal(
       scopes: goal.scopes,
       words: goalCards(db, language, goal).map((row) => row.card.id),
       deadline: null,
+      adaptive: true,
       milestoneOn: deadline,
       minutesPerDay,
       reminderTimes: goal.reminderTimes,

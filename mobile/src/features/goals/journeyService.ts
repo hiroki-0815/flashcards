@@ -77,6 +77,27 @@ export function planJourney(
   };
 }
 
+/** A goal learned "At my own pace": every word, the learner's minutes, no chosen day. */
+export type OwnPace = Omit<Journey, 'milestoneOn' | 'milestoneWords'>;
+
+/**
+ * Every word of the places at `minutesPerDay` in the adaptive plan (reviews first, new words
+ * as room allows), with no day chosen; the estimate is null when none can be worked out
+ * within a year. null: no words. No date is ever made up for it.
+ */
+export function planOwnPace(
+  db: Db,
+  language: LearningLanguage,
+  goal: { scopes: StudyScope[]; minutesPerDay: number },
+  now: Date = new Date(),
+): OwnPace | null {
+  const words = cardsOf(db, language, goal.scopes).map((row) => row.card.id);
+  if (words.length === 0) return null;
+  const shape = { scopes: goal.scopes, words, minutesPerDay: goal.minutesPerDay };
+  const { forecast, preview } = previewAdaptive(db, language, shape, now);
+  return { words, finishOn: forecast.allStartedOn, forecast, preview };
+}
+
 /** A move of the estimate, for the supportive message. */
 export type FinishMove = { from: DayKey; to: DayKey };
 
@@ -94,7 +115,7 @@ export function refreshAdaptiveDay(
   now: Date = new Date(),
 ): FinishMove | null {
   const goal = getGoal(db, language);
-  if (goal?.status !== 'active' || !goal.milestoneOn || goal.minutesPerDay === null) return null;
+  if (goal?.status !== 'active' || !goal.adaptive || goal.minutesPerDay === null) return null;
   const today = toDayKey(now);
   if (goal.estimatedOn === today && goal.newWordsToday !== null) return null;
   const counts = countsForGoal(db, language, goal, now);
@@ -126,9 +147,10 @@ export function refreshAdaptiveDay(
   return moved ? { from, to: next } : null;
 }
 
-/** A journey's steps and memory progress, for the goal details. */
+/** An adaptive goal's steps and memory progress, for the goal details. */
 export type JourneyProgress = {
-  milestoneOn: DayKey;
+  /** The chosen day (step 1), or null: learned at its own pace, no day chosen. */
+  milestoneOn: DayKey | null;
   /** The estimated day every word is introduced, or null while none can be worked out. */
   finishOn: DayKey | null;
   /** Words in the journey (deleted words drop out). */
@@ -141,7 +163,7 @@ export type JourneyProgress = {
    * Step 1: before the chosen day, about how many words the plan starts by then (from the
    * same forecast as the finish); after it, how many were really started by then.
    */
-  milestone: { passed: boolean; words: number };
+  milestone: { passed: boolean; words: number } | null;
   /** The estimate moved today: from when (shown on that day). */
   movedFrom: DayKey | null;
 };
@@ -152,34 +174,19 @@ export function getJourneyProgress(
   now: Date = new Date(),
 ): JourneyProgress | null {
   const goal = getGoal(db, language);
-  if (!goal?.milestoneOn) return null;
+  if (!goal?.adaptive) return null;
   const today = toDayKey(now);
   const counts = countsForGoal(db, language, goal, now);
   const started = counts.total - counts.notStarted;
-  const passed = today > goal.milestoneOn;
+  const { milestoneOn } = goal;
   return {
-    milestoneOn: goal.milestoneOn,
+    milestoneOn,
     finishOn: goal.estimatedFinish,
     total: counts.total,
     started,
     established: counts.established,
-    milestone: {
-      passed,
-      words: passed
-        ? startedByEndOf(db, language, goal, started, goal.milestoneOn)
-        : wordsStartedBy(
-            newByDay(
-              forecastAdaptiveGoal(
-                db,
-                language,
-                { ...goal, minutesPerDay: goal.minutesPerDay ?? 0 },
-                now,
-              ),
-            ),
-            goal.milestoneOn,
-            started,
-          ),
-    },
+    // No chosen day: no step 1 to show.
+    milestone: milestoneOn ? milestoneOf(db, language, goal, milestoneOn, started, now) : null,
     movedFrom: goal.finishMovedFrom && goal.estimatedOn === today ? goal.finishMovedFrom : null,
   };
 }
@@ -195,4 +202,33 @@ function startedByEndOf(
   const ids = new Set(goalCards(db, language, goal).map((row) => row.card.id));
   const later = listCardsFirstStudiedSince(db, language, fromDayKey(addDays(day, 1))!);
   return started - [...later].filter((id) => ids.has(id)).length;
+}
+
+/** Step 1: words started by the chosen day (forecast before it, counted after it). */
+function milestoneOf(
+  db: Db,
+  language: LearningLanguage,
+  goal: StudyGoal,
+  milestoneOn: DayKey,
+  started: number,
+  now: Date,
+): { passed: boolean; words: number } {
+  const passed = toDayKey(now) > milestoneOn;
+  return {
+    passed,
+    words: passed
+      ? startedByEndOf(db, language, goal, started, milestoneOn)
+      : wordsStartedBy(
+          newByDay(
+            forecastAdaptiveGoal(
+              db,
+              language,
+              { ...goal, minutesPerDay: goal.minutesPerDay ?? 0 },
+              now,
+            ),
+          ),
+          milestoneOn,
+          started,
+        ),
+  };
 }

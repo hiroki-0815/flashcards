@@ -60,8 +60,13 @@ export type StudyGoal = {
   reminderTimes: string[];
   finalCheck: boolean;
   /**
-   * An adaptive goal (C9; journeys saved before are adaptive too): the day the learner chose,
-   * which never moves. Null: an ordinary goal. An adaptive goal always has minutes a day.
+   * An adaptive goal (C9, "At my own pace"): reviews first, new words as room allows, no
+   * deadline. Always has minutes a day.
+   */
+  adaptive: boolean;
+  /**
+   * An adaptive goal's step 1: the day the learner chose, which never moves. Null for an
+   * ordinary goal, and for an adaptive one learned at its own pace from the start (no day).
    */
   milestoneOn: DayKey | null;
   /**
@@ -80,7 +85,7 @@ export type StudyGoal = {
 };
 
 /** Whether the goal is adaptive (reviews first, new words as room allows, no deadline). */
-export const isAdaptive = (goal: Pick<StudyGoal, 'milestoneOn'>) => goal.milestoneOn !== null;
+export const isAdaptive = (goal: Pick<StudyGoal, 'adaptive'>) => goal.adaptive;
 
 export type GoalInput = {
   scopes: StudyScope[];
@@ -96,8 +101,14 @@ export type GoalInput = {
    */
   deadline: DayKey | null;
   /**
-   * An adaptive goal's chosen day (it needs minutes a day), or null for an ordinary goal.
-   * Left out: an adaptive goal stays adaptive while its places stay the same.
+   * An adaptive goal ("At my own pace", or a journey with a chosen day): it needs minutes a
+   * day. Left out: adaptive if `milestoneOn` is a day; with both left out, an adaptive goal
+   * stays adaptive (and keeps its day) while its places stay the same.
+   */
+  adaptive?: boolean;
+  /**
+   * An adaptive goal's chosen day (step 1), or null: none (own pace, or an ordinary goal).
+   * Left out: kept while the goal stays adaptive.
    */
   milestoneOn?: DayKey | null;
   minutesPerDay?: number | null;
@@ -152,10 +163,11 @@ export function toGoal(db: Db, row: PlanRow): StudyGoal | null {
   // Days were checked when saved; a damaged row (e.g. edited by hand) reads as no goal.
   if (!fromDayKey(row.startedOn)) return null;
   const deadline = dayOrNull(row.deadline);
-  // Adaptive: a real chosen day and minutes a day (else, damaged, an ordinary goal if it can).
-  const milestoneOn = row.minutesPerDay !== null ? dayOrNull(row.milestoneOn) : null;
-  if (!milestoneOn && !deadline) return null;
-  const adaptive = milestoneOn !== null;
+  // Adaptive: marked, with minutes a day (else, damaged, an ordinary goal if it can be). Its
+  // chosen day is optional: none for a goal learned at its own pace from the start.
+  const adaptive = row.adaptive && row.minutesPerDay !== null;
+  const milestoneOn = adaptive ? dayOrNull(row.milestoneOn) : null;
+  if (!adaptive && !deadline) return null;
   return {
     id: row.id,
     status: row.status as StudyGoal['status'],
@@ -166,6 +178,7 @@ export function toGoal(db: Db, row: PlanRow): StudyGoal | null {
     minutesPerDay: row.minutesPerDay,
     reminderTimes: row.reminderTimes,
     finalCheck: row.finalCheck,
+    adaptive,
     milestoneOn,
     // Journeys saved before keep their finish as the estimate.
     estimatedFinish: adaptive ? deadline : null,
@@ -273,13 +286,13 @@ export function saveGoal(
   const currentGoal = current ? toGoal(db, current) : null;
   const words = wordsToSave(db, language, input, currentGoal);
   if (words && words.length === 0) throw new AppError('goal/no-cards');
-  const milestoneOn = milestoneToSave(input, currentGoal);
+  const { adaptive, milestoneOn } = paceToSave(input, currentGoal);
   // Programming errors, not learner input: the form only offers valid values.
   const minutes = input.minutesPerDay ?? null;
   if (minutes !== null && (!Number.isInteger(minutes) || minutes <= 0)) {
     throw new Error(`Invalid minutes per day: ${minutes}`);
   }
-  if (milestoneOn) {
+  if (adaptive) {
     if (minutes === null) throw new Error('An adaptive goal needs minutes a day');
     if (input.deadline !== null && !fromDayKey(input.deadline)) {
       throw new Error(`Invalid estimate ${input.deadline}`);
@@ -299,13 +312,14 @@ export function saveGoal(
     // An adaptive goal kept through an edit (e.g. new minutes) keeps its estimate: the form's
     // date is not one (it is worked out again anyway).
     deadline:
-      milestoneOn && input.milestoneOn === undefined
+      adaptive && input.adaptive === undefined && input.milestoneOn === undefined
         ? (currentGoal?.estimatedFinish ?? null)
         : input.deadline,
     startedOn: today,
     minutesPerDay: minutes,
     reminderTimes,
     finalCheck: input.finalCheck ?? false,
+    adaptive,
     milestoneOn,
     // An adaptive goal's day is worked out again (today's new words, the estimate) the next
     // time today's list is read: a change is an explicit new start. Nothing has moved yet.
@@ -343,8 +357,8 @@ export function saveGoal(
       id,
       scopes: input.scopes,
       words,
-      deadline: milestoneOn ? null : input.deadline,
-      estimatedFinish: milestoneOn ? input.deadline : null,
+      deadline: adaptive ? null : input.deadline,
+      estimatedFinish: adaptive ? input.deadline : null,
       memoryMilestone: currentGoal?.memoryMilestone ?? 0,
     }
   );
@@ -355,21 +369,28 @@ export function saveGoal(
  * places stay the same (other places make an ordinary goal with a deadline).
  */
 export function staysAdaptive(current: StudyGoal | null, scopes: StudyScope[]): boolean {
-  return !!current?.milestoneOn && sameScopes(current.scopes, scopes);
+  return !!current?.adaptive && sameScopes(current.scopes, scopes);
 }
 
 /**
- * An adaptive goal's chosen day for a goal being saved, or null. Given, it must be a real day;
- * left out, an adaptive goal keeps it (stays adaptive) while its places stay the same.
+ * Whether a goal being saved is adaptive, and its chosen day (see GoalInput). A given day
+ * must be a real one, and only an adaptive goal has one.
  */
-function milestoneToSave(input: GoalInput, current: StudyGoal | null): DayKey | null {
-  if (input.milestoneOn !== undefined) {
-    if (input.milestoneOn === null) return null;
-    // Programming errors, not learner input: the coach only offers a plan it worked out.
-    if (!fromDayKey(input.milestoneOn)) throw new Error(`Invalid milestone ${input.milestoneOn}`);
-    return input.milestoneOn;
+function paceToSave(
+  input: GoalInput,
+  current: StudyGoal | null,
+): { adaptive: boolean; milestoneOn: DayKey | null } {
+  const stays = staysAdaptive(current, input.scopes);
+  const milestoneOn =
+    input.milestoneOn !== undefined ? input.milestoneOn : stays ? current!.milestoneOn : null;
+  const adaptive =
+    input.adaptive ?? (input.milestoneOn !== undefined ? input.milestoneOn !== null : stays);
+  // Programming errors, not learner input: the coach only offers a plan it worked out.
+  if (milestoneOn !== null && !fromDayKey(milestoneOn)) {
+    throw new Error(`Invalid milestone ${milestoneOn}`);
   }
-  return staysAdaptive(current, input.scopes) ? current!.milestoneOn : null;
+  if (!adaptive && milestoneOn !== null) throw new Error('Only an adaptive goal has a milestone');
+  return { adaptive, milestoneOn };
 }
 
 const sameScopes = (a: StudyScope[], b: StudyScope[]) => {
