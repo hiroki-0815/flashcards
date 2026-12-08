@@ -1,14 +1,15 @@
 // One planning result for a set of words (P2): what the coach recommends, what the plan card and
 // the goal screens show, and what is saved, all from the memorization engine. The learner picks
-// the words; the engine works out how much daily time is worth it, when the target is likely
-// reached, whether more time would help, and, when it is slower than a typical learner's, why.
+// the words; the engine works out how much daily time is worth it and when the target is likely
+// reached (`planMemorization`), then, on request, what holds the plan back (`explainPlan`).
 // Pure apart from the `simulate` it is given (the service passes the cached engine).
 //
 // Cost: every simulation is a full Monte Carlo forecast, so they are spent with care. A daily
-// time is compared with a reference only as far as it could still be near it (a few weeks, not
-// a year); the causes are looked for only when the plan is clearly slower than a typical
-// learner's; the second opinions (a typical learner's plan, the 95% memory target) only when
-// their cause was found. With the cache, changing the daily time re-simulates only that time.
+// time is compared with the longest session only as far as it could still be near it (a few
+// weeks, not a year); references are simulated four months first, a year only when needed; the
+// causes and second opinions are worked out only when asked for (`explainPlan`, after the plan
+// is shown: it reuses the plan's simulations through the cache), and each only when its cause
+// is there. Changing the daily time re-simulates only that time.
 import { checkDeadline, type DeadlineCheck } from './deadline';
 import { MINUTE_CHOICES } from './goalChoices';
 import { daysBetween, type DayKey } from './goalPlan';
@@ -31,9 +32,9 @@ export const PLAN_MINUTES: readonly number[] = MINUTE_CHOICES.filter(
 const LONGEST = PLAN_MINUTES[PLAN_MINUTES.length - 1];
 
 /**
- * "Nearly the same outcome": reaching the target at most this share of the reference's
+ * "Nearly the same outcome": reaching the target at most this share of the longest session's
  * memorization period later (at least a day), in most runs (each run against the same run of
- * the reference: the same random answers, so only the plan differs).
+ * the longest session: the same random answers, so only the daily time differs).
  */
 export const NEAR_SHARE = 0.15;
 /** "Most runs": as for the forecast's "possibly as late as". */
@@ -42,8 +43,30 @@ const MOST_RUNS = 0.8;
 const NEAR_COVERAGE = 0.05;
 /** References are simulated this far first; the whole horizon only if not reached within it. */
 const SHORT_HORIZON = 120;
-/** The memory target that brings reviews back sooner (Settings' "high"). */
-export const HIGH_RETENTION = 0.95;
+/** A routine is sized on this many first days (a typical day, once the first ones are past). */
+const ROUTINE_DAYS = 28;
+/**
+ * Settings' "high" memory target: FSRS's desired recall, the chance of remembering a word when
+ * it comes back for review (95% instead of 90%: reviews come back sooner). Not a goal's target,
+ * which is the share of the goal's words memorized (90%, 95%, all).
+ */
+export const HIGH_DESIRED_RECALL = 0.95;
+
+export type Recommendation =
+  /** The smallest daily time that gets nearly what the longest session (60 min) gets. */
+  | 'efficient'
+  /**
+   * No daily time offered reaches the target within the horizon: not an efficient plan but a
+   * routine, the time a day's reviews and new words take (up to the longest session), to keep up
+   * while the record shows how memory develops. Worked out again as the learner reviews.
+   */
+  | 'routine'
+  /**
+   * A short record that, taken at its word, doesn't get there within four months even with
+   * unlimited time: no date of the learner's own; a learner with usual memory's efficient time
+   * (`typical`), labelled as such, until the record is reliable.
+   */
+  | 'usualLearner';
 
 export type LimitingFactor =
   /** More daily time would reach it meaningfully sooner. */
@@ -65,32 +88,20 @@ export type MemorizationPlan = {
   totalWords: number;
   /** With no daily limit: elapsed time and spaced reviews alone. Null: not within the horizon. */
   earliest: DayRange | null;
-  /**
-   * The smallest daily time that gets nearly the earliest outcome (when no daily time does,
-   * nearly what the longest gets; when not even unlimited time reaches the target, nearly as
-   * many words by four months). For a provisional record that doesn't get there within four
-   * months: a learner with usual memory's (see `typical`), to study by until the record is
-   * reliable.
-   */
+  /** What kind of recommendation `recommendedMinutes` is. */
+  recommendation: Recommendation;
   recommendedMinutes: number;
   /** The plan's daily time: the learner's, else the recommendation. */
   minutes: number;
   /**
-   * When the target is likely reached with `minutes`; null: not within the horizon. (Dates
-   * only: the forecasts behind them are simulated only as far as these need. The outlook
-   * simulates the whole horizon when it shows other targets.)
+   * When the target is likely reached with `minutes`; null: not within the horizon (or, for
+   * 'usualLearner', not estimated). Dates only: the forecasts behind them are simulated only as
+   * far as these need; the outlook simulates the whole horizon when it shows other targets.
    */
   reached: DayRange | null;
-  /** Whether more daily time would reach it meaningfully sooner (or memorize meaningfully more). */
+  /** Whether more daily time would reach it meaningfully sooner. */
   moreTimeHelps: boolean;
-  /** What holds it back, most first ('consolidation' alone when nothing else does). */
-  limits: LimitingFactor[];
-  /**
-   * Only when the record is provisional and looks far worse than usual: a learner with usual
-   * memory's plan (same words and library). Not this learner's date: a first plan to follow
-   * while the record grows (when the record doesn't get there within four months, the
-   * recommendation is this, and no date of the learner's own is given).
-   */
+  /** For 'usualLearner': the plan of a learner with usual memory (same words and library). */
   typical: AlternativePlan | null;
   /** Today's reviews, for saying what the rest of the library takes (when that is a cause). */
   reviews: ReviewLoad;
@@ -99,12 +110,23 @@ export type MemorizationPlan = {
    * it at `minutes`, why not and what would work. Nothing about deadlines is worked out without.
    */
   deadline: (DeadlineCheck & { beforeEarliest: boolean }) | null;
+};
+
+/** Why the plan takes as long as it does (worked out after the plan, on request). */
+export type PlanExplanation = {
+  /** What holds it back, most first ('consolidation' alone when nothing else does). */
+  limits: LimitingFactor[];
   /**
-   * Only when a reliable record shows much more forgetting and the memory target is standard:
-   * the plan with the high memory target (reviews come back sooner), when it gets there, and
-   * meaningfully sooner (or at all, when this plan doesn't).
+   * When a provisional record looks much worse than usual: a learner with usual memory's plan,
+   * for comparison (not this learner's date).
    */
-  higherRetention: AlternativePlan | null;
+  typical: AlternativePlan | null;
+  /**
+   * Only when a reliable record shows much more forgetting and the desired recall is the
+   * standard 90%: the plan with 95% desired recall (Settings' memory target; reviews come back
+   * sooner), when it gets there meaningfully sooner (or at all, when this plan doesn't).
+   */
+  reviewSooner: AlternativePlan | null;
 };
 
 export type ReviewLoad = {
@@ -131,140 +153,38 @@ export type PlanInput = {
 
 type Over = Partial<MemorizationInput>;
 
+/** The plan: recommended daily time, the date at the plan's time, whether more time helps. */
 export async function planMemorization(
   input: PlanInput,
   simulate: Simulate,
 ): Promise<MemorizationPlan> {
+  return (await solve(input, simulate)).plan;
+}
+
+/**
+ * Why the plan takes as long as it does, and the second opinions worth offering. Asked for
+ * after the plan is shown: with the same cache, the plan's own simulations are reused.
+ */
+export async function explainPlan(input: PlanInput, simulate: Simulate): Promise<PlanExplanation> {
+  const { plan, forecast, compared, tools } = await solve(input, simulate);
   const { base, target, confidence } = input;
-  const sim = (over: Over, horizon: number) =>
-    simulate({ ...base, newWords: { kind: 'ownPace' }, ...over, horizon });
-  const reached = (forecast: MemorizationForecast) => reachedRange(forecast, target);
-  /** A plan others are compared with: short first, the whole horizon if not reached within. */
-  const reference = async (over: Over) => {
-    if (base.horizon > SHORT_HORIZON) {
-      const short = await sim(over, SHORT_HORIZON);
-      if (reached(short)?.late) return short;
-    }
-    return sim(over, base.horizon);
-  };
-  /**
-   * The smallest daily time near `unlimited` (nearly the longest's, when not even the longest
-   * is near), with what it was compared with and the forecasts simulated on the way.
-   */
-  const recommendFor = async (over: Over, unlimited: MemorizationForecast) => {
-    const seen = new Map<number, MemorizationForecast>();
-    const at = async (minutes: number, ref: MemorizationForecast) => {
-      const forecast = await sim(
-        { ...over, minutesPerDay: minutes },
-        comparisonHorizon(ref, target),
-      );
-      seen.set(minutes, forecast);
-      return forecast;
-    };
-    let to = unlimited;
-    if (!isNear(await at(LONGEST, to), to, target)) {
-      to = reached(to) ? await reference({ ...over, minutesPerDay: LONGEST }) : seen.get(LONGEST)!;
-      seen.set(LONGEST, to);
-    }
-    // Binary search: more time is (almost) never worse; the longest is near by construction.
-    let low = 0;
-    let high = PLAN_MINUTES.length - 1;
-    while (low < high) {
-      const mid = Math.floor((low + high) / 2);
-      if (isNear(await at(PLAN_MINUTES[mid], to), to, target)) high = mid;
-      else low = mid + 1;
-    }
-    return { minutes: PLAN_MINUTES[high], compared: to, seen };
-  };
-  /**
-   * A daily time's forecast, as far as its date needs: one from the search when it has the
-   * date (a shorter forecast is the start of the longer one), else a reference.
-   */
-  const forecastAt = async (
-    over: Over,
-    minutes: number,
-    seen?: Map<number, MemorizationForecast>,
-  ) => {
-    const known = seen?.get(minutes);
-    return known && reached(known)?.late ? known : reference({ ...over, minutesPerDay: minutes });
-  };
-
-  /** The deadline check at the plan's time (with the same simulations: the cache reuses them). */
-  const deadlineFor = async (minutes: number, earliest: DayRange | null) => {
-    if (!input.deadline) return null;
-    const check = await checkDeadline(
-      {
-        base: { ...base, minutesPerDay: minutes },
-        deadline: input.deadline,
-        target,
-        offerFewerWords: input.offerFewerWords ?? false,
-      },
-      simulate,
-    );
-    // Earlier than memories settle even with unlimited time: more days, whatever the time.
-    // (No earliest date: the check's own reason says whether time would help.)
-    const beforeEarliest = earliest !== null && input.deadline < earliest.likely;
-    return { ...check, beforeEarliest };
-  };
-
-  const odds = base.recallOdds ?? 1;
-  const usualMemory = { recallOdds: 1 };
-  const unlimitedShort = await sim({ minutesPerDay: null }, Math.min(SHORT_HORIZON, base.horizon));
-
-  // A short record that, taken at its word, doesn't get there within four months even with
-  // unlimited time: no date from it. Plan as a learner with usual memory would (this library),
-  // labelled as such, until the record grows.
-  if (confidence === 'provisional' && odds < 1 && !reached(unlimitedShort)) {
-    const usual = await recommendFor(
-      usualMemory,
-      await reference({ ...usualMemory, minutesPerDay: null }),
-    );
-    const typical = {
-      minutes: usual.minutes,
-      reached: reached(await forecastAt(usualMemory, usual.minutes, usual.seen)),
-    };
-    const minutes = input.minutes ?? usual.minutes;
-    return {
-      target,
-      totalWords: unlimitedShort.totalWords,
-      earliest: null,
-      recommendedMinutes: usual.minutes,
-      minutes,
-      reached: null,
-      moreTimeHelps: false,
-      limits: ['confidence'],
-      typical,
-      higherRetention: null,
-      reviews: reviewLoad(base, minutes),
-      deadline: await deadlineFor(minutes, null),
-    };
+  const { reached, reference, recommendFor, forecastAt, sim } = tools;
+  if (plan.recommendation === 'usualLearner') {
+    return { limits: ['confidence'], typical: plan.typical, reviewSooner: null };
   }
 
-  const unlimitedWhole =
-    reached(unlimitedShort)?.late || base.horizon <= SHORT_HORIZON
-      ? unlimitedShort
-      : await sim({ minutesPerDay: null }, base.horizon);
-  const earliest = reached(unlimitedWhole);
-  // Not reached even with unlimited time: times compared by how much they memorize by then.
-  const own = await recommendFor({}, earliest ? unlimitedWhole : unlimitedShort);
-  const minutes = input.minutes ?? own.minutes;
-  // More time never makes it later, so with no date from unlimited time there is none at all.
-  const forecast = earliest
-    ? await forecastAt({}, minutes, own.seen)
-    : await sim({ minutesPerDay: minutes }, SHORT_HORIZON);
-
-  // Causes, each removed in turn and kept if that makes a meaningful difference. Time: compared
-  // with the longest choice when even that isn't near unlimited time (no choice gives more).
-  const moreTimeHelps = !isNear(forecast, own.compared, target);
+  // Causes, each removed in turn and kept if that makes a meaningful difference.
   const found: [LimitingFactor, MemorizationForecast][] = [];
-  if (moreTimeHelps) found.push(['time', own.compared]);
+  if (plan.moreTimeHelps) found.push(['time', compared]);
+  const odds = base.recallOdds ?? 1;
+  const usualMemory = { recallOdds: 1 };
   const hasWorkload = base.otherOverdue > 0 || base.otherAnswers.some((n) => n > 0);
   const free = { otherAnswers: [], otherOverdue: 0 };
-  // (Each counterfactual keeps the plan's horizon when there is no date: words by then.)
+  // (With no date even with unlimited time: compared by words memorized in four months.)
   const counterfactual = (over: Over) =>
-    earliest
-      ? reference({ ...over, minutesPerDay: minutes })
-      : sim({ ...over, minutesPerDay: minutes }, SHORT_HORIZON);
+    plan.earliest
+      ? reference({ ...over, minutesPerDay: plan.minutes })
+      : sim({ ...over, minutesPerDay: plan.minutes }, SHORT_HORIZON);
   if (odds < 1 || hasWorkload) {
     const typicalPlan = await counterfactual({
       ...(odds < 1 ? usualMemory : {}),
@@ -289,51 +209,210 @@ export async function planMemorization(
     .map((l) => l.factor);
   if (limits.length === 0) limits.push('consolidation');
 
-  // A provisional record that looks much worse than usual (but does get there): a typical
-  // learner's plan alongside, for comparison.
   let typical: AlternativePlan | null = null;
   if (limits.includes('confidence')) {
-    const usual = await recommendFor(
-      usualMemory,
-      await reference({ ...usualMemory, minutesPerDay: null }),
-    );
-    typical = {
-      minutes: usual.minutes,
-      reached: reached(await forecastAt(usualMemory, usual.minutes, usual.seen)),
-    };
-  }
-
-  // Much more forgetting, reliably: would reviews coming back sooner get there sooner? A daily
-  // time is searched for only when it gets there at all.
-  let higherRetention: AlternativePlan | null = null;
-  if (limits.includes('recall') && base.retention < HIGH_RETENTION) {
-    const often = { retention: HIGH_RETENTION };
-    const oftenUnlimited = await reference({ ...often, minutesPerDay: null });
-    if (reached(oftenUnlimited)) {
-      const plan = await recommendFor(often, oftenUnlimited);
-      const when = reached(await forecastAt(often, plan.minutes, plan.seen));
-      const mine = reached(forecast);
-      const sooner =
-        when !== null &&
-        (mine === null || daysBetween(when.likely, mine.likely) > toleranceFor(forecast, target));
-      if (sooner) higherRetention = { minutes: plan.minutes, reached: when };
+    const usual = await recommendFor(usualMemory);
+    if (usual.kind === 'efficient') {
+      typical = {
+        minutes: usual.minutes,
+        reached: reached(await forecastAt(usualMemory, usual.minutes, usual.seen)),
+      };
     }
   }
 
-  return {
+  // Much more forgetting, reliably: would reviews coming back sooner (95% desired recall) get
+  // there sooner? A daily time is searched for only when it gets there at all.
+  let reviewSooner: AlternativePlan | null = null;
+  if (limits.includes('recall') && base.retention < HIGH_DESIRED_RECALL) {
+    const often = { retention: HIGH_DESIRED_RECALL };
+    const oftenPlan = await recommendFor(often);
+    if (oftenPlan.kind === 'efficient') {
+      const when = reached(await forecastAt(often, oftenPlan.minutes, oftenPlan.seen));
+      const mine = plan.reached;
+      const sooner =
+        when !== null &&
+        (mine === null || daysBetween(when.likely, mine.likely) > toleranceFor(forecast, target));
+      if (sooner) reviewSooner = { minutes: oftenPlan.minutes, reached: when };
+    }
+  }
+  return { limits, typical, reviewSooner };
+}
+
+/** The plan and what it was worked out from (shared by the plan and its explanation). */
+async function solve(input: PlanInput, simulate: Simulate) {
+  const { base, target, confidence } = input;
+  const sim = (over: Over, horizon: number) =>
+    simulate({ ...base, newWords: { kind: 'ownPace' }, ...over, horizon });
+  const reached = (forecast: MemorizationForecast) => reachedRange(forecast, target);
+  /** A plan others are compared with: short first, the whole horizon if not reached within. */
+  const reference = async (over: Over) => {
+    if (base.horizon > SHORT_HORIZON) {
+      const short = await sim(over, SHORT_HORIZON);
+      if (reached(short)?.late) return short;
+    }
+    return sim(over, base.horizon);
+  };
+  /** With no daily limit: four months first, then the whole horizon if not reached within. */
+  const unlimitedFor = async (over: Over) => {
+    const short = await sim(
+      { ...over, minutesPerDay: null },
+      Math.min(SHORT_HORIZON, base.horizon),
+    );
+    const whole =
+      reached(short)?.late || base.horizon <= SHORT_HORIZON
+        ? short
+        : await sim({ ...over, minutesPerDay: null }, base.horizon);
+    return { short, whole };
+  };
+  /**
+   * The recommendation with `over` (the plan's library and memory): the smallest time near the
+   * longest session when that gets there; else a routine. With what it was compared with and
+   * the forecasts simulated on the way.
+   */
+  const recommendFor = async (over: Over) => {
+    const unlimited = await unlimitedFor(over);
+    const seen = new Map<number, MemorizationForecast>();
+    const routine = (longest: MemorizationForecast | null) => ({
+      kind: 'routine' as const,
+      minutes: routineMinutes(unlimited.short),
+      unlimited,
+      compared: longest ?? unlimited.short,
+      seen,
+    });
+    // More time is never worse, so with no date even unlimited, no session gets there.
+    if (!reached(unlimited.whole)) return routine(null);
+    const longest = await reference({ ...over, minutesPerDay: LONGEST });
+    if (!reached(longest)) return routine(longest);
+    seen.set(LONGEST, longest);
+    // Binary search: more time is (almost) never worse; the longest is near itself.
+    let low = 0;
+    let high = PLAN_MINUTES.length - 1;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const forecast = await sim(
+        { ...over, minutesPerDay: PLAN_MINUTES[mid] },
+        comparisonHorizon(longest, target),
+      );
+      seen.set(PLAN_MINUTES[mid], forecast);
+      if (isNear(forecast, longest, target)) high = mid;
+      else low = mid + 1;
+    }
+    return {
+      kind: 'efficient' as const,
+      minutes: PLAN_MINUTES[high],
+      unlimited,
+      compared: longest,
+      seen,
+    };
+  };
+  /**
+   * A daily time's forecast, as far as its date needs: one from the search when it has the
+   * date (a shorter forecast is the start of the longer one), else a reference.
+   */
+  const forecastAt = async (
+    over: Over,
+    minutes: number,
+    seen?: Map<number, MemorizationForecast>,
+  ) => {
+    const known = seen?.get(minutes);
+    return known && reached(known)?.late ? known : reference({ ...over, minutesPerDay: minutes });
+  };
+  const tools = { reached, reference, recommendFor, forecastAt, sim };
+  /** The deadline check at the plan's time (the cache reuses the same simulations). */
+  const deadlineFor = async (minutes: number, earliest: DayRange | null) => {
+    if (!input.deadline) return null;
+    const check = await checkDeadline(
+      {
+        base: { ...base, minutesPerDay: minutes },
+        deadline: input.deadline,
+        target,
+        offerFewerWords: input.offerFewerWords ?? false,
+      },
+      simulate,
+    );
+    // Earlier than memories settle even with unlimited time: more days, whatever the time.
+    // (No earliest date: the check's own reason says whether time would help.)
+    const beforeEarliest = earliest !== null && input.deadline < earliest.likely;
+    return { ...check, beforeEarliest };
+  };
+
+  const odds = base.recallOdds ?? 1;
+  const unlimitedShort = await sim({ minutesPerDay: null }, Math.min(SHORT_HORIZON, base.horizon));
+
+  if (confidence === 'provisional' && odds < 1 && !reached(unlimitedShort)) {
+    const usualMemory = { recallOdds: 1 };
+    const usual = await recommendFor(usualMemory);
+    const typical = {
+      minutes: usual.minutes,
+      reached:
+        usual.kind === 'efficient'
+          ? reached(await forecastAt(usualMemory, usual.minutes, usual.seen))
+          : null,
+    };
+    const minutes = input.minutes ?? usual.minutes;
+    const plan: MemorizationPlan = {
+      target,
+      totalWords: unlimitedShort.totalWords,
+      earliest: null,
+      recommendation: 'usualLearner',
+      recommendedMinutes: usual.minutes,
+      minutes,
+      reached: null,
+      moreTimeHelps: false,
+      typical,
+      reviews: reviewLoad(base, minutes),
+      deadline: await deadlineFor(minutes, null),
+    };
+    return { plan, forecast: unlimitedShort, compared: unlimitedShort, tools };
+  }
+
+  const own = await recommendFor({});
+  const earliest = reached(own.unlimited.whole);
+  const minutes = input.minutes ?? own.minutes;
+  // No date even with unlimited time: none at any time (compared by words in four months).
+  const forecast = earliest
+    ? await forecastAt({}, minutes, own.seen)
+    : await sim({ minutesPerDay: minutes }, Math.min(SHORT_HORIZON, base.horizon));
+  // Efficient: compared with the longest session (no choice gives more). A routine: more time
+  // helps only when unlimited time gets there at all (beyond what the sessions offer).
+  const moreTimeHelps =
+    own.kind === 'efficient' ? !isNear(forecast, own.compared, target) : earliest !== null;
+  const plan: MemorizationPlan = {
     target,
     totalWords: forecast.totalWords,
     earliest,
+    recommendation: own.kind,
     recommendedMinutes: own.minutes,
     minutes,
     reached: reached(forecast),
     moreTimeHelps,
-    limits,
-    typical,
-    higherRetention,
+    typical: null,
     reviews: reviewLoad(base, minutes),
     deadline: await deadlineFor(minutes, earliest),
   };
+  return {
+    plan,
+    forecast,
+    compared: own.kind === 'efficient' ? own.compared : own.unlimited.whole,
+    tools,
+  };
+}
+
+/**
+ * A routine's daily time: what a typical day of reviews and new words takes with no daily limit
+ * (the median day of the first four weeks, in the median run), as the next choice up, at most
+ * the longest session.
+ */
+function routineMinutes(unlimited: MemorizationForecast): number {
+  const median = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)] ?? 0;
+  };
+  const days = Math.min(ROUTINE_DAYS, unlimited.horizon);
+  const typicalDay = median(
+    unlimited.runs.map((run) => median(Array.from(run.minutes.subarray(0, days)))),
+  );
+  return PLAN_MINUTES.find((m) => m >= typicalDay) ?? LONGEST;
 }
 
 /** Today's reviews: the goal's due words, the rest of the library's answers and their share. */

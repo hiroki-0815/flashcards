@@ -270,8 +270,8 @@ test('a plan for a folder of words: a recommended time and a date, nothing about
   expect(plan.reached).not.toBeNull();
   expect(plan.earliest!.likely <= plan.reached!.likely).toBe(true);
   expect(plan.deadline).toBeNull();
-  // No answers yet: FSRS's own memory, nothing to blame on the record.
-  expect(plan.limits).not.toContain('confidence');
+  // No answers yet: FSRS's own memory, an efficient time.
+  expect(plan.recommendation).toBe('efficient');
 
   // With the learner's deadline: checked at the plan's time.
   const withDay = await memorizationPlan(

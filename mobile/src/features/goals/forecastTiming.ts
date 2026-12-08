@@ -6,7 +6,7 @@ import { review, type Progress } from '@/features/study/scheduler';
 import { checkDeadline } from './deadline';
 import { createForecastCache } from './forecastCache';
 import { addDays, toDayKey } from './goalPlan';
-import { planMemorization, PLAN_MINUTES } from './memorizationPlan';
+import { explainPlan, planMemorization, PLAN_MINUTES } from './memorizationPlan';
 import {
   forecastMemorizationAsync,
   otherReviewLoad,
@@ -75,14 +75,20 @@ export type TimingResult = TimingCase & {
   adjustMs: number;
   /** The outlook for the chosen time (the whole horizon: other targets, first learning). */
   outlookMs: number;
-  /** A short record of almost all "Again" (provisional): its plan, start to end. */
+  /** A short record of almost all "Again" (provisional): its plan, start to end (-1: not run). */
   provisionalMs: number;
+  /** A reliable record of much more forgetting: its plan (no session gets there: a routine)… */
+  weakPlanMs: number;
+  /** …and its explanation afterwards (causes, 95% desired recall), the plan's results reused. */
+  weakExplainMs: number;
 };
 
 /** Runs one case; `frameGaps` reports the longest time between UI frames while it ran. */
 export async function timeCase(
   c: TimingCase,
   frameGaps: { start: () => void; stop: () => number },
+  /** Also the weak records' plans (provisional, and a reliable record's plan and explanation). */
+  weakRecords = true,
 ): Promise<TimingResult> {
   const now = new Date();
   const library = Array.from({ length: c.library }, (_, k) =>
@@ -144,12 +150,30 @@ export async function timeCase(
   t = Date.now();
   await simulate({ ...input, minutesPerDay: less });
   const outlookMs = Date.now() - t;
-  t = Date.now();
-  await planMemorization(
-    { ...request, base: { ...input, recallOdds: 0.36 }, confidence: 'provisional', minutes: null },
-    (i) => createForecastCache().forecast(i),
-  );
-  const provisionalMs = Date.now() - t;
+  let provisionalMs = -1;
+  let weakPlanMs = -1;
+  let weakExplainMs = -1;
+  if (weakRecords) {
+    t = Date.now();
+    await planMemorization(
+      {
+        ...request,
+        base: { ...input, recallOdds: 0.36 },
+        confidence: 'provisional',
+        minutes: null,
+      },
+      (i) => createForecastCache().forecast(i),
+    );
+    provisionalMs = Date.now() - t;
+    const weakCache = createForecastCache();
+    const weak = { ...request, base: { ...input, recallOdds: 0.36 }, minutes: null };
+    t = Date.now();
+    await planMemorization(weak, (i) => weakCache.forecast(i));
+    weakPlanMs = Date.now() - t;
+    t = Date.now();
+    await explainPlan(weak, (i) => weakCache.forecast(i));
+    weakExplainMs = Date.now() - t;
+  }
   return {
     ...c,
     loadMs,
@@ -167,5 +191,7 @@ export async function timeCase(
     adjustMs,
     outlookMs,
     provisionalMs,
+    weakPlanMs,
+    weakExplainMs,
   };
 }

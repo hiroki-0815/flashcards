@@ -8,6 +8,9 @@ test('a timing case measures a real forecast and a reused deadline check', async
   const result = await timeCase(
     { library: 60, goal: 30 },
     { start: () => started++, stop: () => 0 },
+    // The weak records' plans run the same code as the planner's own engine tests; here they
+    // would add year-long simulations to a smoke test.
+    false,
   );
   expect(started).toBe(3); // the forecast, the check and the plan
   expect(result.likely).not.toBeNull();
