@@ -16,9 +16,9 @@ import { listAnswersSince, listReviewHistory, listStartedProgress } from './goal
 import { goalCards, type GoalCards } from './goalService';
 import { buildOutlook, type Outlook } from './memorizationOutlook';
 import {
-  calibrationReviews,
   otherReviewLoad,
-  recallCalibration,
+  calibrate,
+  type Calibration,
   type MemorizationForecast,
   type MemorizationInput,
   type NewWordRule,
@@ -73,7 +73,7 @@ function gather(
   goal: MemorizationGoal,
   now: Date,
   newWords: NewWordRule,
-): { input: MemorizationInput; calibrationReviews: number } {
+): { input: MemorizationInput; calibration: Calibration } {
   const rows = goalCards(db, language, goal);
   const inGoal = new Set(rows.map((row) => row.card.id));
   const goalStarted: Progress[] = [];
@@ -84,7 +84,7 @@ function gather(
   const retention = getDesiredRetention(db);
   const pace = learnerPace(db, language, now);
   const since = new Date(now.getTime() - HISTORY_DAYS * 86_400_000);
-  const history = listReviewHistory(db, language, since);
+  const calibration = calibrate(listReviewHistory(db, language, since));
   const input: MemorizationInput = {
     now,
     goalStarted,
@@ -96,9 +96,9 @@ function gather(
     retention,
     newWords,
     horizon: MAX_GOAL_DAYS,
-    recallOdds: recallCalibration(history),
+    recallOdds: calibration.odds,
   };
-  return { input, calibrationReviews: calibrationReviews(history) };
+  return { input, calibration };
 }
 
 export type ForecastOptions = {
@@ -149,7 +149,7 @@ export async function goalOutlook(
   options: ForecastOptions = {},
 ): Promise<Outlook> {
   const { now = new Date(), signal, cache = sharedCache } = options;
-  const { input, calibrationReviews: reviews } = gather(db, language, goal, now, {
+  const { input, calibration } = gather(db, language, goal, now, {
     kind: 'ownPace',
   });
   const simulate = (i: MemorizationInput) => cache.forecast(i, signal);
@@ -160,5 +160,5 @@ export async function goalOutlook(
       : null;
   const newWords = check?.estimable ? check.newWords : input.newWords;
   const forecast = await simulate({ ...input, newWords });
-  return buildOutlook({ forecast, check, target, calibrationReviews: reviews });
+  return buildOutlook({ forecast, check, target, confidence: calibration.confidence });
 }

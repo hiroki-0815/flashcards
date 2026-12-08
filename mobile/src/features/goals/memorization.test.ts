@@ -17,6 +17,7 @@ import {
   maintenanceMinutes,
   memorizationRuns,
   reachedRange,
+  calibrate,
   recallCalibration,
   type MemorizationInput,
   type PastReview,
@@ -428,7 +429,8 @@ const withOdds = (p: number, odds: number) => (p * odds) / (p * odds + (1 - p));
  */
 function studyAsLearner(opts: {
   words: number;
-  perDay: number;
+  /** New words a day (or by day: 0 = the first day). */
+  perDay: number | ((day: number) => number);
   days: number;
   odds: number;
   seed: number;
@@ -442,7 +444,8 @@ function studyAsLearner(opts: {
     const midday = fromDayKey(addDays(startDay, d))!;
     midday.setHours(12);
     const end = fromDayKey(addDays(startDay, d + 1))!;
-    for (let k = 0; k < opts.perDay && cards.length < opts.words; k++) {
+    const perDay = typeof opts.perDay === 'number' ? opts.perDay : opts.perDay(d);
+    for (let k = 0; k < perDay && cards.length < opts.words; k++) {
       cards.push({
         id: `w${cards.length}`,
         progress: {
@@ -529,6 +532,128 @@ describe('calibration reads the answers as the app records them', () => {
         : [],
     );
     expect(recallCalibration([...typical.history, ...learning])).toBeCloseTo(base, 10);
+  });
+});
+
+describe('calibration is robust to unusual answers (P1)', () => {
+  // Requirements (docs/development-plan.md, P1): Again answers stay evidence; one unusual
+  // sitting can't outweigh weeks of ordinary study; too little history is provisional; a
+  // consistently forgetful record is believed.
+  const steady = studyAsLearner({ words: 300, perDay: 10, days: 60, odds: 1, seed: 4 });
+
+  /** One sitting yesterday evening: `n` words already in long-term review marked Again, early. */
+  function withSittingOfAgain(n: number): PastReview[] {
+    const at0 = new Date(NOW.getTime() - 14 * 3_600_000); // yesterday, 18:00
+    const extra: PastReview[] = [];
+    for (const card of steady.cards) {
+      if (extra.length >= n) break;
+      if (card.progress.state !== 2 || card.progress.lastReview! >= at0) continue;
+      const at = new Date(at0.getTime() + extra.length * 5000);
+      extra.push({
+        cardId: card.id,
+        rating: 1,
+        stateBefore: 2,
+        stability: review(card.progress, 'again', at).progress.stability,
+        reviewedAt: at,
+      });
+    }
+    expect(extra).toHaveLength(n);
+    return [...steady.history, ...extra];
+  }
+
+  test('a steady record is personal, close to FSRS, almost nothing set aside', () => {
+    const c = calibrate(steady.history);
+    expect(c.confidence).toBe('personal');
+    // Days when many words come due together are capped a little; nothing more.
+    expect(c.reviews - c.evidence).toBeLessThan(0.05 * c.reviews);
+    expect(Math.abs(Math.log(c.odds))).toBeLessThan(0.25);
+  });
+
+  test('Again answers in one sitting still count: they lower the factor', () => {
+    expect(calibrate(withSittingOfAgain(60)).odds).toBeLessThan(calibrate(steady.history).odds);
+  });
+
+  test('one sitting counts no more than a busy day: a larger one moves the factor no further', () => {
+    const some = calibrate(withSittingOfAgain(60));
+    const many = calibrate(withSittingOfAgain(150));
+    // Most of the sitting is set aside (it counts as twice a typical day).
+    const before = calibrate(steady.history);
+    expect(many.reviews - many.evidence - (before.reviews - before.evidence)).toBeGreaterThan(100);
+    expect(Math.abs(Math.log(many.odds) - Math.log(some.odds))).toBeLessThan(0.05);
+  });
+
+  test("one sitting doesn't turn weeks of steady study into a forgetful learner", () => {
+    // Before: 150 Agains in an evening took a steady learner below a factor of 0.4.
+    expect(calibrate(withSittingOfAgain(150)).odds).toBeGreaterThan(0.6);
+  });
+
+  test('a card answered again and again on one day counts once', () => {
+    // The same long-term review recorded five times at once (e.g. tapped repeatedly). (Taps at
+    // later moments would be later answers: the next review's time since it would change.)
+    const repeated = steady.history.flatMap((r) =>
+      r.stateBefore === 2
+        ? [
+            r,
+            ...[1, 2, 3, 4].map((k) => ({
+              ...r,
+              reviewedAt: new Date(r.reviewedAt.getTime() + k * 0),
+            })),
+          ]
+        : [r],
+    );
+    expect(calibrate(repeated).odds).toBeCloseTo(calibrate(steady.history).odds, 10);
+  });
+
+  test('too little evidence is provisional: few reviews, or reviews from only a few days', () => {
+    // Enough to calibrate at all, over more than two weeks, but fewer than 100 reviews.
+    const fewReviews = studyAsLearner({ words: 30, perDay: 2, days: 40, odds: 1, seed: 5 });
+    expect(calibrate(fewReviews.history).reviews).toBeGreaterThanOrEqual(30);
+    expect(calibrate(fewReviews.history).evidence).toBeLessThan(100);
+    expect(calibrate(fewReviews.history).days).toBeGreaterThanOrEqual(14);
+    expect(calibrate(fewReviews.history).confidence).toBe('provisional');
+    // Many answers, but all within ten days: a bad week can't be told from a weak memory yet.
+    const shortSpan = studyAsLearner({ words: 200, perDay: 40, days: 10, odds: 1, seed: 6 });
+    expect(calibrate(shortSpan.history).evidence).toBeGreaterThanOrEqual(100);
+    expect(calibrate(shortSpan.history).confidence).toBe('provisional');
+  });
+
+  test('reviews that grow as the library grows are ordinary: nothing set aside', () => {
+    // 15 new words a day for two months: daily reviews keep growing, from a few to dozens.
+    const growing = studyAsLearner({ words: 900, perDay: 15, days: 60, odds: 1, seed: 8 });
+    const c = calibrate(growing.history);
+    expect(c.reviews - c.evidence).toBeLessThan(0.05 * c.reviews);
+  });
+
+  test('studying more from some day on is ordinary too: the busier weeks are not set aside', () => {
+    // A light month (2 new words a day), then a busy one (20 a day): days are compared with the
+    // days around them, not with the light month.
+    const stepUp = studyAsLearner({
+      words: 700,
+      perDay: (d) => (d < 30 ? 2 : 20),
+      days: 60,
+      odds: 1,
+      seed: 9,
+    });
+    const c = calibrate(stepUp.history);
+    expect(c.reviews - c.evidence).toBeLessThan(0.05 * c.reviews);
+  });
+
+  test('no reviews at all: FSRS as is, provisional', () => {
+    expect(calibrate([])).toEqual({
+      odds: 1,
+      confidence: 'provisional',
+      reviews: 0,
+      evidence: 0,
+      days: 0,
+    });
+  });
+
+  test('forgetting spread over many days and words is believed: personal and low', () => {
+    const weak = studyAsLearner({ words: 300, perDay: 10, days: 60, odds: 0.35, seed: 7 });
+    const c = calibrate(weak.history);
+    expect(c.confidence).toBe('personal');
+    expect(c.reviews - c.evidence).toBeLessThan(0.05 * c.reviews);
+    expect(c.odds).toBeLessThan(0.6);
   });
 });
 

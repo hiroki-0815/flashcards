@@ -631,37 +631,86 @@ export type PastReview = {
 
 /** Reviews needed before the learner's own record moves the forecast at all. */
 export const MIN_CALIBRATION_REVIEWS = 30;
-/** How strongly FSRS's defaults are trusted, in reviews (the learner's record outweighs it as it grows). */
+/**
+ * How strongly FSRS's defaults are trusted, in reviews (the learner's record outweighs it as
+ * it grows).
+ */
 const PRIOR_REVIEWS = 100;
-/** From this many reviews on, the learner's own answers outweigh FSRS's defaults. */
-export const SETTLED_CALIBRATION_REVIEWS = PRIOR_REVIEWS;
+/**
+ * Days of reviews before the forecast counts as the learner's own: a short record can't tell a
+ * few bad days from a weak memory. Only the confidence depends on it, not the factor (pulling
+ * the factor toward FSRS by days made a genuinely forgetful learner's two-week forecast 10
+ * points too optimistic).
+ */
+const PRIOR_DAYS = 14;
+/**
+ * A day with more than this many times the reviews of a typical day around it (the median of
+ * the days with reviews within a week either side) is unusual: it counts as that many typical
+ * days. Around it, not over the whole record: reviews naturally grow as more words are learned.
+ */
+const UNUSUAL_DAY = 2;
+const NEARBY_DAYS = 7;
 const MAX_ODDS = 4;
 
-/**
- * How many of the learner's answers calibration can learn from (long-term reviews with a
- * previous answer). Below `SETTLED_CALIBRATION_REVIEWS`, the forecast still leans on FSRS's
- * defaults and is less certain for this learner.
- */
-export function calibrationReviews(history: readonly PastReview[]): number {
-  return recallSamples(history).length;
-}
+export type Calibration = {
+  /** The factor on the odds of recall the forecast uses (1: as FSRS predicts). */
+  odds: number;
+  /**
+   * Provisional while the learner's record is still too small (fewer than PRIOR_REVIEWS
+   * reviews' worth of evidence, or fewer than PRIOR_DAYS days): the forecast leans on FSRS's
+   * defaults and becomes personal as the learner studies.
+   */
+  confidence: 'provisional' | 'personal';
+  /** Long-term reviews it learned from (a card counted once a day). */
+  reviews: number;
+  /**
+   * The same, as weighed: unusual days count as twice a typical day around them, so `reviews -
+   * evidence` is what was set aside (a little for a day when many words came due together;
+   * most of a sitting with far more answers than usual).
+   */
+  evidence: number;
+  /** Days with long-term reviews. */
+  days: number;
+};
 
 /**
  * How the learner recalls compared with FSRS's predictions, as a factor on the odds of recall
  * (1: as predicted). From each long-term review's predicted recall (the previous answer's
- * stability and the days since) and what happened (anything but "Again" is recalled). The
- * best-fitting factor, pulled toward 1 while there are few reviews; 1 below
- * MIN_CALIBRATION_REVIEWS.
+ * stability and the days since) and what happened (anything but "Again" is recalled).
+ *
+ * Every answer stays evidence (an "Again" may be a real difficulty), but a card counts at most
+ * once a day (a second answer that day has no whole day since the last), and no day counts more
+ * than twice a typical day around it, so one unusual sitting (many cards marked Again at once, reviews long before they
+ * were due) moves it no more than a busy day. The best-fitting factor is then
+ * pulled toward 1 by how little evidence there is. A short record (few days) gives the same
+ * factor but is marked provisional.
  */
-export function recallCalibration(history: readonly PastReview[]): number {
+export function calibrate(history: readonly PastReview[]): Calibration {
   const samples = recallSamples(history);
-  if (samples.length < MIN_CALIBRATION_REVIEWS) return 1;
-  // The factor that best explains the answers (log-likelihood, searched on log odds).
+  const perDay = new Map<string, number>();
+  for (const s of samples) perDay.set(s.day, (perDay.get(s.day) ?? 0) + 1);
+  const days = perDay.size;
+  if (samples.length < MIN_CALIBRATION_REVIEWS) {
+    const reviews = samples.length;
+    return { odds: 1, confidence: 'provisional', reviews, evidence: reviews, days };
+  }
+  const limitOn = new Map<string, number>();
+  for (const day of perDay.keys()) {
+    const nearby = [...perDay]
+      .filter(([other]) => Math.abs(daysBetween(day, other)) <= NEARBY_DAYS)
+      .map(([, n]) => n)
+      .sort((a, b) => a - b);
+    limitOn.set(day, UNUSUAL_DAY * nearby[Math.floor(nearby.length / 2)]);
+  }
+  const weightOn = (day: string) => Math.min(1, limitOn.get(day)! / perDay.get(day)!);
+  const weights = samples.map((s) => weightOn(s.day));
+  const evidence = weights.reduce((sum, w) => sum + w, 0);
+  // The factor that best explains the answers (weighted log-likelihood, searched on log odds).
   const logLikelihood = (logOdds: number) => {
     const odds = Math.exp(logOdds);
-    return samples.reduce((sum, { p, recalled }) => {
+    return samples.reduce((sum, { p, recalled }, k) => {
       const q = calibrated(p, odds);
-      return sum + Math.log(recalled ? q : 1 - q);
+      return sum + weights[k] * Math.log(recalled ? q : 1 - q);
     }, 0);
   };
   let low = -Math.log(MAX_ODDS);
@@ -673,8 +722,18 @@ export function recallCalibration(history: readonly PastReview[]): number {
     else high = b;
   }
   const best = (low + high) / 2;
-  return Math.exp((best * samples.length) / (samples.length + PRIOR_REVIEWS));
+  const trust = evidence / (evidence + PRIOR_REVIEWS);
+  return {
+    odds: Math.exp(best * trust),
+    confidence: evidence >= PRIOR_REVIEWS && days >= PRIOR_DAYS ? 'personal' : 'provisional',
+    reviews: samples.length,
+    evidence,
+    days,
+  };
 }
+
+/** The calibration factor alone (see `calibrate`). */
+export const recallCalibration = (history: readonly PastReview[]) => calibrate(history).odds;
 
 /** Each long-term review's predicted recall (before the answer) and what happened. */
 function recallSamples(history: readonly PastReview[]) {
@@ -684,7 +743,7 @@ function recallSamples(history: readonly PastReview[]) {
     list.push(r);
     byCard.set(r.cardId, list);
   }
-  const samples: { cardId: string; p: number; recalled: boolean }[] = [];
+  const samples: { cardId: string; day: DayKey; p: number; recalled: boolean }[] = [];
   for (const list of byCard.values()) {
     list.sort((a, b) => a.reviewedAt.getTime() - b.reviewedAt.getTime());
     for (let k = 1; k < list.length; k++) {
@@ -696,7 +755,14 @@ function recallSamples(history: readonly PastReview[]) {
       };
       const p = recallAt(before, list[k].reviewedAt);
       if (p <= 0 || p >= 1) continue;
-      samples.push({ cardId: list[k].cardId, p, recalled: list[k].rating > 1 });
+      // (A second answer the same day has no whole day since the last: recall 1, left out above,
+      // so a card counts at most once a day.)
+      samples.push({
+        cardId: list[k].cardId,
+        day: toDayKey(list[k].reviewedAt),
+        p,
+        recalled: list[k].rating > 1,
+      });
     }
   }
   return samples;

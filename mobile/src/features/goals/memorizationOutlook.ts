@@ -7,7 +7,7 @@ import {
   firstLearningRange,
   maintenanceMinutes,
   reachedRange,
-  SETTLED_CALIBRATION_REVIEWS,
+  type Calibration,
   type DayRange,
   type MemorizationForecast,
   type Target,
@@ -15,7 +15,7 @@ import {
 
 /** Why a forecast is less certain, said in plain words on screen. */
 export type OutlookNote =
-  /** Few of the learner's own reviews yet: the forecast leans on general defaults. */
+  /** Too little of the learner's own history yet: the forecast leans on general defaults. */
   | 'newLearner'
   /** 95% or 100%: the last few hard words decide it and can take much longer. */
   | 'highTarget'
@@ -67,15 +67,15 @@ export function buildOutlook({
   forecast,
   check,
   target,
-  calibrationReviews,
+  confidence,
 }: {
   /** The plan's forecast over the whole horizon. */
   forecast: MemorizationForecast;
   /** The deadline check, for a goal with a deadline. */
   check: DeadlineCheck | null;
   target: Target;
-  /** The learner's long-term reviews calibration learned from. */
-  calibrationReviews: number;
+  /** How far the forecast is the learner's own (calibration): provisional until enough history. */
+  confidence: Calibration['confidence'];
 }): Outlook {
   const range = reachedRange(forecast, target);
   let period: OutlookPeriod;
@@ -86,7 +86,7 @@ export function buildOutlook({
   else period = { kind: 'range', likely: range.likely, late: range.late };
 
   const notes: OutlookNote[] = [];
-  if (calibrationReviews < SETTLED_CALIBRATION_REVIEWS) notes.push('newLearner');
+  if (confidence === 'provisional') notes.push('newLearner');
   if (target > 0.9) notes.push('highTarget');
   if (period.kind === 'range' && isWide(forecast.today, period.likely, period.late)) {
     notes.push('wideRange');

@@ -4,15 +4,10 @@
 // plainly for new learners and higher targets, and nothing the engine did not estimate.
 import type { DeadlineCheck } from './deadline';
 import { addDays, toDayKey } from './goalPlan';
-import {
-  SETTLED_CALIBRATION_REVIEWS,
-  type MemorizationForecast,
-  type Target,
-} from './memorization';
+import type { Calibration, MemorizationForecast, Target } from './memorization';
 import { buildOutlook, wordsForTarget } from './memorizationOutlook';
 
 const TODAY = toDayKey(new Date(2026, 11, 7, 8, 0));
-const SETTLED = SETTLED_CALIBRATION_REVIEWS;
 
 /**
  * A forecast whose run `r` reaches every target on `reachedOn(r)` (null: never), starts every
@@ -52,13 +47,17 @@ function forecast(
 
 const outlookOf = (
   f: MemorizationForecast,
-  over: { target?: Target; check?: DeadlineCheck | null; calibrationReviews?: number } = {},
+  over: {
+    target?: Target;
+    check?: DeadlineCheck | null;
+    confidence?: Calibration['confidence'];
+  } = {},
 ) =>
   buildOutlook({
     forecast: f,
     check: over.check ?? null,
     target: over.target ?? 0.9,
-    calibrationReviews: over.calibrationReviews ?? SETTLED,
+    confidence: over.confidence ?? 'personal',
   });
 
 describe('the target as a number of words', () => {
@@ -172,29 +171,20 @@ describe('saying how certain it is', () => {
     expect(outlookOf(forecast((r) => 30 + r)).notes).toEqual([]);
   });
 
-  test('a new learner (few reviews of their own yet) is told it gets more accurate', () => {
+  test('a provisional forecast (too little history of their own) says it gets more accurate', () => {
     const notes = outlookOf(
       forecast((r) => 30 + r),
-      { calibrationReviews: SETTLED - 1 },
+      { confidence: 'provisional' },
     ).notes;
     expect(notes).toContain('newLearner');
   });
 
-  test('a learner with exactly enough reviews is settled', () => {
+  test('a personal forecast has no such note', () => {
     const notes = outlookOf(
       forecast((r) => 30 + r),
-      { calibrationReviews: SETTLED },
+      { confidence: 'personal' },
     ).notes;
     expect(notes).not.toContain('newLearner');
-  });
-
-  test('a learner with no reviews at all is a new learner', () => {
-    expect(
-      outlookOf(
-        forecast(() => 30),
-        { calibrationReviews: 0 },
-      ).notes,
-    ).toContain('newLearner');
   });
 
   test.each([0.95, 1] as const)('a %p target warns the last words take longer', (target) => {
