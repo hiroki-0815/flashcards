@@ -13,6 +13,7 @@ import {
   firstLearningRange,
   forecastMemorization,
   forecastMemorizationAsync,
+  ForecastCancelled,
   maintenanceMinutes,
   memorizationRuns,
   reachedRange,
@@ -369,6 +370,34 @@ describe('determinism, sampling and the runner', () => {
     });
     expect(forecast).toEqual(forecastMemorization(big));
     expect(pauses).toBe(7); // between every two of the 8 runs
+  });
+
+  test('a shorter simulation gives exactly the same days (runs are seeded one by one)', () => {
+    const long = forecastMemorization({ ...big, horizon: 120 });
+    const short = forecastMemorization({ ...big, horizon: 30 });
+    short.runs.forEach((run, r) => {
+      expect(Array.from(run.coverage)).toEqual(Array.from(long.runs[r].coverage.slice(0, 30)));
+      expect(Array.from(run.minutes)).toEqual(Array.from(long.runs[r].minutes.slice(0, 30)));
+    });
+  });
+
+  test('a forecast no longer wanted stops at its next pause', async () => {
+    const controller = new AbortController();
+    let pauses = 0;
+    const cancelled = forecastMemorizationAsync(
+      big,
+      0,
+      async () => {
+        if (++pauses === 2) controller.abort();
+      },
+      controller.signal,
+    );
+    await expect(cancelled).rejects.toBeInstanceOf(ForecastCancelled);
+    expect(pauses).toBe(2);
+    // Already cancelled: no run at all.
+    await expect(
+      forecastMemorizationAsync(big, 0, async () => {}, controller.signal),
+    ).rejects.toBeInstanceOf(ForecastCancelled);
   });
 });
 

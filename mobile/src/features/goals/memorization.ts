@@ -454,15 +454,26 @@ export function forecastMemorization(input: MemorizationInput): MemorizationFore
   }
 }
 
+/** Thrown when a forecast is no longer wanted (its inputs changed, the screen closed). */
+export class ForecastCancelled extends Error {
+  constructor() {
+    super('forecast cancelled');
+    this.name = 'ForecastCancelled';
+  }
+}
+
 /**
  * All runs without blocking the UI: a few runs, then a pause for the next frame, until done.
- * `budgetMs`: the most time spent before pausing.
+ * `budgetMs`: the most time spent before pausing. `signal`: stops at the next pause, throwing
+ * `ForecastCancelled`.
  */
 export async function forecastMemorizationAsync(
   input: MemorizationInput,
   budgetMs = 12,
   pause: () => Promise<void> = () => new Promise((resolve) => setTimeout(resolve, 0)),
+  signal?: AbortSignal,
 ): Promise<MemorizationForecast> {
+  if (signal?.aborted) throw new ForecastCancelled();
   const runs = memorizationRuns(input);
   let started = Date.now();
   for (;;) {
@@ -470,6 +481,7 @@ export async function forecastMemorizationAsync(
     if (step.done) return step.value;
     if (Date.now() - started >= budgetMs) {
       await pause();
+      if (signal?.aborted) throw new ForecastCancelled();
       started = Date.now();
     }
   }

@@ -102,6 +102,25 @@ export function listAnswersSince(db: DbOrTx, language: LearningLanguage, since: 
     .all();
 }
 
+/**
+ * The language's answers since `since` with what calibration reads (rating, stage before, memory
+ * stability after): how well the learner really recalls compared with FSRS's prediction.
+ */
+export function listReviewHistory(db: DbOrTx, language: LearningLanguage, since: Date) {
+  return db
+    .select({
+      cardId: reviewLogs.cardId,
+      rating: reviewLogs.rating,
+      stateBefore: reviewLogs.stateBefore,
+      stability: reviewLogs.stability,
+      reviewedAt: reviewLogs.reviewedAt,
+    })
+    .from(reviewLogs)
+    .innerJoin(cards, eq(cards.id, reviewLogs.cardId))
+    .where(and(eq(cards.language, language), gte(reviewLogs.reviewedAt, since)))
+    .all();
+}
+
 /** A goal's latest final-check session, if any. */
 export function findLatestFinalCheck(db: DbOrTx, planId: string) {
   return db

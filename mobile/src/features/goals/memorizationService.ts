@@ -1,0 +1,122 @@
+// Memorization forecasts and deadline checks for a goal (M2): reads the goal's cards, the rest
+// of the library, the learner's pace and answers from the database, and hands them to the pure
+// engine (memorization.ts, deadline.ts). Saves nothing. Results are reused while nothing they
+// depend on changed (forecastCache.ts), and a check no longer wanted can be cancelled.
+import type { LearningLanguage } from '@/db/schema';
+import type { Db } from '@/db/types';
+import { getDesiredRetention } from '@/features/settings/settingsService';
+import { startOfLocalDay } from '@/features/study/queue';
+import type { Progress } from '@/features/study/scheduler';
+
+import { checkDeadline, type DeadlineCheck } from './deadline';
+import { MAX_GOAL_DAYS } from './feasibility';
+import { createForecastCache, progressKey, type ForecastCache } from './forecastCache';
+import { toDayKey, type DayKey } from './goalPlan';
+import { listAnswersSince, listReviewHistory, listStartedProgress } from './goalRepository';
+import { goalCards, type GoalCards } from './goalService';
+import {
+  otherReviewLoad,
+  recallCalibration,
+  type MemorizationForecast,
+  type MemorizationInput,
+  type NewWordRule,
+  type Target,
+} from './memorization';
+import { learnerPace } from './workloadService';
+
+/** How far back answers tell how well the learner recalls (calibration). */
+const HISTORY_DAYS = 365;
+
+/** Shared by every screen: the same goal on the same day is simulated once. */
+const sharedCache = createForecastCache();
+
+/**
+ * The rest of the library's review load, by day: the slowest part of gathering (a whole
+ * library's reviews simulated), so the last one is kept while its cards and settings are the same.
+ */
+let lastLoad: { key: string; load: ReturnType<typeof otherReviewLoad> } | null = null;
+function libraryLoad(
+  others: Progress[],
+  now: Date,
+  retention: number,
+  pace: MemorizationInput['pace'],
+) {
+  const key = JSON.stringify([toDayKey(now), retention, pace, progressKey(others)]);
+  if (lastLoad?.key !== key) {
+    lastLoad = { key, load: otherReviewLoad(others, now, MAX_GOAL_DAYS, retention, pace) };
+  }
+  return lastLoad.load;
+}
+
+export type MemorizationGoal = GoalCards & { minutesPerDay: number | null };
+
+/**
+ * Everything the engine needs for a goal (saved or not), read now: its started words' progress,
+ * how many are new, every other started card's reviews (they share the day), today's answers
+ * so far, the learner's pace, memory target and calibration.
+ */
+export function memorizationInput(
+  db: Db,
+  language: LearningLanguage,
+  goal: MemorizationGoal,
+  now: Date = new Date(),
+  newWords: NewWordRule = { kind: 'ownPace' },
+): MemorizationInput {
+  const rows = goalCards(db, language, goal);
+  const inGoal = new Set(rows.map((row) => row.card.id));
+  const goalStarted: Progress[] = [];
+  const others: Progress[] = [];
+  for (const { cardId, updatedAt: _updatedAt, ...progress } of listStartedProgress(db, language)) {
+    (inGoal.has(cardId) ? goalStarted : others).push(progress);
+  }
+  const retention = getDesiredRetention(db);
+  const pace = learnerPace(db, language, now);
+  const since = new Date(now.getTime() - HISTORY_DAYS * 86_400_000);
+  return {
+    now,
+    goalStarted,
+    goalNotStarted: rows.filter((row) => row.state === 0).length,
+    ...libraryLoad(others, now, retention, pace),
+    answeredToday: listAnswersSince(db, language, startOfLocalDay(now)).length,
+    minutesPerDay: goal.minutesPerDay,
+    pace,
+    retention,
+    newWords,
+    horizon: MAX_GOAL_DAYS,
+    recallOdds: recallCalibration(listReviewHistory(db, language, since)),
+  };
+}
+
+export type ForecastOptions = {
+  now?: Date;
+  /** Cancels the simulation (throws `ForecastCancelled`). */
+  signal?: AbortSignal;
+  /** Defaults to the app-wide cache. */
+  cache?: ForecastCache;
+};
+
+/** When the goal's words will be memorized at its daily time, new words as they fit. */
+export function forecastGoalMemorization(
+  db: Db,
+  language: LearningLanguage,
+  goal: MemorizationGoal,
+  options: ForecastOptions = {},
+): Promise<MemorizationForecast> {
+  const { now = new Date(), signal, cache = sharedCache } = options;
+  return cache.forecast(memorizationInput(db, language, goal, now), signal);
+}
+
+/** Whether the goal's target is likely memorized and held on `deadline`, and what else would work. */
+export function checkGoalDeadline(
+  db: Db,
+  language: LearningLanguage,
+  goal: MemorizationGoal & { deadline: DayKey },
+  target: Target,
+  options: ForecastOptions = {},
+): Promise<DeadlineCheck> {
+  const { now = new Date(), signal, cache = sharedCache } = options;
+  return checkDeadline(
+    { base: memorizationInput(db, language, goal, now), deadline: goal.deadline, target },
+    (input) => cache.forecast(input, signal),
+  );
+}

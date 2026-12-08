@@ -39,6 +39,8 @@ function RootStack() {
           <Stack.Screen name="goal" options={{ presentation: 'modal' }} />
           <Stack.Screen name="goal-details" />
           <Stack.Screen name="coach" />
+          {/* Development only: forecast timings (the button is in Settings under __DEV__). */}
+          <Stack.Screen name="dev-forecast" options={{ title: 'DEV: Forecast timing' }} />
           <Stack.Screen
             name="study/session"
             options={{ presentation: 'fullScreenModal', headerShown: false }}

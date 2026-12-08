@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -203,6 +204,16 @@ export function SettingsScreen() {
           className="mx-4 rounded-xl border border-dashed border-danger px-4 py-3.5 active:bg-surface"
         >
           <Text className="text-base text-danger">DEV: Delete all data</Text>
+        </Pressable>
+      ) : null}
+      {__DEV__ ? (
+        // Development only: memorization forecast timings on this phone.
+        <Pressable
+          onPress={() => router.push('/dev-forecast')}
+          accessibilityRole="button"
+          className="mx-4 rounded-xl border border-dashed border-line px-4 py-3.5 active:bg-surface"
+        >
+          <Text className="text-base text-inkMuted">DEV: Forecast timing</Text>
         </Pressable>
       ) : null}
       {__DEV__ ? (
