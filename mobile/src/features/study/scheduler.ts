@@ -4,6 +4,7 @@ import {
   computeDecayFactor,
   fsrs,
   generatorParameters,
+  get_fuzz_range,
   Rating,
   State,
   type Card as FsrsCard,
@@ -169,7 +170,16 @@ export function reviewRecalled(progress: Progress, now: Date, retention: number)
   const good = algorithm.next_state(memory, t, Rating.Good, r);
   const hard = algorithm.next_state(memory, t, Rating.Hard, r);
   const goodDays = algorithm.next_interval(good.stability, t);
-  const hardDays = Math.min(algorithm.next_interval(hard.stability, t), goodDays);
+  // ts-fsrs keeps Good's interval past Hard's: one day more when the fuzzed Hard interval
+  // reaches it. Its largest possible value needs no seeded generator (the costly part of a
+  // forecast), so the fuzzed value is only drawn when it could reach Good's.
+  const hardPlain = schedulerFor(retention, false).next_interval(hard.stability, t);
+  const hardMost =
+    hardPlain < 2.5
+      ? hardPlain
+      : get_fuzz_range(hardPlain, t, algorithm.parameters.maximum_interval).max_ivl;
+  const hardDays =
+    hardMost < goodDays ? hardMost : Math.min(algorithm.next_interval(hard.stability, t), goodDays);
   const days = Math.max(goodDays, hardDays + 1);
   return {
     due: new Date(now.getTime() + days * DAY_MS),

@@ -16,6 +16,7 @@ import {
   forecastGoalMemorization,
   goalOutlook,
   memorizationInput,
+  memorizationPlan,
 } from './memorizationService';
 
 let db: Db;
@@ -253,4 +254,33 @@ describe('the outlook for a goal (M3)', () => {
       }),
     ).rejects.toBeInstanceOf(ForecastCancelled);
   });
+});
+
+test('a plan for a folder of words: a recommended time and a date, nothing about deadlines', async () => {
+  const station = createFolder(db, '駅', T0);
+  addCards(20, station.id);
+  const cache = createForecastCache();
+  const words = { scopes: [{ kind: 'folder' as const, folderId: station.id }] };
+  const plan = await memorizationPlan(db, 'ja', { ...words, minutesPerDay: null }, 0.9, {
+    now: T0,
+    cache,
+  });
+  expect(plan.totalWords).toBe(20);
+  expect(plan.minutes).toBe(plan.recommendedMinutes);
+  expect(plan.reached).not.toBeNull();
+  expect(plan.earliest!.likely <= plan.reached!.likely).toBe(true);
+  expect(plan.deadline).toBeNull();
+  // No answers yet: FSRS's own memory, nothing to blame on the record.
+  expect(plan.limits).not.toContain('confidence');
+
+  // With the learner's deadline: checked at the plan's time.
+  const withDay = await memorizationPlan(
+    db,
+    'ja',
+    { ...words, minutesPerDay: null, deadline: addDays(today, 90) },
+    0.9,
+    { now: T0, cache },
+  );
+  expect(withDay.deadline?.deadline).toBe(addDays(today, 90));
+  expect(withDay.deadline?.beforeEarliest).toBe(false);
 });

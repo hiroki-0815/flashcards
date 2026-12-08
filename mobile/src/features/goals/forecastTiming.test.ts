@@ -1,5 +1,6 @@
 // The developer timing screen's measurement (M2 step 1) runs the real engine end to end: a
-// forecast that finds a date, a deadline check, and a repeat that reuses every result.
+// forecast that finds a date, a deadline check, a repeat that reuses every result, and the
+// planning flow (P2).
 import { timeCase } from './forecastTiming';
 
 test('a timing case measures a real forecast and a reused deadline check', async () => {
@@ -8,8 +9,10 @@ test('a timing case measures a real forecast and a reused deadline check', async
     { library: 60, goal: 30 },
     { start: () => started++, stop: () => 0 },
   );
-  expect(started).toBe(2); // the forecast and the check
+  expect(started).toBe(3); // the forecast, the check and the plan
   expect(result.likely).not.toBeNull();
   expect(result.checkSimulations).toBeGreaterThan(1);
   expect(result.totalMs).toBeGreaterThanOrEqual(0);
+  expect(result.planSimulations).toBeGreaterThan(1);
+  expect(result.planMinutes).toBeGreaterThan(0);
 });

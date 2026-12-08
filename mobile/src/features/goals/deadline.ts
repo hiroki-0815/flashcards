@@ -78,6 +78,11 @@ export type DeadlineInput = {
   base: MemorizationInput;
   deadline: DayKey;
   target: Target;
+  /**
+   * Whether to look for fewer words that would fit (default yes). The planner asks only once
+   * the learner has said the day and the time can't change: the words come first.
+   */
+  offerFewerWords?: boolean;
 };
 
 const likelihoodOf = (chance: number): Likelihood =>
@@ -175,6 +180,7 @@ export async function checkDeadline(
 
   // Fewer words: the words realistic by then, as the share the target asks for; checked by
   // simulating that smaller goal (new words dropped first: the ones not studied yet).
+  if (input.offerFewerWords === false) return result;
   const fewer = await fewerWords(base, result.realistic.words, target, async (words) => {
     const notStarted = words - base.goalStarted.length;
     if (notStarted < 0) return 0;

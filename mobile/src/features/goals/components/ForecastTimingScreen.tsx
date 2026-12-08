@@ -61,7 +61,7 @@ export function ForecastTimingScreen() {
         {running ? <ActivityIndicator /> : null}
         {results.map((r) => (
           <Text key={`${r.library}-${r.goal}`} className="font-mono text-sm text-ink">
-            {`library ${r.library}, goal ${r.goal}: load ${r.loadMs} ms, forecast ${r.totalMs} ms, freeze ${r.longestFreezeMs} ms (90%: ${r.likely ?? 'none'}); deadline check ${r.checkMs} ms (${r.checkSimulations} simulations), freeze ${r.checkFreezeMs} ms; again ${r.repeatMs} ms`}
+            {`library ${r.library}, goal ${r.goal}: load ${r.loadMs} ms, forecast ${r.totalMs} ms, freeze ${r.longestFreezeMs} ms (90%: ${r.likely ?? 'none'}); deadline check ${r.checkMs} ms (${r.checkSimulations} simulations), freeze ${r.checkFreezeMs} ms; again ${r.repeatMs} ms; plan ${r.planMs} ms (${r.planSimulations} simulations, ${r.planMinutes} min), freeze ${r.planFreezeMs} ms; one choice less ${r.adjustMs} ms; its outlook ${r.outlookMs} ms; provisional record ${r.provisionalMs} ms`}
           </Text>
         ))}
       </View>

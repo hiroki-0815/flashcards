@@ -1,4 +1,4 @@
-// Memorization forecasts and deadline checks for a goal (M2): reads the goal's cards, the rest
+// Memorization plans (P2), forecasts and deadline checks for a goal (M2): reads the goal's cards, the rest
 // of the library, the learner's pace and answers from the database, and hands them to the pure
 // engine (memorization.ts, deadline.ts). Saves nothing. Results are reused while nothing they
 // depend on changed (forecastCache.ts), and a check no longer wanted can be cancelled.
@@ -15,6 +15,7 @@ import { toDayKey, type DayKey } from './goalPlan';
 import { listAnswersSince, listReviewHistory, listStartedProgress } from './goalRepository';
 import { goalCards, type GoalCards } from './goalService';
 import { buildOutlook, type Outlook } from './memorizationOutlook';
+import { planMemorization, type MemorizationPlan } from './memorizationPlan';
 import {
   otherReviewLoad,
   calibrate,
@@ -161,4 +162,40 @@ export async function goalOutlook(
   const newWords = check?.estimable ? check.newWords : input.newWords;
   const forecast = await simulate({ ...input, newWords });
   return buildOutlook({ forecast, check, target, confidence: calibration.confidence });
+}
+
+export type PlanRequest = GoalCards & {
+  /** The learner's daily time, or null: recommend one. */
+  minutesPerDay: number | null;
+  /** A fixed deadline, only when the learner gives one. */
+  deadline?: DayKey | null;
+  /** Look for fewer words that fit the deadline (once the day and time can't change). */
+  offerFewerWords?: boolean;
+};
+
+/**
+ * The plan for a set of words (P2): the recommended daily time, when the target is likely
+ * memorized, whether more time would help and what holds it back; with a deadline, whether that
+ * day works. The one source for the coach, the plan card and the goal's screens.
+ */
+export function memorizationPlan(
+  db: Db,
+  language: LearningLanguage,
+  request: PlanRequest,
+  target: Target,
+  options: ForecastOptions = {},
+): Promise<MemorizationPlan> {
+  const { now = new Date(), signal, cache = sharedCache } = options;
+  const { input, calibration } = gather(db, language, request, now, { kind: 'ownPace' });
+  return planMemorization(
+    {
+      base: input,
+      target,
+      minutes: request.minutesPerDay,
+      confidence: calibration.confidence,
+      deadline: request.deadline ?? null,
+      offerFewerWords: request.offerFewerWords,
+    },
+    (i) => cache.forecast(i, signal),
+  );
 }

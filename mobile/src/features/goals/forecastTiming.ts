@@ -6,6 +6,7 @@ import { review, type Progress } from '@/features/study/scheduler';
 import { checkDeadline } from './deadline';
 import { createForecastCache } from './forecastCache';
 import { addDays, toDayKey } from './goalPlan';
+import { planMemorization, PLAN_MINUTES } from './memorizationPlan';
 import {
   forecastMemorizationAsync,
   otherReviewLoad,
@@ -62,6 +63,20 @@ export type TimingResult = TimingCase & {
   repeatMs: number;
   /** The longest the UI went without a frame during the check. */
   checkFreezeMs: number;
+  /** The planning flow (P2): the recommendation for the goal's words, start to end. */
+  planMs: number;
+  /** How many simulations it ran. */
+  planSimulations: number;
+  /** The longest the UI went without a frame during it. */
+  planFreezeMs: number;
+  /** The recommended daily time (to see it is a real plan). */
+  planMinutes: number;
+  /** The learner then picks one choice less: the plan again (the search reused). */
+  adjustMs: number;
+  /** The outlook for the chosen time (the whole horizon: other targets, first learning). */
+  outlookMs: number;
+  /** A short record of almost all "Again" (provisional): its plan, start to end. */
+  provisionalMs: number;
 };
 
 /** Runs one case; `frameGaps` reports the longest time between UI frames while it ran. */
@@ -111,6 +126,30 @@ export async function timeCase(
   t = Date.now();
   await checkDeadline(deadline, (i) => cache.forecast(i));
   const repeatMs = Date.now() - t;
+
+  // The planning flow, as the coach will run it: recommend, adjust, then the outlook.
+  const planCache = createForecastCache();
+  const simulate = (i: MemorizationInput) => planCache.forecast(i);
+  const request = { base: input, target: 0.9 as const, confidence: 'personal' as const };
+  frameGaps.start();
+  t = Date.now();
+  const planned = await planMemorization({ ...request, minutes: null }, simulate);
+  const planMs = Date.now() - t;
+  const planFreezeMs = frameGaps.stop();
+  const planSimulations = planCache.simulations();
+  t = Date.now();
+  const less = PLAN_MINUTES[Math.max(0, PLAN_MINUTES.indexOf(planned.minutes) - 1)];
+  await planMemorization({ ...request, minutes: less }, simulate);
+  const adjustMs = Date.now() - t;
+  t = Date.now();
+  await simulate({ ...input, minutesPerDay: less });
+  const outlookMs = Date.now() - t;
+  t = Date.now();
+  await planMemorization(
+    { ...request, base: { ...input, recallOdds: 0.36 }, confidence: 'provisional', minutes: null },
+    (i) => createForecastCache().forecast(i),
+  );
+  const provisionalMs = Date.now() - t;
   return {
     ...c,
     loadMs,
@@ -121,5 +160,12 @@ export async function timeCase(
     checkSimulations,
     repeatMs,
     checkFreezeMs,
+    planMs,
+    planSimulations,
+    planFreezeMs,
+    planMinutes: planned.minutes,
+    adjustMs,
+    outlookMs,
+    provisionalMs,
   };
 }
