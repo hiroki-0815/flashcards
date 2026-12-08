@@ -133,7 +133,7 @@ function answerDay(progress: Progress, at: Date, end: number, retention: number)
 }
 
 /** A fresh card's first day at `at`, then its expected answers on each of the next days. */
-function newWordPath(at: Date, dayEnds: number[], first: number, retention: number) {
+export function newWordPath(at: Date, dayEnds: number[], first: number, retention: number) {
   const fresh: Progress = {
     due: at,
     stability: 0,
@@ -302,7 +302,7 @@ export function fitInOrder(
 }
 
 /** The day index (0 = today) a time falls on: the first day whose end is after it. */
-function dayIndex(dayEnds: readonly number[], time: number): number {
+export function dayIndex(dayEnds: readonly number[], time: number): number {
   let low = 0;
   let high = dayEnds.length;
   while (low < high) {
@@ -314,7 +314,7 @@ function dayIndex(dayEnds: readonly number[], time: number): number {
 }
 
 /** A card's progress moved by whole days (a new word started on another day behaves alike). */
-function shiftDays(progress: Progress, days: number): Progress {
+export function shiftDays(progress: Progress, days: number): Progress {
   const shift = (d: Date) => {
     const moved = new Date(d);
     moved.setDate(moved.getDate() + days);

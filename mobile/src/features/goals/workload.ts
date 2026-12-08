@@ -3,7 +3,7 @@
 // New cards follow the goal's daily plan (planGoal's spreading); every card already started
 // is stepped through FSRS as if answered "Good" each time it is due, plus an allowance for
 // the cards that will be forgotten (1 − retention of reviews).
-import { review, type Progress } from '@/features/study/scheduler';
+import { reviewRecalled, type Progress } from '@/features/study/scheduler';
 
 import {
   addDays,
@@ -201,7 +201,8 @@ function simulate(ctx: WorkloadContext, start: Progress, first: number, into: Lo
     const at = studyTimes[i];
     const when = progress.due > at ? progress.due : at;
     const wasReview = progress.state === REVIEW;
-    progress = review(progress, 'good', when, input.retention).progress;
+    // "Good" (the scheduler's own result; reviewRecalled is its fast path).
+    progress = reviewRecalled(progress, when, input.retention);
     answeredOnDay++;
     const answers = 1 + (wasReview ? (1 - input.retention) * LAPSE_EXTRA_ANSWERS : 0);
     if (overdue && i === 0) {

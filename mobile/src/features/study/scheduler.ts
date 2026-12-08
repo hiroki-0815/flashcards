@@ -1,6 +1,7 @@
 // Spaced repetition (FSRS via ts-fsrs 5): pure functions, no database or React.
 // Progress is stored in review_states with the same fields ts-fsrs uses (snake_case there).
 import {
+  computeDecayFactor,
   fsrs,
   generatorParameters,
   Rating,
@@ -128,6 +129,72 @@ export function review(
       reviewedAt: now,
     },
   };
+}
+
+// ---- Fast paths for forecasts ----------------------------------------------------------------
+// Forecasts step thousands of cards through many simulated months; ts-fsrs's full `next` costs
+// ~10 µs (it works out all four answers and builds logs). These compute the same result for the
+// two cases forecasts need most, from the same scheduler and parameters; scheduler.test.ts
+// checks they equal `review` and `predictRecall` exactly.
+
+const DAY_INDEX = (d: Date) => Math.floor(d.getTime() / DAY_MS);
+
+/**
+ * `review(progress, 'good', now, retention).progress` for a card in long-term review (other
+ * stages go through `review`): FSRS's Review-stage "Good", as ts-fsrs computes it.
+ */
+export function reviewRecalled(progress: Progress, now: Date, retention: number): Progress {
+  if (progress.state !== State.Review || !progress.lastReview) {
+    return review(progress, 'good', now, retention).progress;
+  }
+  const algorithm = schedulerFor(retention);
+  const last = progress.lastReview > now ? now : progress.lastReview;
+  // Whole calendar days (UTC), as ts-fsrs counts the time since the last answer.
+  const t = DAY_INDEX(now) - DAY_INDEX(last);
+  const memory = { difficulty: progress.difficulty, stability: progress.stability };
+  const r = algorithm.forgetting_curve(t, progress.stability);
+  const good = algorithm.next_state(memory, t, Rating.Good, r);
+  const hard = algorithm.next_state(memory, t, Rating.Hard, r);
+  const goodDays = algorithm.next_interval(good.stability, t);
+  const hardDays = Math.min(algorithm.next_interval(hard.stability, t), goodDays);
+  const days = Math.max(goodDays, hardDays + 1);
+  return {
+    due: new Date(now.getTime() + days * DAY_MS),
+    stability: good.stability,
+    difficulty: good.difficulty,
+    scheduledDays: days,
+    learningSteps: 0,
+    reps: progress.reps + 1,
+    lapses: progress.lapses,
+    state: State.Review,
+    lastReview: now,
+  };
+}
+
+/**
+ * The first whole number of days after the last answer at which `recallAt` falls below
+ * `threshold`, for this stability. Worked out from the forgetting curve, then confirmed with the
+ * scheduler's own curve (the same numbers `recallAt` uses).
+ */
+export function daysUntilRecallBelow(stability: number, threshold: number): number {
+  const algorithm = schedulerFor(DEFAULT_RETENTION);
+  const s = +stability.toFixed(8);
+  const { decay, factor } = computeDecayFactor(algorithm.parameters.w);
+  let t = Math.max(0, Math.floor((s * (Math.pow(threshold, 1 / decay) - 1)) / factor));
+  for (let k = 0; k < 50 && algorithm.forgetting_curve(t, s) >= threshold; k++) t++;
+  for (let k = 0; k < 50 && t > 0 && algorithm.forgetting_curve(t - 1, s) < threshold; k++) t--;
+  return t;
+}
+
+/** `predictRecall(progress, at)` from just what it reads: same result, without building a card. */
+export function recallAt(
+  progress: Pick<Progress, 'state' | 'stability' | 'lastReview'>,
+  at: Date,
+): number {
+  if (!progress.lastReview || progress.state === State.New) return 0;
+  const last = progress.lastReview > at ? at : progress.lastReview;
+  const t = Math.max(Math.floor((at.getTime() - last.getTime()) / DAY_MS), 0);
+  return schedulerFor(DEFAULT_RETENTION).forgetting_curve(t, +progress.stability.toFixed(8));
 }
 
 /**

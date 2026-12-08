@@ -1,0 +1,651 @@
+// Memorization forecast (M1): when a goal's words will be memorized, not just studied once.
+// Pure: no database, React or AI.
+//
+// "Memorized" is the app's own "memory established" (study/memory.ts), checked with the same
+// function. The forecast is a Monte Carlo simulation of the learner's days: in each run, every
+// review is a real recall attempt that succeeds with the chance FSRS predicts for that card at
+// that moment (so a review that waits is riskier); a miss is answered "Again" and relearned, a
+// success "Good", both through the app's scheduler. The daily time is shared with the rest of the
+// library's reviews, most overdue first; what doesn't fit waits for the next day. New words
+// follow a rule (at my own pace: today's list rule; by a day: spread until then). Many runs
+// give a range, never one exact date; a target no run reaches within the horizon has no date.
+//
+// Cost is bounded whatever the size of the goal: at most `maxWords` words are simulated, a
+// stratified sample where each stands for several (in time and in coverage). The rest of the
+// library is costed once by the caller (`otherReviewLoad`), not per run.
+import { isMemoryEstablished, MEMORY_ESTABLISHED } from '@/features/study/memory';
+import {
+  daysUntilRecallBelow,
+  recallAt,
+  review,
+  reviewRecalled,
+  type Progress,
+} from '@/features/study/scheduler';
+
+import {
+  dayIndex,
+  dueCardAnswers,
+  fitInOrder,
+  newWordPath,
+  newWordsThatFit,
+  shiftDays,
+  LOOKAHEAD_DAYS,
+} from './adaptivePlan';
+import { addDays, daysBetween, fromDayKey, toDayKey, type DayKey } from './goalPlan';
+import { createWorkloadContext, type Pace } from './workload';
+
+/** Shares of the goal's words memorized that a plan can aim for. 90% is the default. */
+export const TARGETS = [0.9, 0.95, 1] as const;
+export type Target = (typeof TARGETS)[number];
+
+/** Defaults sized for a phone (see docs/development-plan.md, M1 and M5). */
+export const DEFAULT_RUNS = 32;
+export const DEFAULT_MAX_WORDS = 160;
+/** A date is given when at least this share of runs reaches the target (the "likely" day)… */
+const LIKELY_SHARE = 0.5;
+/** …and "possibly as late as" when at least this share does. */
+const LATE_SHARE = 0.8;
+/** Safety cap: a card is never answered more often than this in one simulated day. */
+const MAX_ANSWERS_PER_DAY = 20;
+const REVIEW = 2;
+
+/** How new words start: at the learner's own pace, or spread until a day. */
+export type NewWordRule = { kind: 'ownPace' } | { kind: 'by'; lastNewDay: DayKey };
+
+export type MemorizationInput = {
+  now: Date;
+  /** The goal's words already studied (their own stability, difficulty, lapses). */
+  goalStarted: readonly Progress[];
+  /** The goal's words never studied. */
+  goalNotStarted: number;
+  /** Answers the rest of the library's reviews need on each day (index 0 = today). */
+  otherAnswers: readonly number[];
+  /** Answers the rest of the library already owes today (overdue before today). */
+  otherOverdue: number;
+  /** Answers already given today (they used part of today's time). */
+  answeredToday: number;
+  /** The learner's daily time; null: no limit. */
+  minutesPerDay: number | null;
+  pace: Pace;
+  /** FSRS's desired recall (the memory target reviews are scheduled for), not coverage. */
+  retention: number;
+  newWords: NewWordRule;
+  /** Days simulated from today (today = 1). */
+  horizon: number;
+  runs?: number;
+  seed?: number;
+  maxWords?: number;
+  /**
+   * The learner's calibration: FSRS's predicted odds of recall are multiplied by this (1 = as
+   * FSRS predicts; below 1: they recall less than predicted). See `recallCalibration`.
+   */
+  recallOdds?: number;
+};
+
+/** One run: what happened on each day. */
+export type MemorizationRun = {
+  /** Share of the goal's words memorized at the end of each day. */
+  coverage: Float32Array;
+  /** The first day index each target was reached (TARGETS order), or null. */
+  reached: (number | null)[];
+  /** The day index every word had been studied once, or null. */
+  allStarted: number | null;
+  /** Minutes studied on each day (all reviews and new words). */
+  minutes: Float32Array;
+};
+
+export type MemorizationForecast = {
+  today: DayKey;
+  horizon: number;
+  totalWords: number;
+  /** Whether only a sample of the words was simulated (more than `maxWords`). */
+  sampled: boolean;
+  runs: MemorizationRun[];
+};
+
+/** A likely day and how late it might be; null parts: not within the horizon. */
+export type DayRange = { likely: DayKey; late: DayKey | null };
+
+// ---- Random numbers -------------------------------------------------------------------------
+
+/** A small seeded generator (mulberry32): the same seed always gives the same runs. */
+function generator(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Recall with the learner's calibration (on the odds, so it stays between 0 and 1). */
+function calibrated(p: number, odds: number): number {
+  if (odds === 1 || p <= 0 || p >= 1) return p;
+  return (p * odds) / (p * odds + (1 - p));
+}
+
+// ---- The rest of the library ----------------------------------------------------------------
+
+/**
+ * Answers the rest of the library's reviews need each day, and today's overdue answers: worked
+ * out once, as the workload forecast does (each due card answered "Good", with an allowance for
+ * forgetting), and shared by every run.
+ */
+export function otherReviewLoad(
+  others: readonly Progress[],
+  now: Date,
+  horizon: number,
+  retention: number,
+  pace: Pace,
+): { otherAnswers: number[]; otherOverdue: number } {
+  const today = toDayKey(now);
+  const ctx = createWorkloadContext(
+    {
+      now,
+      startedOn: today,
+      deadline: addDays(today, horizon - 1),
+      notStarted: 0,
+      startedToday: 0,
+      started: others,
+      retention,
+      pace,
+    },
+    horizon,
+  );
+  return { otherAnswers: ctx.startedLoad.answers, otherOverdue: ctx.startedLoad.overdueAnswers };
+}
+
+// ---- One run --------------------------------------------------------------------------------
+
+type Word = {
+  progress: Progress;
+  /** How many of the goal's words this one stands for. */
+  weight: number;
+  /** The day index its current progress started (its last answer's day). */
+  since: number;
+};
+
+/**
+ * A sample of the started words, at most `max`, each standing for the same number of words:
+ * taken evenly through them ordered by stage and stability, so weak and strong memories are
+ * represented in proportion.
+ */
+function sampleStarted(started: readonly Progress[], max: number): Progress[] {
+  if (started.length <= max) return [...started];
+  const ordered = [...started].sort((a, b) => a.state - b.state || a.stability - b.stability);
+  return Array.from(
+    { length: max },
+    (_, k) => ordered[Math.floor(((k + 0.5) * ordered.length) / max)],
+  );
+}
+
+type Shared = {
+  input: MemorizationInput;
+  today: DayKey;
+  horizon: number;
+  dayEnds: number[];
+  dayEndDates: Date[];
+  studyTimes: Date[];
+  budget: number;
+  started: Progress[];
+  startedWeight: number;
+  newSimulated: number;
+  newWeight: number;
+  totalWords: number;
+  /** One new word's first day, and its expected answers on the next days. */
+  firstDay: Progress | null;
+  firstDayToday: Progress | null;
+  laterAnswers: number[];
+  recallOdds: number;
+  lastNewIndex: number | null;
+};
+
+function prepare(input: MemorizationInput): Shared {
+  const today = toDayKey(input.now);
+  const horizon = Math.max(0, input.horizon);
+  const maxWords = Math.max(1, input.maxWords ?? DEFAULT_MAX_WORDS);
+  const total = input.goalStarted.length + Math.max(0, input.goalNotStarted);
+  // Sampled words: the started and the new in proportion.
+  const startedShare = total === 0 ? 0 : input.goalStarted.length / total;
+  const startedSlots =
+    total <= maxWords
+      ? input.goalStarted.length
+      : Math.max(input.goalStarted.length > 0 ? 1 : 0, Math.round(maxWords * startedShare));
+  const newSlots =
+    total <= maxWords
+      ? input.goalNotStarted
+      : Math.max(input.goalNotStarted > 0 ? 1 : 0, maxWords - startedSlots);
+  const started = sampleStarted(input.goalStarted, startedSlots);
+  const dayEnds = Array.from({ length: horizon + LOOKAHEAD_DAYS + 1 }, (_, i) =>
+    fromDayKey(addDays(today, i + 1))!.getTime(),
+  );
+  const studyTimes = Array.from({ length: horizon }, (_, i) => {
+    if (i === 0) return input.now;
+    const midday = fromDayKey(addDays(today, i))!;
+    midday.setHours(12);
+    return midday;
+  });
+  const tomorrowMidday = studyTimes[1] ?? null;
+  const path = tomorrowMidday ? newWordPath(tomorrowMidday, dayEnds, 1, input.retention) : null;
+  const lastNewIndex =
+    input.newWords.kind === 'by'
+      ? Math.max(0, daysBetween(today, input.newWords.lastNewDay))
+      : null;
+  return {
+    input,
+    today,
+    horizon,
+    dayEnds,
+    dayEndDates: dayEnds.map((t) => new Date(t)),
+    studyTimes,
+    budget:
+      input.minutesPerDay === null
+        ? Infinity
+        : (input.minutesPerDay * 60) / input.pace.secondsPerAnswer,
+    started,
+    startedWeight: started.length === 0 ? 0 : input.goalStarted.length / started.length,
+    newSimulated: newSlots,
+    newWeight: newSlots === 0 ? 0 : input.goalNotStarted / newSlots,
+    totalWords: total,
+    firstDay: path?.afterFirstDay ?? null,
+    firstDayToday:
+      horizon > 0 ? newWordPath(input.now, dayEnds, 0, input.retention).afterFirstDay : null,
+    laterAnswers: path?.later ?? [],
+    recallOdds: input.recallOdds ?? 1,
+    lastNewIndex,
+  };
+}
+
+/**
+ * Adds a word's memorized days, from `since` up to (not including) `until`, to `diff` (a
+ * difference array of weights by day). Its progress doesn't change in between and recall only
+ * falls, so once memorized at the end of `since` (the app's check) it stays so until recall
+ * falls below the line: the day that happens comes from the forgetting curve.
+ */
+function addMemorized(shared: Shared, word: Word, until: number, diff: Float64Array) {
+  const { progress, since } = word;
+  const last = Math.min(until, shared.horizon) - 1;
+  if (last < since || !isMemoryEstablished(progress, shared.dayEndDates[since])) return;
+  // Memorized while whole days since the last answer < `days`: day ends before this moment.
+  const days = daysUntilRecallBelow(progress.stability, MEMORY_ESTABLISHED.MIN_RECALL);
+  const fallsAt = progress.lastReview!.getTime() + days * 86_400_000;
+  const lastHeld = Math.min(last, dayIndex(shared.dayEnds, fallsAt - 1) - 1);
+  diff[since] += word.weight;
+  diff[lastHeld + 1] -= word.weight;
+}
+
+/** Answers "Good" while the card is due before `end` (learning and relearning steps). */
+function finishDay(progress: Progress, at: Date, end: number, retention: number) {
+  let current = progress;
+  let answers = 0;
+  for (let k = 0; k < MAX_ANSWERS_PER_DAY && current.due.getTime() < end; k++) {
+    const when = current.due > at ? current.due : at;
+    current = review(current, 'good', when, retention).progress;
+    answers++;
+  }
+  return { progress: current, answers };
+}
+
+function simulateRun(shared: Shared, random: () => number): MemorizationRun {
+  const { input, horizon, dayEnds, studyTimes, budget } = shared;
+  const { retention, pace } = input;
+  const words: Word[] = shared.started.map((progress) => ({
+    progress,
+    weight: shared.startedWeight,
+    since: 0,
+  }));
+  const diff = new Float64Array(horizon + 1);
+  const minutes = new Float32Array(horizon);
+  let realLeft = Math.max(0, input.goalNotStarted);
+  let simulatedLeft = shared.newSimulated;
+  let carry = 0;
+  let otherBacklog = input.otherOverdue;
+  let allStarted: number | null = realLeft === 0 ? 0 : null;
+
+  for (let i = 0; i < horizon; i++) {
+    const end = dayEnds[i];
+    const dayBudget = Math.max(0, i === 0 ? budget - input.answeredToday : budget);
+    const due = words
+      .filter((w) => w.progress.due.getTime() < end)
+      .sort((a, b) => a.progress.due.getTime() - b.progress.due.getTime());
+    const each = due.map((w) => w.weight * dueCardAnswers(w.progress, retention));
+    const goalDemand = each.reduce((sum, a) => sum + a, 0);
+    const otherDemand = otherBacklog + (input.otherAnswers[i] ?? 0);
+
+    // Today's new words, decided before studying (reviews come first).
+    let newReal = 0;
+    if (realLeft > 0) {
+      if (input.newWords.kind === 'ownPace') {
+        const upcoming = new Array<number>(LOOKAHEAD_DAYS).fill(0);
+        for (const w of words) {
+          const t = w.progress.due.getTime();
+          if (t < end) continue;
+          const k = dayIndex(dayEnds, t) - i - 1;
+          if (k < LOOKAHEAD_DAYS) upcoming[k] += w.weight * dueCardAnswers(w.progress, retention);
+        }
+        for (let k = 0; k < LOOKAHEAD_DAYS; k++) upcoming[k] += input.otherAnswers[i + 1 + k] ?? 0;
+        newReal = newWordsThatFit({
+          budget,
+          answeredToday: i === 0 ? input.answeredToday : 0,
+          dueToday: goalDemand + otherDemand,
+          upcoming,
+          firstDayAnswers: pace.answersPerNewCard,
+          laterAnswers: shared.laterAnswers,
+          wordsLeft: realLeft,
+        });
+      } else {
+        const daysLeft = Math.max(1, (shared.lastNewIndex ?? 0) - i + 1);
+        const spread = Math.ceil(realLeft / daysLeft);
+        const room = Math.max(0, dayBudget - goalDemand - otherDemand);
+        newReal = Math.min(realLeft, spread, Math.floor(room / pace.answersPerNewCard));
+      }
+    }
+
+    // Reviews share the time left, most overdue first; the rest wait.
+    const room = Math.max(0, dayBudget - newReal * pace.answersPerNewCard);
+    const demand = goalDemand + otherDemand;
+    const share = demand <= room ? 1 : room / demand;
+    const otherDone = otherDemand * share;
+    otherBacklog = otherDemand - otherDone;
+    const fits = fitInOrder(
+      each.map((a) => ({ count: 1, each: a })),
+      goalDemand * share,
+    );
+    let goalAnswers = 0;
+    due.forEach((word, k) => {
+      if (fits[k] === 0) return;
+      const at = word.progress.due > studyTimes[i] ? word.progress.due : studyTimes[i];
+      let next: Progress;
+      let answers = 1;
+      if (word.progress.state === REVIEW) {
+        const recall = calibrated(recallAt(word.progress, at), shared.recallOdds);
+        if (random() < recall) {
+          next = reviewRecalled(word.progress, at, retention);
+        } else {
+          const relearn = finishDay(
+            review(word.progress, 'again', at, retention).progress,
+            at,
+            end,
+            retention,
+          );
+          next = relearn.progress;
+          answers += relearn.answers;
+        }
+      } else {
+        const done = finishDay(word.progress, at, end, retention);
+        next = done.progress;
+        answers = Math.max(1, done.answers);
+      }
+      addMemorized(shared, word, i, diff);
+      word.progress = next;
+      word.since = i;
+      goalAnswers += word.weight * answers;
+    });
+
+    // New words: the real count, as sampled words (each stands for newWeight words).
+    if (newReal > 0) {
+      realLeft -= newReal;
+      carry += newReal / shared.newWeight;
+      let count =
+        realLeft === 0 ? simulatedLeft : Math.min(simulatedLeft, Math.floor(carry + 1e-9));
+      carry -= count;
+      simulatedLeft -= count;
+      const first =
+        i === 0 ? shared.firstDayToday : shared.firstDay && shiftDays(shared.firstDay, i - 1);
+      for (; count > 0 && first; count--) {
+        words.push({ progress: first, weight: shared.newWeight, since: i });
+      }
+      if (realLeft === 0) allStarted = i;
+    }
+
+    minutes[i] =
+      ((otherDone + goalAnswers + newReal * pace.answersPerNewCard) * pace.secondsPerAnswer) / 60;
+  }
+  for (const word of words) addMemorized(shared, word, horizon, diff);
+
+  // Coverage by day, then the first day each target is reached.
+  const coverage = new Float32Array(horizon);
+  let running = 0;
+  for (let i = 0; i < horizon; i++) {
+    running += diff[i];
+    coverage[i] = shared.totalWords === 0 ? 0 : running / shared.totalWords;
+  }
+  const reached = TARGETS.map((target) => {
+    const day = coverage.findIndex((c) => c >= target - 1e-6);
+    return day === -1 ? null : day;
+  });
+  return { coverage, reached, allStarted, minutes };
+}
+
+// ---- Runs -----------------------------------------------------------------------------------
+
+/**
+ * The runs one at a time, so a caller can yield to the UI between them (see
+ * `forecastMemorizationAsync`). Returns the forecast when done.
+ */
+export function* memorizationRuns(
+  input: MemorizationInput,
+): Generator<number, MemorizationForecast, void> {
+  const shared = prepare(input);
+  const runs: MemorizationRun[] = [];
+  const count = Math.max(1, input.runs ?? DEFAULT_RUNS);
+  const seed = input.seed ?? 1;
+  for (let r = 0; r < count; r++) {
+    runs.push(simulateRun(shared, generator(seed * 7919 + r)));
+    if (r < count - 1) yield r + 1;
+  }
+  return {
+    today: shared.today,
+    horizon: shared.horizon,
+    totalWords: shared.totalWords,
+    sampled: shared.started.length + shared.newSimulated < shared.totalWords,
+    runs,
+  };
+}
+
+/** All runs at once (tests, or small goals). */
+export function forecastMemorization(input: MemorizationInput): MemorizationForecast {
+  const runs = memorizationRuns(input);
+  for (;;) {
+    const step = runs.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * All runs without blocking the UI: a few runs, then a pause for the next frame, until done.
+ * `budgetMs`: the most time spent before pausing.
+ */
+export async function forecastMemorizationAsync(
+  input: MemorizationInput,
+  budgetMs = 12,
+  pause: () => Promise<void> = () => new Promise((resolve) => setTimeout(resolve, 0)),
+): Promise<MemorizationForecast> {
+  const runs = memorizationRuns(input);
+  let started = Date.now();
+  for (;;) {
+    const step = runs.next();
+    if (step.done) return step.value;
+    if (Date.now() - started >= budgetMs) {
+      await pause();
+      started = Date.now();
+    }
+  }
+}
+
+// ---- Reading a forecast ---------------------------------------------------------------------
+
+/** The value at a share of the sorted runs (nulls last: not reached). */
+function quantile(values: (number | null)[], share: number): number | null {
+  const sorted = values.map((v) => v ?? Infinity).sort((a, b) => a - b);
+  const v = sorted[Math.min(sorted.length - 1, Math.ceil(share * sorted.length) - 1)];
+  return Number.isFinite(v) ? v : null;
+}
+
+const dayOf = (forecast: MemorizationForecast, index: number) => addDays(forecast.today, index);
+
+/** Range for day indexes across runs: likely (half of runs by then), late (most runs by then). */
+function rangeOf(forecast: MemorizationForecast, days: (number | null)[]): DayRange | null {
+  const likely = quantile(days, LIKELY_SHARE);
+  if (likely === null) return null;
+  const late = quantile(days, LATE_SHARE);
+  return { likely: dayOf(forecast, likely), late: late === null ? null : dayOf(forecast, late) };
+}
+
+/**
+ * When the target is first reached: likely day and how late it might be; null: not in the
+ * horizon. Every word (100%) hinges on the hardest one, which a sample can't stand for: no date
+ * for 100% when only a sample was simulated (it would be too early).
+ */
+export function reachedRange(forecast: MemorizationForecast, target: Target): DayRange | null {
+  if (target === 1 && forecast.sampled) return null;
+  const k = TARGETS.indexOf(target);
+  return rangeOf(
+    forecast,
+    forecast.runs.map((r) => r.reached[k]),
+  );
+}
+
+/** When every word has been studied once. */
+export function firstLearningRange(forecast: MemorizationForecast): DayRange | null {
+  return rangeOf(
+    forecast,
+    forecast.runs.map((r) => r.allStarted),
+  );
+}
+
+const indexOf = (forecast: MemorizationForecast, day: DayKey) =>
+  Math.min(daysBetween(forecast.today, day), forecast.horizon - 1);
+
+/** The share of runs that reached the target at some point by the end of `day`. */
+export function chanceReachedBy(
+  forecast: MemorizationForecast,
+  target: Target,
+  day: DayKey,
+): number {
+  const k = TARGETS.indexOf(target);
+  const i = indexOf(forecast, day);
+  if (i < 0) return 0;
+  return (
+    forecast.runs.filter((r) => r.reached[k] !== null && r.reached[k]! <= i).length /
+    forecast.runs.length
+  );
+}
+
+/** The share of runs still at the target at the end of `day` (forgotten words count against it). */
+export function chanceHeldOn(forecast: MemorizationForecast, target: Target, day: DayKey): number {
+  const i = indexOf(forecast, day);
+  if (i < 0) return 0;
+  return forecast.runs.filter((r) => r.coverage[i] >= target - 1e-6).length / forecast.runs.length;
+}
+
+/** The median share of words memorized at the end of `day` (what is realistic by then). */
+export function coverageOn(forecast: MemorizationForecast, day: DayKey): number {
+  const i = indexOf(forecast, day);
+  if (i < 0 || forecast.runs.length === 0) return 0;
+  return quantile(
+    forecast.runs.map((r) => r.coverage[i]),
+    0.5,
+  )!;
+}
+
+/** The median minutes of each day (for the schedule chart). */
+export function dailyMinutes(forecast: MemorizationForecast): number[] {
+  return Array.from({ length: forecast.horizon }, (_, i) =>
+    quantile(
+      forecast.runs.map((r) => r.minutes[i]),
+      0.5,
+    )!,
+  );
+}
+
+/**
+ * Maintenance: the average daily minutes over the four weeks after the target is likely
+ * reached (reviews keep memories; null if not reached, or no four weeks left in the horizon).
+ */
+export function maintenanceMinutes(forecast: MemorizationForecast, target: Target): number | null {
+  const range = reachedRange(forecast, target);
+  if (!range) return null;
+  const from = daysBetween(forecast.today, range.likely) + 1;
+  const to = from + 28;
+  if (to > forecast.horizon) return null;
+  const minutes = dailyMinutes(forecast).slice(from, to);
+  return minutes.reduce((sum, m) => sum + m, 0) / minutes.length;
+}
+
+// ---- Calibration ----------------------------------------------------------------------------
+
+/** One past answer, as review_logs keeps it. */
+export type PastReview = {
+  cardId: string;
+  /** 1 Again … 4 Easy. */
+  rating: number;
+  stateBefore: number;
+  /** Memory stability after this answer. */
+  stability: number;
+  reviewedAt: Date;
+};
+
+/** Reviews needed before the learner's own record moves the forecast at all. */
+export const MIN_CALIBRATION_REVIEWS = 30;
+/** How strongly FSRS's defaults are trusted, in reviews (the learner's record outweighs it as it grows). */
+const PRIOR_REVIEWS = 100;
+const MAX_ODDS = 4;
+
+/**
+ * How the learner recalls compared with FSRS's predictions, as a factor on the odds of recall
+ * (1: as predicted). From each long-term review's predicted recall (the previous answer's
+ * stability and the days since) and what happened (anything but "Again" is recalled). The
+ * best-fitting factor, pulled toward 1 while there are few reviews; 1 below
+ * MIN_CALIBRATION_REVIEWS.
+ */
+export function recallCalibration(history: readonly PastReview[]): number {
+  const samples = recallSamples(history);
+  if (samples.length < MIN_CALIBRATION_REVIEWS) return 1;
+  // The factor that best explains the answers (log-likelihood, searched on log odds).
+  const logLikelihood = (logOdds: number) => {
+    const odds = Math.exp(logOdds);
+    return samples.reduce((sum, { p, recalled }) => {
+      const q = calibrated(p, odds);
+      return sum + Math.log(recalled ? q : 1 - q);
+    }, 0);
+  };
+  let low = -Math.log(MAX_ODDS);
+  let high = Math.log(MAX_ODDS);
+  for (let k = 0; k < 60; k++) {
+    const a = low + (high - low) / 3;
+    const b = high - (high - low) / 3;
+    if (logLikelihood(a) < logLikelihood(b)) low = a;
+    else high = b;
+  }
+  const best = (low + high) / 2;
+  return Math.exp((best * samples.length) / (samples.length + PRIOR_REVIEWS));
+}
+
+/** Each long-term review's predicted recall (before the answer) and what happened. */
+function recallSamples(history: readonly PastReview[]) {
+  const byCard = new Map<string, PastReview[]>();
+  for (const r of history) {
+    const list = byCard.get(r.cardId) ?? [];
+    list.push(r);
+    byCard.set(r.cardId, list);
+  }
+  const samples: { cardId: string; p: number; recalled: boolean }[] = [];
+  for (const list of byCard.values()) {
+    list.sort((a, b) => a.reviewedAt.getTime() - b.reviewedAt.getTime());
+    for (let k = 1; k < list.length; k++) {
+      if (list[k].stateBefore !== REVIEW) continue;
+      const before = {
+        state: REVIEW,
+        stability: list[k - 1].stability,
+        lastReview: list[k - 1].reviewedAt,
+      };
+      const p = recallAt(before, list[k].reviewedAt);
+      if (p <= 0 || p >= 1) continue;
+      samples.push({ cardId: list[k].cardId, p, recalled: list[k].rating > 1 });
+    }
+  }
+  return samples;
+}

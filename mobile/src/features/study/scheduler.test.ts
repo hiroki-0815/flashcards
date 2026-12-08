@@ -1,6 +1,15 @@
 // Task 4.2: spaced repetition rules (FSRS). Expectations come from what spaced repetition
 // must do for a learner, not from the library's output.
-import { GRADES, nextDueDates, predictRecall, review, type Progress } from './scheduler';
+import {
+  GRADES,
+  nextDueDates,
+  predictRecall,
+  daysUntilRecallBelow,
+  recallAt,
+  review,
+  reviewRecalled,
+  type Progress,
+} from './scheduler';
 
 const NOW = new Date(Date.UTC(2026, 11, 3, 8, 0));
 const MINUTE = 60_000;
@@ -251,5 +260,67 @@ describe('predicted recall and early reviews (Phase 7B P5)', () => {
     const early = review(progress, 'good', halfway).progress;
     const onTime = review(progress, 'good', progress.due).progress;
     expect(early.stability).toBeLessThan(onTime.stability);
+  });
+});
+
+// The forecasts' fast paths must be exactly the scheduler's own results.
+describe('fast paths for forecasts', () => {
+  // A small deterministic generator: varied cards without randomness between runs.
+  let seed = 7;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const start = new Date('2026-03-01T09:00:00Z');
+
+  /** Cards at every stage, from real answer sequences (not hand-made numbers). */
+  function cards(count: number): { progress: Progress; at: Date }[] {
+    const list: { progress: Progress; at: Date }[] = [];
+    for (let c = 0; c < count; c++) {
+      let progress = { ...newCard(), due: start };
+      let at = start;
+      const steps = 1 + Math.floor(next() * 12);
+      for (let k = 0; k < steps; k++) {
+        // Answered when due, or late by up to three times the interval, at any hour.
+        const late =
+          next() < 0.3 ? next() * 3 * Math.max(1, progress.scheduledDays) * 86_400_000 : 0;
+        at = new Date(Math.max(at.getTime(), progress.due.getTime()) + late + next() * 3_600_000);
+        const grade = (['again', 'hard', 'good', 'easy'] as const)[Math.floor(next() * 4)];
+        progress = review(progress, grade, at).progress;
+      }
+      const later = new Date(
+        Math.max(at.getTime(), progress.due.getTime()) + next() * 40 * 86_400_000,
+      );
+      list.push({ progress, at: later });
+    }
+    return list;
+  }
+
+  test('a recalled review equals the scheduler\'s "Good", at every memory target', () => {
+    for (const { progress, at } of cards(400)) {
+      for (const retention of [0.8, 0.9, 0.95]) {
+        expect(reviewRecalled(progress, at, retention)).toEqual(
+          review(progress, 'good', at, retention).progress,
+        );
+      }
+    }
+  });
+
+  test('recall equals predictRecall, also before the last answer (clock moved back)', () => {
+    for (const { progress, at } of cards(400)) {
+      expect(recallAt(progress, at)).toBe(predictRecall(progress, at));
+      const before = new Date((progress.lastReview ?? at).getTime() - 3_600_000);
+      expect(recallAt(progress, before)).toBe(predictRecall(progress, before));
+    }
+    expect(recallAt(newCard(), start)).toBe(0);
+  });
+
+  test('the day recall falls below a line equals counting day by day', () => {
+    const last = new Date('2026-03-01T09:00:00Z');
+    for (const stability of [0.3, 1, 2.5, 7, 21, 21.0001, 40, 123.456, 900]) {
+      for (const line of [0.5, 0.85, 0.9, 0.99]) {
+        let t = 0;
+        const card = { state: 2, stability, lastReview: last };
+        while (recallAt(card, new Date(last.getTime() + t * 86_400_000)) >= line) t++;
+        expect(daysUntilRecallBelow(stability, line)).toBe(t);
+      }
+    }
   });
 });

@@ -1,7 +1,7 @@
 // "Memory established" (記憶の定着): when a word counts as remembered for goals and progress.
 // A product-defined learning milestone from FSRS's own numbers, not a guarantee that the word
 // is memorized. The learner never sets or sees these numbers. Pure: no database or React.
-import { predictRecall, type Progress } from './scheduler';
+import { recallAt, type Progress } from './scheduler';
 
 /**
  * The criteria, in one place so they can be adjusted from real use (docs/product.md).
@@ -21,20 +21,9 @@ export type MemoryProgress = Pick<Progress, 'state' | 'stability' | 'lastReview'
 
 /** The chance (0–1) the word is recalled at `at`, by FSRS's forgetting curve. */
 export function recallChance(memory: MemoryProgress, at: Date): number {
-  // The forgetting curve reads only the state, stability and last answer; the other fields
-  // are filled so the scheduler accepts the card.
-  return predictRecall(
-    {
-      ...memory,
-      due: at,
-      difficulty: 0,
-      scheduledDays: 0,
-      learningSteps: 0,
-      reps: 0,
-      lapses: 0,
-    },
-    at,
-  );
+  // The forgetting curve reads only the state, stability and last answer (`recallAt` equals
+  // the scheduler's `predictRecall`, without building a card: forecasts call this a lot).
+  return recallAt(memory, at);
 }
 
 /** Whether the word's memory is established at `at` (all three criteria; never answered: no recall). */
