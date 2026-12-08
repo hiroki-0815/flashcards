@@ -28,7 +28,6 @@ import {
   fitInOrder,
   newWordPath,
   newWordsThatFit,
-  shiftDays,
   LOOKAHEAD_DAYS,
 } from './adaptivePlan';
 import { addDays, daysBetween, fromDayKey, toDayKey, type DayKey } from './goalPlan';
@@ -194,10 +193,13 @@ type Shared = {
   newSimulated: number;
   newWeight: number;
   totalWords: number;
-  /** One new word's first day, and its expected answers on the next days. */
-  firstDay: Progress | null;
-  firstDayToday: Progress | null;
-  laterAnswers: number[];
+  /**
+   * A new word's expected answers on the days after it starts, by start day (worked out once,
+   * shared by every run: FSRS's fuzz makes it depend on the day).
+   */
+  laterAnswersByDay: Map<number, number[]>;
+  /** A new word's progress after its first day, by start day and its place in that day's list. */
+  firstDays: Map<string, Progress>;
   recallOdds: number;
   lastNewIndex: number | null;
 };
@@ -227,8 +229,6 @@ function prepare(input: MemorizationInput): Shared {
     midday.setHours(12);
     return midday;
   });
-  const tomorrowMidday = studyTimes[1] ?? null;
-  const path = tomorrowMidday ? newWordPath(tomorrowMidday, dayEnds, 1, input.retention) : null;
   const lastNewIndex =
     input.newWords.kind === 'by'
       ? Math.max(0, daysBetween(today, input.newWords.lastNewDay))
@@ -249,10 +249,8 @@ function prepare(input: MemorizationInput): Shared {
     newSimulated: newSlots,
     newWeight: newSlots === 0 ? 0 : input.goalNotStarted / newSlots,
     totalWords: total,
-    firstDay: path?.afterFirstDay ?? null,
-    firstDayToday:
-      horizon > 0 ? newWordPath(input.now, dayEnds, 0, input.retention).afterFirstDay : null,
-    laterAnswers: path?.later ?? [],
+    laterAnswersByDay: new Map(),
+    firstDays: new Map(),
     recallOdds: input.recallOdds ?? 1,
     lastNewIndex,
   };
@@ -276,6 +274,37 @@ function addMemorized(shared: Shared, word: Word, until: number, diff: Float64Ar
   diff[lastHeld + 1] -= word.weight;
 }
 
+/**
+ * When the `k`-th answer of day `i` is given: the day's study time plus `k` answers at the
+ * learner's pace (a session answers cards one after another; FSRS's fuzz is seeded from the
+ * answer's time, so cards answered together still get their own intervals, as in the app).
+ */
+function answerTime(shared: Shared, i: number, k: number): number {
+  return shared.studyTimes[i].getTime() + k * shared.input.pace.secondsPerAnswer * 1000;
+}
+
+function laterAnswersOn(shared: Shared, i: number): number[] {
+  let later = shared.laterAnswersByDay.get(i);
+  if (!later) {
+    // The central path: what one more word adds on average (its own fuzz is not known yet).
+    later = newWordPath(shared.studyTimes[i], shared.dayEnds, i, shared.input.retention).later;
+    shared.laterAnswersByDay.set(i, later);
+  }
+  return later;
+}
+
+/** The `j`-th new word of day `i` after its first day (the same in every run). */
+function firstDayOf(shared: Shared, i: number, j: number): Progress {
+  const key = `${i}:${j}`;
+  let progress = shared.firstDays.get(key);
+  if (!progress) {
+    const at = new Date(answerTime(shared, i, j * shared.input.pace.answersPerNewCard));
+    progress = newWordPath(at, shared.dayEnds, i, shared.input.retention, true).afterFirstDay;
+    shared.firstDays.set(key, progress);
+  }
+  return progress;
+}
+
 /** Answers "Good" while the card is due before `end` (learning and relearning steps). */
 function finishDay(progress: Progress, at: Date, end: number, retention: number) {
   let current = progress;
@@ -289,7 +318,7 @@ function finishDay(progress: Progress, at: Date, end: number, retention: number)
 }
 
 function simulateRun(shared: Shared, random: () => number): MemorizationRun {
-  const { input, horizon, dayEnds, studyTimes, budget } = shared;
+  const { input, horizon, dayEnds, budget } = shared;
   const { retention, pace } = input;
   const words: Word[] = shared.started.map((progress) => ({
     progress,
@@ -332,7 +361,7 @@ function simulateRun(shared: Shared, random: () => number): MemorizationRun {
           dueToday: goalDemand + otherDemand,
           upcoming,
           firstDayAnswers: pace.answersPerNewCard,
-          laterAnswers: shared.laterAnswers,
+          laterAnswers: laterAnswersOn(shared, i),
           wordsLeft: realLeft,
         });
       } else {
@@ -356,7 +385,7 @@ function simulateRun(shared: Shared, random: () => number): MemorizationRun {
     let goalAnswers = 0;
     due.forEach((word, k) => {
       if (fits[k] === 0) return;
-      const at = word.progress.due > studyTimes[i] ? word.progress.due : studyTimes[i];
+      const at = new Date(Math.max(word.progress.due.getTime(), answerTime(shared, i, k)));
       let next: Progress;
       let answers = 1;
       if (word.progress.state === REVIEW) {
@@ -392,10 +421,8 @@ function simulateRun(shared: Shared, random: () => number): MemorizationRun {
         realLeft === 0 ? simulatedLeft : Math.min(simulatedLeft, Math.floor(carry + 1e-9));
       carry -= count;
       simulatedLeft -= count;
-      const first =
-        i === 0 ? shared.firstDayToday : shared.firstDay && shiftDays(shared.firstDay, i - 1);
-      for (; count > 0 && first; count--) {
-        words.push({ progress: first, weight: shared.newWeight, since: i });
+      for (let j = 0; j < count; j++) {
+        words.push({ progress: firstDayOf(shared, i, j), weight: shared.newWeight, since: i });
       }
       if (realLeft === 0) allStarted = i;
     }

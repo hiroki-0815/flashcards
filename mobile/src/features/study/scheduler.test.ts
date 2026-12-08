@@ -10,6 +10,7 @@ import {
   reviewRecalled,
   type Progress,
 } from './scheduler';
+import { get_fuzz_range } from 'ts-fsrs';
 
 const NOW = new Date(Date.UTC(2026, 11, 3, 8, 0));
 const MINUTE = 60_000;
@@ -322,5 +323,43 @@ describe('fast paths for forecasts', () => {
         expect(daysUntilRecallBelow(stability, line)).toBe(t);
       }
     }
+  });
+});
+
+describe('fuzz: words studied together get their own dates (2026-12-08)', () => {
+  // A card in long-term review with a few weeks' memory.
+  const { progress: reviewed, now: reviewedAt } = answerOnTime(['good', 'good', 'good', 'good']);
+  const nextAnswer = later(reviewed.due, 0);
+
+  test('the same answer at the same moment always gives the same date', () => {
+    expect(review(reviewed, 'good', nextAnswer).progress).toEqual(
+      review(reviewed, 'good', nextAnswer).progress,
+    );
+  });
+
+  test('cards answered seconds apart are spread over days, within FSRS fuzz range', () => {
+    expect(reviewed.state).toBe(2);
+    expect(reviewedAt.getTime()).toBeLessThan(nextAnswer.getTime());
+    const central = review(reviewed, 'good', nextAnswer, undefined, { fuzz: false }).progress;
+    const elapsed = Math.round((nextAnswer.getTime() - reviewed.lastReview!.getTime()) / DAY);
+    const { min_ivl, max_ivl } = get_fuzz_range(central.scheduledDays, elapsed, 36500);
+    const days = new Set<number>();
+    for (let k = 0; k < 50; k++) {
+      const p = review(reviewed, 'good', later(nextAnswer, k * 8000)).progress;
+      expect(p.scheduledDays).toBeGreaterThanOrEqual(min_ivl);
+      expect(p.scheduledDays).toBeLessThanOrEqual(max_ivl);
+      // Fuzz moves only the date: the memory itself is the same.
+      expect(p.stability).toBe(central.stability);
+      days.add(p.scheduledDays);
+    }
+    expect(central.scheduledDays).toBeGreaterThanOrEqual(7);
+    expect(days.size).toBeGreaterThanOrEqual(3);
+  });
+
+  test('same-day learning steps are not fuzzed', () => {
+    const fresh = newCard();
+    expect(review(fresh, 'good', NOW).progress).toEqual(
+      review(fresh, 'good', NOW, undefined, { fuzz: false }).progress,
+    );
   });
 });

@@ -372,6 +372,17 @@ describe('determinism, sampling and the runner', () => {
     expect(pauses).toBe(7); // between every two of the 8 runs
   });
 
+  test("words started together don't all come due together: each is answered at its own moment", () => {
+    // 40 new words, no time limit, never forgotten: if they moved as one, a later day would hold
+    // all 40 reviews (40 × 8 s ≈ 5.3 minutes).
+    const forecast = forecastMemorization(
+      input({ goalNotStarted: 40, minutesPerDay: null, recallOdds: 1e9, runs: 1, horizon: 90 }),
+    );
+    const later = Array.from(forecast.runs[0].minutes).slice(5);
+    expect(Math.max(...later)).toBeLessThan((40 * 8) / 60 - 1e-6);
+    expect(later.filter((m) => m > 0).length).toBeGreaterThan(8);
+  });
+
   test('a shorter simulation gives exactly the same days (runs are seeded one by one)', () => {
     const long = forecastMemorization({ ...big, horizon: 120 });
     const short = forecastMemorization({ ...big, horizon: 30 });

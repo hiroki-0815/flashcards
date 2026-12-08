@@ -53,20 +53,28 @@ const RATING: Record<ReviewGrade, Grade> = {
 /** FSRS's desired retention (chance of recalling a card when it is due) unless set otherwise. */
 export const DEFAULT_RETENTION = 0.9;
 
-// One scheduler per desired retention (there are only a few). No fuzz: the same answer
-// always gives the same date, which keeps behavior predictable.
-const schedulers = new Map<number, ReturnType<typeof fsrs>>();
-function schedulerFor(retention: number) {
-  let scheduler = schedulers.get(retention);
+// One scheduler per desired retention (there are only a few). With FSRS's fuzz (2026-12-08):
+// intervals of 3 days or more vary by a few percent, so words studied together don't all come
+// due (and lapse) on the same day. The variation is seeded from the answer's time and the
+// card's values (ts-fsrs's default), so the same answer at the same moment always gives the
+// same date: tests and forecasts stay reproducible. Saved due dates are not changed; a card
+// gets a fuzzed date the next time it is answered.
+// Forecasts can ask for the central (unfuzzed) intervals: one simulated card that stands for
+// many alike (a day's new words planned together) follows the path their fuzzed dates spread
+// around, instead of moving them all by one card's fuzz.
+const schedulers = new Map<string, ReturnType<typeof fsrs>>();
+function schedulerFor(retention: number, fuzz = true) {
+  const key = `${retention}:${fuzz}`;
+  let scheduler = schedulers.get(key);
   if (!scheduler) {
     scheduler = fsrs(
       generatorParameters({
-        enable_fuzz: false,
+        enable_fuzz: fuzz,
         enable_short_term: true,
         request_retention: retention,
       }),
     );
-    schedulers.set(retention, scheduler);
+    schedulers.set(key, scheduler);
   }
   return scheduler;
 }
@@ -109,14 +117,16 @@ function fromFsrs(card: FsrsCard): Progress {
 /**
  * Progress after answering `grade` at `now`, and the record of that answer. Inputs are not
  * changed. `retention`: the memory target; higher means shorter intervals (more reviews).
+ * `fuzz: false` (forecasts only): the central interval, without FSRS's fuzz.
  */
 export function review(
   progress: Progress,
   grade: ReviewGrade,
   now: Date,
   retention: number = DEFAULT_RETENTION,
+  { fuzz = true }: { fuzz?: boolean } = {},
 ): { progress: Progress; record: ReviewRecord } {
-  const { card } = schedulerFor(retention).next(toFsrs(progress, now), now, RATING[grade]);
+  const { card } = schedulerFor(retention, fuzz).next(toFsrs(progress, now), now, RATING[grade]);
   return {
     progress: fromFsrs(card),
     record: {
@@ -148,6 +158,9 @@ export function reviewRecalled(progress: Progress, now: Date, retention: number)
     return review(progress, 'good', now, retention).progress;
   }
   const algorithm = schedulerFor(retention);
+  // The fuzz seed ts-fsrs uses for this answer (DefaultInitSeedStrategy: the answer's time, the
+  // count of answers including this one, and difficulty × stability before it).
+  algorithm.seed = `${now.getTime()}_${progress.reps + 1}_${progress.difficulty * progress.stability}`;
   const last = progress.lastReview > now ? now : progress.lastReview;
   // Whole calendar days (UTC), as ts-fsrs counts the time since the last answer.
   const t = DAY_INDEX(now) - DAY_INDEX(last);

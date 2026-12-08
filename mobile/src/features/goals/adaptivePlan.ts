@@ -106,8 +106,13 @@ export type AdaptiveForecast = {
   allStartedOn: DayKey | null;
 };
 
-/** Cards alike (same progress), counted together: new words of one day are all alike. */
-type Group = { progress: Progress; count: number; order: number };
+/**
+ * Cards alike (same progress), counted together: new words of one day are all alike. A group of
+ * new words (`central`) follows the central intervals: its cards each get their own fuzz in
+ * the app, spread around that path, so moving them all by one card's fuzz would pile whole
+ * days of words onto one day. A started card is its own group with its real (fuzzed) dates.
+ */
+type Group = { progress: Progress; count: number; order: number; central?: boolean };
 
 /** When the learner is assumed to study on day `i`: now today, midday on later days. */
 function studyTimes(now: Date, today: DayKey, horizon: number): Date[] {
@@ -120,20 +125,29 @@ function studyTimes(now: Date, today: DayKey, horizon: number): Date[] {
 }
 
 /** Answers a card "Good" while it is due before `end` (learning steps come back the same day). */
-function answerDay(progress: Progress, at: Date, end: number, retention: number) {
+function answerDay(progress: Progress, at: Date, end: number, retention: number, fuzz = true) {
   let current = progress;
   let answers = 0;
   for (let k = 0; k < MAX_ANSWERS_PER_DAY && current.due.getTime() < end; k++) {
     const wasReview = current.state === REVIEW;
     const when = current.due > at ? current.due : at;
-    current = review(current, 'good', when, retention).progress;
+    current = review(current, 'good', when, retention, { fuzz }).progress;
     answers += wasReview ? 1 + (1 - retention) * LAPSE_EXTRA_ANSWERS : 1;
   }
   return { progress: current, answers };
 }
 
-/** A fresh card's first day at `at`, then its expected answers on each of the next days. */
-export function newWordPath(at: Date, dayEnds: number[], first: number, retention: number) {
+/**
+ * A fresh card's first day at `at`, then its expected answers on each of the next days. The
+ * central path (no fuzz) unless `fuzz`: what a day's new words average around.
+ */
+export function newWordPath(
+  at: Date,
+  dayEnds: number[],
+  first: number,
+  retention: number,
+  fuzz = false,
+) {
   const fresh: Progress = {
     due: at,
     stability: 0,
@@ -145,7 +159,7 @@ export function newWordPath(at: Date, dayEnds: number[], first: number, retentio
     state: 0,
     lastReview: null,
   };
-  const { progress } = answerDay(fresh, at, dayEnds[first], retention);
+  const { progress } = answerDay(fresh, at, dayEnds[first], retention, fuzz);
   const later: number[] = [];
   let current = progress;
   for (let d = 1; d <= LOOKAHEAD_DAYS; d++) {
@@ -159,7 +173,7 @@ export function newWordPath(at: Date, dayEnds: number[], first: number, retentio
     const midday = new Date(Math.max(start, current.due.getTime()));
     // Costed as a due card is (see dueCardAnswers); answered to find its next due day.
     later.push(dueCardAnswers(current, retention));
-    const done = answerDay(current, midday, end, retention);
+    const done = answerDay(current, midday, end, retention, fuzz);
     current = done.progress;
   }
   return { afterFirstDay: progress, later };
@@ -180,7 +194,7 @@ export function forecastAdaptive(input: AdaptiveInput): AdaptiveForecast {
     fromDayKey(addDays(today, i + 1))!.getTime(),
   );
   // One new word's own reviews over the next days are the same whichever day it starts on
-  // (worked out from tomorrow's midday, a typical day).
+  // (worked out from tomorrow's midday, a typical day; central intervals, see Group).
   const tomorrowMidday = fromDayKey(addDays(today, 1))!;
   tomorrowMidday.setHours(12);
   const path = horizon > 0 ? newWordPath(tomorrowMidday, dayEnds, 1, retention) : null;
@@ -198,7 +212,7 @@ export function forecastAdaptive(input: AdaptiveInput): AdaptiveForecast {
     // it (dueCardAnswers), so the forecast and the list split the time the same way.
     const due = dueInOrder(groups, end).map((g) => ({
       group: g,
-      done: answerDay(g.progress, times[i], end, retention),
+      done: answerDay(g.progress, times[i], end, retention, !g.central),
     }));
     const dueToday = due.reduce(
       (sum, d) => sum + d.group.count * dueCardAnswers(d.group.progress, retention),
@@ -238,7 +252,7 @@ export function forecastAdaptive(input: AdaptiveInput): AdaptiveForecast {
     due.forEach(({ group: g, done }, k) => {
       const fit = fits[k];
       if (fit > 0) {
-        next.push({ progress: done.progress, count: fit, order: g.order });
+        next.push({ progress: done.progress, count: fit, order: g.order, central: g.central });
         reviews += fit;
         reviewAnswers += fit * dueCardAnswers(g.progress, retention);
       }
@@ -253,7 +267,7 @@ export function forecastAdaptive(input: AdaptiveInput): AdaptiveForecast {
     if (newWords > 0 && path) {
       const first = i === 0 ? newWordPath(times[0], dayEnds, 0, retention).afterFirstDay : null;
       const progress = first ?? shiftDays(path.afterFirstDay, i - 1);
-      next.push({ progress, count: newWords, order: order++ });
+      next.push({ progress, count: newWords, order: order++, central: true });
       wordsLeft -= newWords;
       if (wordsLeft === 0) allStartedOn = addDays(today, i);
     }
