@@ -14,7 +14,9 @@ import { createForecastCache, progressKey, type ForecastCache } from './forecast
 import { toDayKey, type DayKey } from './goalPlan';
 import { listAnswersSince, listReviewHistory, listStartedProgress } from './goalRepository';
 import { goalCards, type GoalCards } from './goalService';
+import { buildOutlook, type Outlook } from './memorizationOutlook';
 import {
+  calibrationReviews,
   otherReviewLoad,
   recallCalibration,
   type MemorizationForecast,
@@ -62,6 +64,16 @@ export function memorizationInput(
   now: Date = new Date(),
   newWords: NewWordRule = { kind: 'ownPace' },
 ): MemorizationInput {
+  return gather(db, language, goal, now, newWords).input;
+}
+
+function gather(
+  db: Db,
+  language: LearningLanguage,
+  goal: MemorizationGoal,
+  now: Date,
+  newWords: NewWordRule,
+): { input: MemorizationInput; calibrationReviews: number } {
   const rows = goalCards(db, language, goal);
   const inGoal = new Set(rows.map((row) => row.card.id));
   const goalStarted: Progress[] = [];
@@ -72,7 +84,8 @@ export function memorizationInput(
   const retention = getDesiredRetention(db);
   const pace = learnerPace(db, language, now);
   const since = new Date(now.getTime() - HISTORY_DAYS * 86_400_000);
-  return {
+  const history = listReviewHistory(db, language, since);
+  const input: MemorizationInput = {
     now,
     goalStarted,
     goalNotStarted: rows.filter((row) => row.state === 0).length,
@@ -83,8 +96,9 @@ export function memorizationInput(
     retention,
     newWords,
     horizon: MAX_GOAL_DAYS,
-    recallOdds: recallCalibration(listReviewHistory(db, language, since)),
+    recallOdds: recallCalibration(history),
   };
+  return { input, calibrationReviews: calibrationReviews(history) };
 }
 
 export type ForecastOptions = {
@@ -119,4 +133,32 @@ export function checkGoalDeadline(
     { base: memorizationInput(db, language, goal, now), deadline: goal.deadline, target },
     (input) => cache.forecast(input, signal),
   );
+}
+
+/**
+ * What the screens show for a goal (saved or being planned): when `target` of its words is
+ * likely memorized at its daily time and, with a deadline, whether that day works and what
+ * else would. The forecast follows the plan the deadline check chose (new words spread before
+ * the day); without a deadline, new words start as they fit.
+ */
+export async function goalOutlook(
+  db: Db,
+  language: LearningLanguage,
+  goal: MemorizationGoal & { deadline: DayKey | null },
+  target: Target,
+  options: ForecastOptions = {},
+): Promise<Outlook> {
+  const { now = new Date(), signal, cache = sharedCache } = options;
+  const { input, calibrationReviews: reviews } = gather(db, language, goal, now, {
+    kind: 'ownPace',
+  });
+  const simulate = (i: MemorizationInput) => cache.forecast(i, signal);
+  // A day already past has nothing left to judge (the goal has ended).
+  const check =
+    goal.deadline && goal.deadline >= toDayKey(now)
+      ? await checkDeadline({ base: input, deadline: goal.deadline, target }, simulate)
+      : null;
+  const newWords = check?.estimable ? check.newWords : input.newWords;
+  const forecast = await simulate({ ...input, newWords });
+  return buildOutlook({ forecast, check, target, calibrationReviews: reviews });
 }

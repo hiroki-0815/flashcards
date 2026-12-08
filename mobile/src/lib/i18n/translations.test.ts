@@ -32,6 +32,7 @@ const ALLOWED_WITHOUT_JAPANESE = new Set<string>([
   'coach.listSeparator',
   // "90%": a percentage, written the same way in Japanese.
   'coach.factPercent',
+  'outlook.targetOption',
 ]);
 
 describe('translations', () => {

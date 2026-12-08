@@ -17,7 +17,10 @@ import colors from '@/theme/colors';
 import { DEADLINE_PRESETS, MINUTE_CHOICES, TIME_CHOICES } from '../goalChoices';
 import { addDays, daysBetween, toDayKey, type DayKey } from '../goalPlan';
 import { MAX_REMINDER_TIMES } from '../reminders';
+import { DEFAULT_TARGET, type Target } from '../memorization';
 import { useGoalActions, useGoalPreview, useOwnPaceEstimate, useSavedGoal } from '../useGoals';
+import { useMemorizationOutlook } from '../useMemorizationOutlook';
+import { MemorizationOutlookView, TargetChoice } from './MemorizationOutlookView';
 import { useNotificationPermission } from '../useReminders';
 import { useFormatDay } from './useFormatDay';
 
@@ -73,6 +76,7 @@ export function GoalFormScreen() {
    */
   const [ownPace, setOwnPace] = useState(() => !!saved?.adaptive);
   const [finalCheck, setFinalCheck] = useState(() => saved?.finalCheck ?? false);
+  const [target, setTarget] = useState<Target>(() => saved?.coverageTarget ?? DEFAULT_TARGET);
   const [times, setTimes] = useState<string[]>(() => saved?.reminderTimes ?? []);
   const notifications = useNotificationPermission();
   const timeChoices = [...new Set([...TIME_CHOICES, ...times])].sort();
@@ -99,6 +103,12 @@ export function GoalFormScreen() {
   const estimate = useOwnPaceEstimate(scopes, minutes, words, ownPace);
   const needsMinutes = ownPace && minutes === null;
   const days = daysBetween(today, deadline) + 1;
+  const outlook = useMemorizationOutlook(
+    scopes.length > 0
+      ? { scopes, words, minutesPerDay: minutes, deadline: adaptive ? null : deadline, target }
+      : null,
+  );
+
   const minuteChoices: (number | null)[] = (
     minutes === null || (MINUTE_CHOICES as readonly (number | null)[]).includes(minutes)
       ? [...MINUTE_CHOICES]
@@ -153,6 +163,7 @@ export function GoalFormScreen() {
         minutesPerDay: minutes,
         finalCheck: adaptive ? false : finalCheck,
         reminderTimes: times,
+        coverageTarget: target,
       });
       showToast(t('goals.saved'));
       goBackOr('/');
@@ -335,6 +346,17 @@ export function GoalFormScreen() {
               />
             ))}
           </View>
+        </View>
+
+        {/* When the words will likely be memorized with these choices (from the engine). */}
+        <View testID="form-outlook" className="gap-2 rounded-xl bg-surface p-4">
+          <MemorizationOutlookView
+            state={outlook}
+            onApplyMinutes={(m) => change(() => setMinutes(m))}
+            onApplyDay={adaptive ? undefined : (day) => change(() => setDeadline(day))}
+            showFirstLearning={!adaptive}
+          />
+          <TargetChoice target={target} onChange={(next) => change(() => setTarget(next))} />
         </View>
 
         <View className="gap-3">

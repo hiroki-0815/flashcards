@@ -3,6 +3,7 @@
 // cards or their progress (FSRS); it only paces new cards and, later, reminders. A goal covers
 // whole folders, or (C8) only some of their words, listed in study_plan_cards: a goal that fits
 // the learner's time when the folders hold more than that.
+import { DEFAULT_TARGET, TARGETS, type Target } from './memorization';
 import { newId } from '@/db/ids';
 import type { LearningLanguage, PlanScope, PlanStatus } from '@/db/schema';
 import type { Db } from '@/db/types';
@@ -82,6 +83,11 @@ export type StudyGoal = {
   newWordsToday: number | null;
   /** The highest memory milestone reached (0, 90 or 95; completionService). */
   memoryMilestone: number;
+  /**
+   * The share of the goal's words whose memory the plan aims to establish (90% unless the
+   * learner chose 95% or 100%): what its deadline is judged on and its outlook shows.
+   */
+  coverageTarget: Target;
 };
 
 /** Whether the goal is adaptive (reviews first, new words as room allows, no deadline). */
@@ -114,7 +120,14 @@ export type GoalInput = {
   minutesPerDay?: number | null;
   reminderTimes?: string[];
   finalCheck?: boolean;
+  /** Left out: kept (90% for a new goal). */
+  coverageTarget?: Target;
 };
+
+/** The target as saved (a whole percent), and back; anything else (edited by hand) reads 90%. */
+const toPercent = (target: Target) => Math.round(target * 100);
+const fromPercent = (percent: number): Target =>
+  TARGETS.find((target) => toPercent(target) === percent) ?? DEFAULT_TARGET;
 
 /** A place of the goal with its folder's name (null for all cards / the Inbox, or if deleted). */
 export type GoalPlace = { scope: StudyScope; folderName: string | null; missing: boolean };
@@ -187,6 +200,7 @@ export function toGoal(db: Db, row: PlanRow): StudyGoal | null {
     newWordsToday:
       adaptive && row.newWordsToday !== null && row.newWordsToday >= 0 ? row.newWordsToday : null,
     memoryMilestone: row.memoryMilestone,
+    coverageTarget: fromPercent(row.coverageTarget),
   };
 }
 
@@ -301,6 +315,8 @@ export function saveGoal(
     // An ordinary goal needs a real deadline, today or later.
     throw new AppError('goal/deadline-past');
   }
+  const coverageTarget = input.coverageTarget ?? currentGoal?.coverageTarget ?? DEFAULT_TARGET;
+  if (!TARGETS.includes(coverageTarget)) throw new Error(`Invalid target ${coverageTarget}`);
   const reminderTimes = [...new Set(input.reminderTimes ?? [])].sort();
   if (reminderTimes.some((time) => !TIME.test(time))) {
     throw new Error(`Invalid reminder time in ${reminderTimes.join(', ')}`);
@@ -326,6 +342,7 @@ export function saveGoal(
     estimatedOn: null,
     finishMovedFrom: null,
     newWordsToday: null,
+    coverageTarget: toPercent(coverageTarget),
     updatedAt: now,
   };
   const id = db.transaction((tx) => {
@@ -360,6 +377,7 @@ export function saveGoal(
       deadline: adaptive ? null : input.deadline,
       estimatedFinish: adaptive ? input.deadline : null,
       memoryMilestone: currentGoal?.memoryMilestone ?? 0,
+      coverageTarget,
     }
   );
 }

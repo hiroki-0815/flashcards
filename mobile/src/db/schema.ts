@@ -272,6 +272,10 @@ export const studyPlans = sqliteTable(
     // established" reached so far (0, 90, 95 or 100 %; never goes down), and the highest one
     // celebrated (each is celebrated once). 100 = the goal was completed. Checked in code.
     memoryMilestone: integer('memory_milestone').notNull().default(0),
+    // The share of the goal's words (%) whose memory the plan aims to establish (since 0019:
+    // 90, 95 or 100; 90 for goals made before). What a deadline is judged on and the
+    // outlook shows; not FSRS's desired recall (app_settings). Checked in code.
+    coverageTarget: integer('coverage_target').notNull().default(90),
     celebratedMilestone: integer('celebrated_milestone').notNull().default(0),
     // When the plan ended, was cancelled or was completed.
     endedAt: integer('ended_at', { mode: 'timestamp_ms' }),

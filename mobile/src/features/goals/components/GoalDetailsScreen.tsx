@@ -10,8 +10,10 @@ import colors from '@/theme/colors';
 
 import { isAdaptive } from '../goalService';
 import { useGoalActions, useGoalProgress, useGoalWorkload, useJourneyProgress } from '../useGoals';
+import { useSavedGoalOutlook } from '../useMemorizationOutlook';
 import { ContinueLearning } from './ContinueLearning';
 import { FinalCheckSection } from './FinalCheckSection';
+import { MemorizationOutlookView, TargetChoice } from './MemorizationOutlookView';
 import { ScheduleChart } from './ScheduleChart';
 import { useFormatDay } from './useFormatDay';
 import { usePlaceName } from './usePlaceName';
@@ -51,6 +53,7 @@ export function GoalDetailsScreen() {
   const journey = useJourneyProgress();
   const { resume } = useGoalActions();
   const place = usePlaceName(progress);
+  const outlook = useSavedGoalOutlook(progress);
 
   // Ended in the form (or another way): nothing left to show here.
   const gone = progress === null;
@@ -124,6 +127,14 @@ export function GoalDetailsScreen() {
             </Text>
           ) : null}
         </View>
+
+        {active ? (
+          <View testID="details-outlook" className="gap-2 rounded-2xl bg-surface p-4">
+            <MemorizationOutlookView state={outlook} showFirstLearning={!adaptive} />
+            {/* Changed in the goal form, like the rest of the goal. */}
+            <TargetChoice target={goal.coverageTarget} />
+          </View>
+        ) : null}
 
         {/* Two steps only with a chosen day; at its own pace there is no step 1. */}
         {journey?.milestone && journey.milestoneOn ? (

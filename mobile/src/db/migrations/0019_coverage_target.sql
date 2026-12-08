@@ -1,0 +1,1 @@
+ALTER TABLE `study_plans` ADD `coverage_target` integer DEFAULT 90 NOT NULL;

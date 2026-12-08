@@ -6,7 +6,7 @@
 // and "Why this plan works") is shown in the conversation and saved only with "Start this
 // plan"; then it leads to the first session. Leaving saves nothing.
 import { FunctionsHttpError } from '@supabase/supabase-js';
-import { act, fireEvent } from '@testing-library/react-native';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { router, Stack } from 'expo-router';
 import { renderRouter, screen } from 'expo-router/testing-library';
 import { Text } from 'react-native';
@@ -26,10 +26,12 @@ import { i18n } from '@/lib/i18n';
 import { normalizeTerm } from '@/lib/text';
 import { fakeNotifications } from '@/lib/testNotifications';
 
+import { createForecastCache } from '../forecastCache';
 import { addDays, toDayKey } from '../goalPlan';
 import { getGoal } from '../goalService';
 import { getJourneyProgress, planJourney } from '../journeyService';
 import { recommendedMinutes } from '../goalChoices';
+import { goalOutlook } from '../memorizationService';
 import { previewGoal } from '../workloadService';
 
 import { MAX_TYPING_MS, typingDelay } from './coachPacing';
@@ -1177,5 +1179,117 @@ describe('questions and what-ifs (C11)', () => {
       /定着」とみなします。今は\d+語のうち0語が定着しています。目標の単語がすべて定着すると、目標の達成です。$/,
     );
     expect(mockServer.calls).toHaveLength(0);
+  });
+});
+
+describe('the memory outlook on the plan (M3)', () => {
+  const formatDay = (day: string) =>
+    new Date(`${day}T12:00:00`).toLocaleDateString('en', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  /** What the engine says for 駅 with these choices (the screen must show exactly this). */
+  const engineOutlook = (deadline: string, minutes: number, target: 0.9 | 0.95 | 1 = 0.9) =>
+    goalOutlook(
+      db,
+      'ja',
+      { scopes: [{ kind: 'folder', folderId: station }], minutesPerDay: minutes, deadline },
+      target,
+      { now: T0, cache: createForecastCache() },
+    );
+  const OUTLOOK_WAIT = { timeout: 12_000 };
+
+  test('first on the plan: when the words will likely be memorized, the target, and the deadline judged', async () => {
+    await openCoach();
+    await choosePlan();
+    const expected = await engineOutlook(addDays(today, 13), 15);
+    const likely = await screen.findByTestId('outlook-likely', {}, OUTLOOK_WAIT);
+    expect(screen.getByTestId('outlook-target')).toHaveTextContent(
+      'Goal: memory established for 90% of the words (27 of 30)',
+    );
+    if (expected.period.kind !== 'range') throw new Error('expected a date');
+    expect(likely).toHaveTextContent(`Likely around ${formatDay(expected.period.likely)}`);
+
+    // Two weeks is too short for memory to settle: unlikely, why, and a later day instead.
+    const deadline = expected.deadline;
+    if (!deadline?.estimable) throw new Error('expected a judged deadline');
+    expect(deadline.likelihood).toBe('unlikely');
+    expect(screen.getByTestId('outlook-deadline')).toHaveTextContent(
+      `Unlikely by Fri, Dec 18: about ${deadline.realisticWords} words by then`,
+    );
+    expect(screen.getByTestId('outlook-reason')).toHaveTextContent(
+      'Memory needs more days to settle. More time a day wouldn’t change much.',
+    );
+    const later = deadline.alternatives.find((a) => a.kind === 'laterDay');
+    if (later?.kind !== 'laterDay') throw new Error('expected a later day');
+    expect(screen.getByTestId('outlook-alt-laterDay')).toHaveTextContent(
+      `Until ${formatDay(later.day)}: gives your memory time to settle`,
+    );
+    // Nothing the learner shouldn't have to read: no chances, no FSRS words.
+    expect(screen.getByTestId('outlook')).not.toHaveTextContent(/%.*chance|probab|stability|FSRS/i);
+  });
+
+  test('tapping a suggested day uses it as the deadline; the outlook is worked out again', async () => {
+    await openCoach();
+    await choosePlan();
+    await screen.findByTestId('outlook-likely', {}, OUTLOOK_WAIT);
+    const expected = await engineOutlook(addDays(today, 13), 15);
+    const later = expected.deadline?.estimable
+      ? expected.deadline.alternatives.find((a) => a.kind === 'laterDay')
+      : undefined;
+    if (later?.kind !== 'laterDay') throw new Error('expected a later day');
+
+    await fireEvent.press(screen.getByRole('button', { name: /^Until / }));
+    await act(async () => {});
+    expect(screen.getByTestId('plan-deadline')).toHaveTextContent(
+      new RegExp(`^By ${formatDay(later.day)} · \\d+ days$`),
+    );
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('outlook-deadline')).toHaveTextContent(
+          new RegExp(`^(Likely|Possible) by ${formatDay(later.day)}`),
+        ),
+      OUTLOOK_WAIT,
+    );
+  });
+
+  test('a higher target is chosen on the plan and saved with it', async () => {
+    await openCoach();
+    await choosePlan();
+    await screen.findByTestId('outlook-likely', {}, OUTLOOK_WAIT);
+    await fireEvent.press(screen.getByTestId('target-95'));
+    await act(async () => {});
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('outlook-target')).toHaveTextContent(
+          'Goal: memory established for 95% of the words (29 of 30)',
+        ),
+      OUTLOOK_WAIT,
+    );
+    expect(screen.getByTestId('outlook-note-highTarget')).toHaveTextContent(
+      'The last few words are usually the hardest and can take much longer.',
+    );
+    await fireEvent.press(screen.getByTestId('coach-confirm'));
+    await act(async () => {});
+    expect(getGoal(db, 'ja')).toMatchObject({ coverageTarget: 0.95, minutesPerDay: 15 });
+  });
+
+  test('without a choice the plan aims at 90%', async () => {
+    await openCoach();
+    await choosePlan();
+    await fireEvent.press(screen.getByTestId('coach-confirm'));
+    await act(async () => {});
+    expect(getGoal(db, 'ja')!.coverageTarget).toBe(0.9);
+  });
+
+  test('a new learner is told the outlook gets more accurate with reviews', async () => {
+    await openCoach();
+    await choosePlan();
+    expect(
+      await screen.findByTestId('outlook-note-newLearner', {}, OUTLOOK_WAIT),
+    ).toHaveTextContent(
+      'This gets more accurate as you review: it doesn’t know your memory well yet.',
+    );
   });
 });

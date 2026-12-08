@@ -1,6 +1,6 @@
 // Task 7B.1 on the real screens: set a goal from Today, see today's plan, study it, edit and
 // remove it. Real router and SQLite database; time is controlled through '@/lib/clock'.
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { sql } from 'drizzle-orm';
 import { Stack } from 'expo-router';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
@@ -22,9 +22,12 @@ import { listCardsWithProgress } from '@/features/study/studyQueueRepository';
 import '@/lib/i18n';
 import { getToastMessage, showToast } from '@/lib/toast';
 
+import { createForecastCache } from './forecastCache';
 import { addDays, toDayKey } from './goalPlan';
 import { getGoal, pauseGoal, saveGoal } from './goalService';
 import { planJourney, planOwnPace } from './journeyService';
+import * as memorizationService from './memorizationService';
+import { goalOutlook } from './memorizationService';
 import { checkGoal } from './workloadService';
 import { ReminderSync } from './components/ReminderSync';
 import { fakeNotifications } from '@/lib/testNotifications';
@@ -1370,5 +1373,154 @@ describe('"At my own pace" goals (C12)', () => {
       milestoneOn: journey.milestoneOn,
       minutesPerDay: 10,
     });
+  });
+});
+
+describe('the memory outlook of a saved goal (M3)', () => {
+  const WAIT = { timeout: 12_000 };
+  const formatDay = (day: string) =>
+    new Date(`${day}T12:00:00`).toLocaleDateString('en', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  /** A goal of 40 words in 駅 by 6 weeks, 20 min a day, aiming at `target`. */
+  function saveStationGoal(target: 0.9 | 0.95 | 1 = 0.9) {
+    const station = createFolder(db, '駅', T0);
+    addCards(40, station.id);
+    const deadline = addDays(today, 41);
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: [{ kind: 'folder', folderId: station.id }],
+        deadline,
+        minutesPerDay: 20,
+        coverageTarget: target,
+      },
+      T0,
+    );
+    const engine = () =>
+      goalOutlook(
+        db,
+        'ja',
+        { scopes: [{ kind: 'folder', folderId: station.id }], minutesPerDay: 20, deadline },
+        target,
+        { now: new Date(mockClock.ms), cache: createForecastCache() },
+      );
+    return { station, deadline, engine };
+  }
+
+  test("Today's goal card: one line, the likely day for the goal's target", async () => {
+    const { engine } = saveStationGoal(0.95);
+    await openToday();
+    const expected = await engine();
+    if (expected.period.kind !== 'range') throw new Error('expected a date');
+    expect(await screen.findByTestId('goal-outlook', {}, WAIT)).toHaveTextContent(
+      `Memory established (95%): likely around ${formatDay(expected.period.likely)}`,
+    );
+  });
+
+  test("the goal's screen: the outlook, the deadline judged, and its target", async () => {
+    const { engine, deadline } = saveStationGoal();
+    await openToday();
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    const expected = await engine();
+    if (expected.period.kind !== 'range' || !expected.deadline?.estimable) throw new Error();
+    const details = within(screen.getByTestId('details-outlook'));
+    expect(await details.findByTestId('outlook-likely', {}, WAIT)).toHaveTextContent(
+      `Likely around ${formatDay(expected.period.likely)}`,
+    );
+    expect(details.getByTestId('outlook-target')).toHaveTextContent(
+      'Goal: memory established for 90% of the words (36 of 40)',
+    );
+    expect(details.getByTestId('outlook-deadline')).toHaveTextContent(
+      new RegExp(`^(Likely|Possible|Unlikely) by ${formatDay(deadline)}`),
+    );
+    expect(details.getByTestId('outlook-deadline')).toHaveTextContent(
+      new RegExp(`^${expected.deadline.likelihood.replace(/^./, (c) => c.toUpperCase())} by`),
+    );
+    // Changed in the form, not here.
+    expect(details.getByTestId('target-90')).toBeSelected();
+    expect(details.getByTestId('target-95')).toBeDisabled();
+  });
+
+  test('a paused goal shows no outlook (nothing is being learned)', async () => {
+    saveStationGoal();
+    pauseGoal(db, 'ja', T0);
+    await openToday();
+    await act(async () => {});
+    expect(screen.queryByTestId('goal-outlook')).toBeNull();
+  });
+
+  test('the form: a new target is saved; an edit that leaves it alone keeps it', async () => {
+    saveStationGoal();
+    await openToday();
+    await openSavedGoalForm();
+    const form = within(screen.getByTestId('form-outlook'));
+    expect(form.getByTestId('target-90')).toBeSelected();
+    await fireEvent.press(form.getByTestId('target-100'));
+    await waitFor(
+      () =>
+        expect(form.getByTestId('outlook-target')).toHaveTextContent(
+          'Goal: memory established for 100% of the words (40 of 40)',
+        ),
+      WAIT,
+    );
+    await press('Save');
+    await databaseChanged('study_plans');
+    expect(getGoal(db, 'ja')!.coverageTarget).toBe(1);
+
+    // Saving returns to the goal's screen; change it again without touching the target.
+    await press('Change goal');
+    await press('Save');
+    await databaseChanged('study_plans');
+    expect(getGoal(db, 'ja')!.coverageTarget).toBe(1);
+  });
+
+  test('after studying, the outlook is worked out again once answers stop coming', async () => {
+    const { engine } = saveStationGoal();
+    const runs = jest.spyOn(memorizationService, 'goalOutlook'); // passes through to the engine
+    await openToday();
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    const shown = () => within(screen.getByTestId('details-outlook'));
+    await shown().findByTestId('outlook-likely', {}, WAIT);
+    const before = runs.mock.calls.length;
+    expect(shown().getByTestId('outlook-first-learning')).not.toHaveTextContent(
+      `Every word studied once: around ${formatDay(today)}`,
+    );
+
+    // Every word studied: the outlook must move.
+    for (const { card } of listCardsWithProgress(db, 'ja', undefined)) {
+      gradeCard(db, card.id, 'good', new Date(mockClock.ms));
+    }
+    await databaseChanged('review_logs', 'review_states');
+    // (renderRouter runs on Jest's fake timers: the clock is stepped by hand.)
+    // While answers keep coming, nothing is worked out…
+    await act(async () => {
+      jest.advanceTimersByTime(1400);
+    });
+    expect(runs.mock.calls.length).toBe(before);
+    // …once things are quiet, the screen shows the engine's new outlook.
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    const expected = await engine();
+    if (expected.period.kind !== 'range' || !expected.firstLearning) throw new Error();
+    // Every word has now been studied once: the new forecast, not the old one, is shown.
+    expect(expected.firstLearning.likely).toBe(today);
+    await waitFor(
+      () =>
+        expect(shown().getByTestId('outlook-first-learning')).toHaveTextContent(
+          `Every word studied once: around ${formatDay(today)}`,
+        ),
+      WAIT,
+    );
+    expect(shown().getByTestId('outlook-likely')).toHaveTextContent(
+      `Likely around ${formatDay(expected.period.likely)}`,
+    );
+    runs.mockRestore();
   });
 });

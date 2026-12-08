@@ -1,5 +1,6 @@
 // Study Coach (C3): runs the conversation (coachState.ts) against the real planning engine, and
 // saves the plan only when the learner confirms it.
+import { DEFAULT_TARGET } from '../memorization';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -293,6 +294,7 @@ export function useStudyCoach() {
           minutesPerDay: own.minutes,
           reminderTimes: answers.reminderTimes ?? [],
           finalCheck: false,
+          coverageTarget: answers.coverageTarget ?? DEFAULT_TARGET,
         });
         setSaveError(null);
         send({ type: 'confirmed' });
@@ -308,6 +310,7 @@ export function useStudyCoach() {
         minutesPerDay: answers.minutes ?? null,
         reminderTimes: answers.reminderTimes ?? [],
         finalCheck: answers.finalCheck,
+        coverageTarget: answers.coverageTarget ?? DEFAULT_TARGET,
       });
       setSaveError(null);
       send({ type: 'confirmed' });

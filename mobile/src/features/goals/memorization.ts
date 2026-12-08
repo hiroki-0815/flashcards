@@ -36,6 +36,8 @@ import { createWorkloadContext, type Pace } from './workload';
 /** Shares of the goal's words memorized that a plan can aim for. 90% is the default. */
 export const TARGETS = [0.9, 0.95, 1] as const;
 export type Target = (typeof TARGETS)[number];
+/** The target a goal aims at unless the learner chooses another. */
+export const DEFAULT_TARGET: Target = 0.9;
 
 /** Defaults sized for a phone (see docs/development-plan.md, M1 and M5). */
 export const DEFAULT_RUNS = 32;
@@ -631,7 +633,18 @@ export type PastReview = {
 export const MIN_CALIBRATION_REVIEWS = 30;
 /** How strongly FSRS's defaults are trusted, in reviews (the learner's record outweighs it as it grows). */
 const PRIOR_REVIEWS = 100;
+/** From this many reviews on, the learner's own answers outweigh FSRS's defaults. */
+export const SETTLED_CALIBRATION_REVIEWS = PRIOR_REVIEWS;
 const MAX_ODDS = 4;
+
+/**
+ * How many of the learner's answers calibration can learn from (long-term reviews with a
+ * previous answer). Below `SETTLED_CALIBRATION_REVIEWS`, the forecast still leans on FSRS's
+ * defaults and is less certain for this learner.
+ */
+export function calibrationReviews(history: readonly PastReview[]): number {
+  return recallSamples(history).length;
+}
 
 /**
  * How the learner recalls compared with FSRS's predictions, as a factor on the odds of recall

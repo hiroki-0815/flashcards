@@ -83,6 +83,7 @@ test('a saved goal is read back, starting today', () => {
     finishMovedFrom: null,
     newWordsToday: null,
     memoryMilestone: 0,
+    coverageTarget: 0.9, // the default target
   });
 });
 
@@ -415,4 +416,74 @@ test('the form preview shows the daily number before saving, without saving', ()
     previewDailyNew(db, 'ja', { scopes: [{ kind: 'library' }], deadline: inDays(13) }, T0),
   ).toEqual({ total: 50, dailyNew: 5 });
   expect(getGoal(db, 'ja')).toBeNull();
+});
+
+describe('the memorization target (90%, 95% or 100% of the words)', () => {
+  const save = (target?: 0.9 | 0.95 | 1, deadline = inDays(30)) =>
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: [{ kind: 'library' }],
+        deadline,
+        ...(target === undefined ? {} : { coverageTarget: target }),
+      },
+      T0,
+    );
+
+  test('a new goal aims at 90% unless another target is chosen', () => {
+    addCards(3);
+    expect(save().coverageTarget).toBe(0.9);
+    expect(getGoal(db, 'ja')!.coverageTarget).toBe(0.9);
+  });
+
+  test.each([0.95, 1] as const)('a chosen %p target is saved and read back', (target) => {
+    addCards(3);
+    save(target);
+    expect(getGoal(db, 'ja')!.coverageTarget).toBe(target);
+  });
+
+  test('an edit that leaves the target out keeps the chosen one', () => {
+    addCards(3);
+    save(0.95);
+    save(undefined, inDays(40));
+    expect(getGoal(db, 'ja')).toMatchObject({ coverageTarget: 0.95, deadline: inDays(40) });
+  });
+
+  test('the target can be changed back to 90%', () => {
+    addCards(3);
+    save(1);
+    save(0.9);
+    expect(getGoal(db, 'ja')!.coverageTarget).toBe(0.9);
+  });
+
+  test("changing the target keeps the goal's progress", () => {
+    const [word] = addCards(3);
+    save();
+    gradeCard(db, word.id, 'good', atDay(0, 10));
+    const before = getProgress(db, word.id);
+    save(1);
+    expect(getProgress(db, word.id)).toEqual(before);
+  });
+
+  test('any other target is refused', () => {
+    addCards(3);
+    expect(() =>
+      saveGoal(
+        db,
+        'ja',
+        // A programming error the type forbids; checked anyway.
+        { scopes: [{ kind: 'library' }], deadline: inDays(30), coverageTarget: 0.8 as 0.9 },
+        T0,
+      ),
+    ).toThrow();
+    expect(getGoal(db, 'ja')).toBeNull();
+  });
+
+  test('a target edited by hand to something else reads as 90%', () => {
+    addCards(3);
+    save(0.95);
+    sqlite.prepare('UPDATE study_plans SET coverage_target = 80').run();
+    expect(getGoal(db, 'ja')!.coverageTarget).toBe(0.9);
+  });
 });

@@ -9,9 +9,11 @@ import colors from '@/theme/colors';
 
 import { isAdaptive } from '../goalService';
 import { useCelebration, useGoalActions, useGoalProgress, useLastAchievement } from '../useGoals';
+import { useSavedGoalOutlook } from '../useMemorizationOutlook';
 import { ContinueLearning } from './ContinueLearning';
 import { FinalCheckSection } from './FinalCheckSection';
 import { GoalAchieved } from './GoalAchieved';
+import { OutlookLine } from './MemorizationOutlookView';
 import { useFormatDay } from './useFormatDay';
 import { usePlaceName } from './usePlaceName';
 
@@ -52,6 +54,7 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
   const place = usePlaceName(progress);
   const { celebration, done } = useCelebration();
   const achievement = useLastAchievement();
+  const outlook = useSavedGoalOutlook(progress);
 
   // 90% and 95%: a short note, once; the card stays as it is.
   useEffect(() => {
@@ -194,6 +197,7 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
               </Text>
             ) : null}
           </View>
+          <OutlookLine state={outlook} />
           <Text testID="goal-started" className="text-sm text-inkMuted">
             {t('goals.startedOf', {
               started: counts.total - counts.notStarted,

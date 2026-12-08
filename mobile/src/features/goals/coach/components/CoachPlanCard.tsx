@@ -10,9 +10,14 @@ import { Pressable, Switch, Text, View } from 'react-native';
 
 import colors from '@/theme/colors';
 
+import { MemorizationOutlookView, TargetChoice } from '../../components/MemorizationOutlookView';
 import { ScheduleChart } from '../../components/ScheduleChart';
 import { useFormatDay } from '../../components/useFormatDay';
+import type { DayKey } from '../../goalPlan';
+import { DEFAULT_TARGET, type Target } from '../../memorization';
+import { useMemorizationOutlook, type OutlookRequest } from '../../useMemorizationOutlook';
 import type { CoachPlan } from '../coachEngine';
+import { draftScopes } from '../coachPlaces';
 import { dayOf, type CoachAnswers, type CoachSlot } from '../coachState';
 import { ActionButton } from './CoachOptions';
 
@@ -59,6 +64,9 @@ export function CoachPlanCard({
   onEdit,
   onFinalCheck,
   onConfirm,
+  onTarget,
+  onApplyMinutes,
+  onApplyDay,
 }: {
   plan: CoachPlan;
   answers: CoachAnswers;
@@ -68,6 +76,10 @@ export function CoachPlanCard({
   onEdit: (slot: CoachSlot) => void;
   onFinalCheck: (on: boolean) => void;
   onConfirm: () => void;
+  onTarget: (target: Target) => void;
+  /** A suggestion from the outlook, used as the learner's answer. */
+  onApplyMinutes: (minutes: number) => void;
+  onApplyDay: (day: DayKey) => void;
 }) {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
@@ -76,12 +88,34 @@ export function CoachPlanCard({
   const { preview, journey, ownPace } = plan;
   const edit = (slot: CoachSlot) => (active ? () => onEdit(slot) : undefined);
   const times = answers.reminderTimes ?? [];
+  const target = answers.coverageTarget ?? DEFAULT_TARGET;
+  // The plan as it will be saved: its words, its daily time and (an ordinary goal) its day.
+  const outlookRequest: OutlookRequest | null = answers.placeIds?.length
+    ? {
+        scopes: draftScopes(answers.placeIds),
+        words: answers.journey?.words ?? null,
+        minutesPerDay: ownPace ? ownPace.minutes : (answers.minutes ?? null),
+        deadline: journey || ownPace ? null : (dayOf(answers.deadline) ?? null),
+        target,
+      }
+    : null;
+  const outlook = useMemorizationOutlook(outlookRequest);
 
   return (
     <View testID="coach-plan" className="gap-3 rounded-2xl border border-line bg-surface p-4">
       <Text accessibilityRole="header" className="text-lg font-semibold text-ink">
         {t('coach.planTitle')}
       </Text>
+      {/* First: when the words will likely be memorized, and whether the day works. */}
+      <View className="gap-2 border-b border-line pb-3">
+        <MemorizationOutlookView
+          state={outlook}
+          onApplyMinutes={active ? onApplyMinutes : undefined}
+          onApplyDay={active && !journey && !ownPace ? onApplyDay : undefined}
+          showFirstLearning={!journey && !ownPace}
+        />
+        <TargetChoice target={target} onChange={active ? onTarget : undefined} />
+      </View>
       {/* A journey or at my own pace: the adaptive plan (estimates, no deadline to keep). */}
       {journey || ownPace ? (
         <>

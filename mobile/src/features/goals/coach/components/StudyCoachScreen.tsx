@@ -96,6 +96,9 @@ export function StudyCoachScreen() {
         onEdit={(slot) => send({ type: 'edit', slot })}
         onFinalCheck={(on) => send({ type: 'finalCheck', on })}
         onConfirm={coach.confirm}
+        onTarget={(target) => send({ type: 'coverageTarget', target })}
+        onApplyMinutes={(minutes) => send({ type: 'answer', change: { minutes }, text: null })}
+        onApplyDay={(day) => send({ type: 'answer', change: { deadline: day }, text: null })}
       />
     ) : null;
 

@@ -3,6 +3,7 @@
 // thing, or shows the plan. Every coach message is a template key plus numbers from `facts`,
 // which the app reads from the planning engine (FSRS, workload forecast, fit check): never
 // from the AI. Answers can be changed at any time; only what they affect is recalculated.
+import type { Target } from '../memorization';
 import type { DayKey } from '../goalPlan';
 import { MEMORY_ESTABLISHED } from '@/features/study/memory';
 
@@ -39,13 +40,18 @@ export type CoachAnswers = {
    */
   journey?: CoachJourney;
   finalCheck: boolean;
+  /**
+   * The share of the words whose memory the plan aims to establish (90% unless changed on the
+   * plan card): a tap, like the final check, not a question.
+   */
+  coverageTarget?: Target;
 };
 /**
  * A journey as offered: its words, the estimated day every word is introduced (null: none yet,
  * reviews first), and about how many start by step 1.
  */
 export type CoachJourney = { words: string[]; finishOn: DayKey | null; milestoneWords: number };
-export type CoachChange = Partial<Omit<CoachAnswers, 'finalCheck'>>;
+export type CoachChange = Partial<Omit<CoachAnswers, 'finalCheck' | 'coverageTarget'>>;
 
 const SLOT_FIELD = {
   places: 'placeIds',
@@ -408,6 +414,8 @@ export type CoachEvent = (
   | { type: 'restart' }
   | { type: 'keepTight' }
   | { type: 'finalCheck'; on: boolean }
+  /** The plan card's target (90/95/100%) was changed. */
+  | { type: 'coverageTarget'; target: Target }
   /** The plan was saved (the app saves first, then sends this). */
   | { type: 'confirmed' }
   /**
@@ -1278,6 +1286,9 @@ function step(state: CoachState, event: CoachEvent, factsOf: FactsOf): CoachStat
 
     case 'finalCheck':
       return { ...state, answers: { ...state.answers, finalCheck: event.on } };
+
+    case 'coverageTarget':
+      return { ...state, answers: { ...state.answers, coverageTarget: event.target } };
 
     case 'confirmed': {
       const plan = factsOf(state.answers).plan;

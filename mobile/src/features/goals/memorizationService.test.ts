@@ -14,6 +14,7 @@ import { ForecastCancelled } from './memorization';
 import {
   checkGoalDeadline,
   forecastGoalMemorization,
+  goalOutlook,
   memorizationInput,
 } from './memorizationService';
 
@@ -149,4 +150,107 @@ test('a deadline check reads the goal and can be cancelled', async () => {
       signal: controller.signal,
     }),
   ).rejects.toBeInstanceOf(ForecastCancelled);
+});
+
+describe('the outlook for a goal (M3)', () => {
+  const library = [{ kind: 'library' as const }];
+
+  test('without a deadline: when the words will likely be memorized, and nothing about a day', async () => {
+    addCards(20);
+    const outlook = await goalOutlook(
+      db,
+      'ja',
+      { scopes: library, minutesPerDay: 15, deadline: null },
+      0.9,
+      { now: T0, cache: createForecastCache() },
+    );
+    expect(outlook).toMatchObject({ target: 0.9, totalWords: 20, targetWords: 18, deadline: null });
+    expect(outlook.period.kind).toBe('range');
+    // 20 new words at 15 minutes a day: memory takes weeks to establish, not days.
+    if (outlook.period.kind === 'range') {
+      expect(outlook.period.likely > addDays(today, 14)).toBe(true);
+    }
+    expect(outlook.firstLearning).not.toBeNull();
+  });
+
+  test("a learner who hasn't reviewed yet is told it gets more accurate", async () => {
+    addCards(10);
+    const outlook = await goalOutlook(
+      db,
+      'ja',
+      { scopes: library, minutesPerDay: 15, deadline: null },
+      0.9,
+      { now: T0, cache: createForecastCache() },
+    );
+    expect(outlook.notes).toContain('newLearner');
+  });
+
+  test("the goal's own target decides the words and the caveat", async () => {
+    addCards(20);
+    const outlook = await goalOutlook(
+      db,
+      'ja',
+      { scopes: library, minutesPerDay: 15, deadline: null },
+      0.95,
+      { now: T0, cache: createForecastCache() },
+    );
+    expect(outlook).toMatchObject({ target: 0.95, targetWords: 19 });
+    expect(outlook.notes).toContain('highTarget');
+  });
+
+  test('a deadline too soon is unlikely, says why and offers alternatives', async () => {
+    addCards(20);
+    const outlook = await goalOutlook(
+      db,
+      'ja',
+      { scopes: library, minutesPerDay: 15, deadline: addDays(today, 6) },
+      0.9,
+      { now: T0, cache: createForecastCache() },
+    );
+    const deadline = outlook.deadline;
+    expect(deadline).toMatchObject({ day: addDays(today, 6), estimable: true });
+    if (!deadline?.estimable) throw new Error('expected an estimate');
+    expect(deadline.likelihood).toBe('unlikely');
+    // A week: memory needs more days, which more minutes can't give.
+    expect(deadline.reason).toBe('consolidation');
+    expect(deadline.alternatives.map((a) => a.kind)).toContain('laterDay');
+    expect(deadline.alternatives.map((a) => a.kind)).not.toContain('moreMinutes');
+  });
+
+  test('a deadline already past is not judged', async () => {
+    addCards(5);
+    const outlook = await goalOutlook(
+      db,
+      'ja',
+      { scopes: library, minutesPerDay: 15, deadline: addDays(today, -1) },
+      0.9,
+      { now: T0, cache: createForecastCache() },
+    );
+    expect(outlook.deadline).toBeNull();
+  });
+
+  test('a deadline today is still judged', async () => {
+    addCards(5);
+    const outlook = await goalOutlook(
+      db,
+      'ja',
+      { scopes: library, minutesPerDay: 15, deadline: today },
+      0.9,
+      { now: T0, cache: createForecastCache() },
+    );
+    expect(outlook.deadline).toMatchObject({ day: today, estimable: true });
+  });
+
+  test('it can be cancelled', async () => {
+    addCards(10);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      goalOutlook(db, 'ja', { scopes: library, minutesPerDay: 15, deadline: null }, 0.9, {
+        now: T0,
+        cache: createForecastCache(),
+        signal: controller.signal,
+      }),
+    ).rejects.toBeInstanceOf(ForecastCancelled);
+  });
 });
