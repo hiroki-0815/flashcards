@@ -93,6 +93,8 @@ export type MemorizationRun = {
   allStarted: number | null;
   /** Minutes studied on each day (all reviews and new words). */
   minutes: Float32Array;
+  /** New words started on each day (the goal's real count, not the sample's). */
+  newWords: Float32Array;
 };
 
 export type MemorizationForecast = {
@@ -329,6 +331,7 @@ function simulateRun(shared: Shared, random: () => number): MemorizationRun {
   }));
   const diff = new Float64Array(horizon + 1);
   const minutes = new Float32Array(horizon);
+  const newWords = new Float32Array(horizon);
   let realLeft = Math.max(0, input.goalNotStarted);
   let simulatedLeft = shared.newSimulated;
   let carry = 0;
@@ -338,41 +341,11 @@ function simulateRun(shared: Shared, random: () => number): MemorizationRun {
   for (let i = 0; i < horizon; i++) {
     const end = dayEnds[i];
     const dayBudget = Math.max(0, i === 0 ? budget - input.answeredToday : budget);
-    const due = words
-      .filter((w) => w.progress.due.getTime() < end)
-      .sort((a, b) => a.progress.due.getTime() - b.progress.due.getTime());
-    const each = due.map((w) => w.weight * dueCardAnswers(w.progress, retention));
-    const goalDemand = each.reduce((sum, a) => sum + a, 0);
+    const { due, each, goalDemand } = dueOn(shared, words, i);
     const otherDemand = otherBacklog + (input.otherAnswers[i] ?? 0);
 
     // Today's new words, decided before studying (reviews come first).
-    let newReal = 0;
-    if (realLeft > 0) {
-      if (input.newWords.kind === 'ownPace') {
-        const upcoming = new Array<number>(LOOKAHEAD_DAYS).fill(0);
-        for (const w of words) {
-          const t = w.progress.due.getTime();
-          if (t < end) continue;
-          const k = dayIndex(dayEnds, t) - i - 1;
-          if (k < LOOKAHEAD_DAYS) upcoming[k] += w.weight * dueCardAnswers(w.progress, retention);
-        }
-        for (let k = 0; k < LOOKAHEAD_DAYS; k++) upcoming[k] += input.otherAnswers[i + 1 + k] ?? 0;
-        newReal = newWordsThatFit({
-          budget,
-          answeredToday: i === 0 ? input.answeredToday : 0,
-          dueToday: goalDemand + otherDemand,
-          upcoming,
-          firstDayAnswers: pace.answersPerNewCard,
-          laterAnswers: laterAnswersOn(shared, i),
-          wordsLeft: realLeft,
-        });
-      } else {
-        const daysLeft = Math.max(1, (shared.lastNewIndex ?? 0) - i + 1);
-        const spread = Math.ceil(realLeft / daysLeft);
-        const room = Math.max(0, dayBudget - goalDemand - otherDemand);
-        newReal = Math.min(realLeft, spread, Math.floor(room / pace.answersPerNewCard));
-      }
-    }
+    const newReal = newWordsOn(shared, words, i, realLeft, goalDemand + otherDemand);
 
     // Reviews share the time left, most overdue first; the rest wait.
     const room = Math.max(0, dayBudget - newReal * pace.answersPerNewCard);
@@ -429,6 +402,7 @@ function simulateRun(shared: Shared, random: () => number): MemorizationRun {
       if (realLeft === 0) allStarted = i;
     }
 
+    newWords[i] = newReal;
     minutes[i] =
       ((otherDone + goalAnswers + newReal * pace.answersPerNewCard) * pace.secondsPerAnswer) / 60;
   }
@@ -445,7 +419,79 @@ function simulateRun(shared: Shared, random: () => number): MemorizationRun {
     const day = coverage.findIndex((c) => c >= target - 1e-6);
     return day === -1 ? null : day;
   });
-  return { coverage, reached, allStarted, minutes };
+  return { coverage, reached, allStarted, minutes, newWords };
+}
+
+/** The goal's words due on day `i`, most overdue first, and the answers each will need. */
+function dueOn(shared: Shared, words: readonly Word[], i: number) {
+  const { retention } = shared.input;
+  const end = shared.dayEnds[i];
+  const due = words
+    .filter((w) => w.progress.due.getTime() < end)
+    .sort((a, b) => a.progress.due.getTime() - b.progress.due.getTime());
+  const each = due.map((w) => w.weight * dueCardAnswers(w.progress, retention));
+  return { due, each, goalDemand: each.reduce((sum, a) => sum + a, 0) };
+}
+
+/**
+ * A day's new words: the one rule a plan's new words follow, for every simulated day and for
+ * Today (`todayNewWords`), so what was simulated is what is studied (P3). Decided before
+ * studying, reviews first: own pace starts what fits now and later (`newWordsThatFit`); a spread
+ * starts an even share of the words left on each day to its last day, as far as the time left
+ * after the day's reviews allows (all that fit once that day has passed).
+ */
+function newWordsOn(
+  shared: Shared,
+  words: readonly Word[],
+  i: number,
+  wordsLeft: number,
+  dueToday: number,
+): number {
+  if (wordsLeft <= 0) return 0;
+  const { input, budget, dayEnds } = shared;
+  const { retention, pace } = input;
+  const answeredToday = i === 0 ? input.answeredToday : 0;
+  if (input.newWords.kind === 'ownPace') {
+    const end = dayEnds[i];
+    const upcoming = new Array<number>(LOOKAHEAD_DAYS).fill(0);
+    for (const w of words) {
+      const t = w.progress.due.getTime();
+      if (t < end) continue;
+      const k = dayIndex(dayEnds, t) - i - 1;
+      if (k < LOOKAHEAD_DAYS) upcoming[k] += w.weight * dueCardAnswers(w.progress, retention);
+    }
+    for (let k = 0; k < LOOKAHEAD_DAYS; k++) upcoming[k] += input.otherAnswers[i + 1 + k] ?? 0;
+    return newWordsThatFit({
+      budget,
+      answeredToday,
+      dueToday,
+      upcoming,
+      firstDayAnswers: pace.answersPerNewCard,
+      laterAnswers: laterAnswersOn(shared, i),
+      wordsLeft,
+    });
+  }
+  const daysLeft = Math.max(1, (shared.lastNewIndex ?? 0) - i + 1);
+  const spread = Math.ceil(wordsLeft / daysLeft);
+  const room = Math.max(0, budget - answeredToday - dueToday);
+  return Math.min(wordsLeft, spread, Math.floor(room / pace.answersPerNewCard));
+}
+
+/**
+ * Today's new words for a plan (how many more to start today): the first day of its forecast,
+ * decided by the same rule as every simulated day. Today's list uses it, so a saved plan runs
+ * what the forecast simulated. No randomness: a day's new words are decided before its answers.
+ */
+export function todayNewWords(input: MemorizationInput): number {
+  const shared = prepare({ ...input, horizon: Math.max(1, input.horizon) });
+  const words: Word[] = shared.started.map((progress) => ({
+    progress,
+    weight: shared.startedWeight,
+    since: 0,
+  }));
+  const { goalDemand } = dueOn(shared, words, 0);
+  const otherDemand = input.otherOverdue + (input.otherAnswers[0] ?? 0);
+  return newWordsOn(shared, words, 0, Math.max(0, input.goalNotStarted), goalDemand + otherDemand);
 }
 
 // ---- Runs -----------------------------------------------------------------------------------

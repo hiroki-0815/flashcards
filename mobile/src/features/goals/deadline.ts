@@ -83,6 +83,11 @@ export type DeadlineInput = {
    * the learner has said the day and the time can't change: the words come first.
    */
   offerFewerWords?: boolean;
+  /**
+   * A saved goal's rule (P3): judged as it is (Today runs it), not chosen again. Left out: the
+   * gentlest spread that works best is chosen (and saved with the goal).
+   */
+  newWords?: NewWordRule;
 };
 
 const likelihoodOf = (chance: number): Likelihood =>
@@ -108,10 +113,10 @@ export async function checkDeadline(
   // The plan: new words spread to leave consolidation time. The gentlest spread (new words over
   // the first four fifths of the days) unless starting them sooner holds the target more often.
   const gentle: NewWordRule = { kind: 'by', lastNewDay: addDays(today, lastNewIndex(days, 4 / 5)) };
-  let newWords: NewWordRule = gentle;
+  let newWords: NewWordRule = input.newWords ?? gentle;
   let forecast = await at({ newWords });
   if (target === 1 && forecast.sampled) return { estimable: false, deadline, target };
-  if (chanceOf(forecast) < LIKELY_CHANCE) {
+  if (!input.newWords && chanceOf(forecast) < LIKELY_CHANCE) {
     const soonest = await at({ newWords: { kind: 'ownPace' } });
     if (chanceOf(soonest) > chanceOf(forecast)) {
       newWords = { kind: 'ownPace' };

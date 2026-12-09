@@ -3,7 +3,7 @@
 // cards or their progress (FSRS); it only paces new cards and, later, reminders. A goal covers
 // whole folders, or (C8) only some of their words, listed in study_plan_cards: a goal that fits
 // the learner's time when the folders hold more than that.
-import { DEFAULT_TARGET, TARGETS, type Target } from './memorization';
+import { DEFAULT_TARGET, TARGETS, type NewWordRule, type Target } from './memorization';
 import { newId } from '@/db/ids';
 import type { LearningLanguage, PlanScope, PlanStatus } from '@/db/schema';
 import type { Db } from '@/db/types';
@@ -21,6 +21,7 @@ import { scopeFolders, type StudyScope } from '@/features/study/studyScope';
 import { AppError } from '@/lib/errors';
 
 import {
+  daysBetween,
   fromDayKey,
   planGoal,
   toDayKey,
@@ -75,11 +76,20 @@ export type StudyGoal = {
    * null while none can be worked out. Always null for an ordinary goal.
    */
   estimatedFinish: DayKey | null;
-  /** The day the adaptive plan was last worked out (today's new words, the estimate). */
+  /**
+   * How a deadline goal saved since P3 starts its new words: the rule its deadline check
+   * simulated, run by Today through the same code (`todayNewWords`). Null for a deadline goal
+   * saved before (its first-days spread, `planGoal`) and for an adaptive goal (own pace).
+   */
+  newWords: NewWordRule | null;
+  /**
+   * The day the plan's new words (and an adaptive goal's estimate) were last worked out: an
+   * adaptive goal or one with `newWords`.
+   */
   estimatedOn: DayKey | null;
   /** The estimate before its last move, to tell the learner on that day; else null. */
   finishMovedFrom: DayKey | null;
-  /** An adaptive goal's new words for `estimatedOn` (in all, those started that day included). */
+  /** New words for `estimatedOn` (in all, those started that day included): see `estimatedOn`. */
   newWordsToday: number | null;
   /** The highest memory milestone reached (0, 90 or 95; completionService). */
   memoryMilestone: number;
@@ -122,7 +132,36 @@ export type GoalInput = {
   finalCheck?: boolean;
   /** Left out: kept (90% for a new goal). */
   coverageTarget?: Target;
+  /**
+   * A deadline goal's new-word rule: the one its deadline check simulated (`DeadlineCheck.
+   * newWords`), so Today runs what was checked. Left out: kept while the deadline and places
+   * stay the same, else none (the first-days spread of goals saved before P3).
+   */
+  newWords?: NewWordRule;
 };
+
+/**
+ * Whether Today decides the goal's new words with the forecast's own rule (once a day, reviews
+ * first): an adaptive goal (own pace) or a deadline goal saved with its checked rule.
+ */
+export const followsForecast = (goal: Pick<StudyGoal, 'adaptive' | 'newWords'>) =>
+  goal.adaptive || goal.newWords !== null;
+
+/** The goal's new-word rule for the forecast and Today, or null: the first-days spread. */
+export const newWordRuleOf = (
+  goal: Pick<StudyGoal, 'adaptive' | 'newWords'>,
+): NewWordRule | null => (goal.adaptive ? { kind: 'ownPace' } : goal.newWords);
+
+/** A saved rule as read back; anything else (edited by hand) reads as none. */
+function ruleOrNull(value: unknown): NewWordRule | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const rule = value as { kind?: unknown; lastNewDay?: unknown };
+  if (rule.kind === 'ownPace') return { kind: 'ownPace' };
+  if (rule.kind === 'by' && typeof rule.lastNewDay === 'string' && fromDayKey(rule.lastNewDay)) {
+    return { kind: 'by', lastNewDay: rule.lastNewDay };
+  }
+  return null;
+}
 
 /** The target as saved (a whole percent), and back; anything else (edited by hand) reads 90%. */
 const toPercent = (target: Target) => Math.round(target * 100);
@@ -181,6 +220,8 @@ export function toGoal(db: Db, row: PlanRow): StudyGoal | null {
   const adaptive = row.adaptive && row.minutesPerDay !== null;
   const milestoneOn = adaptive ? dayOrNull(row.milestoneOn) : null;
   if (!adaptive && !deadline) return null;
+  const newWords = adaptive ? null : ruleOrNull(row.newWordRule);
+  const daily = adaptive || newWords !== null;
   return {
     id: row.id,
     status: row.status as StudyGoal['status'],
@@ -195,10 +236,11 @@ export function toGoal(db: Db, row: PlanRow): StudyGoal | null {
     milestoneOn,
     // Journeys saved before keep their finish as the estimate.
     estimatedFinish: adaptive ? deadline : null,
-    estimatedOn: adaptive ? dayOrNull(row.estimatedOn) : null,
+    newWords,
+    estimatedOn: daily ? dayOrNull(row.estimatedOn) : null,
     finishMovedFrom: adaptive ? dayOrNull(row.finishMovedFrom) : null,
     newWordsToday:
-      adaptive && row.newWordsToday !== null && row.newWordsToday >= 0 ? row.newWordsToday : null,
+      daily && row.newWordsToday !== null && row.newWordsToday >= 0 ? row.newWordsToday : null,
     memoryMilestone: row.memoryMilestone,
     coverageTarget: fromPercent(row.coverageTarget),
   };
@@ -315,6 +357,7 @@ export function saveGoal(
     // An ordinary goal needs a real deadline, today or later.
     throw new AppError('goal/deadline-past');
   }
+  const newWords = ruleToSave(input, currentGoal, adaptive, today);
   const coverageTarget = input.coverageTarget ?? currentGoal?.coverageTarget ?? DEFAULT_TARGET;
   if (!TARGETS.includes(coverageTarget)) throw new Error(`Invalid target ${coverageTarget}`);
   const reminderTimes = [...new Set(input.reminderTimes ?? [])].sort();
@@ -343,6 +386,7 @@ export function saveGoal(
     finishMovedFrom: null,
     newWordsToday: null,
     coverageTarget: toPercent(coverageTarget),
+    newWordRule: newWords,
     updatedAt: now,
   };
   const id = db.transaction((tx) => {
@@ -378,6 +422,7 @@ export function saveGoal(
       estimatedFinish: adaptive ? input.deadline : null,
       memoryMilestone: currentGoal?.memoryMilestone ?? 0,
       coverageTarget,
+      newWords,
     }
   );
 }
@@ -409,6 +454,39 @@ function paceToSave(
   }
   if (!adaptive && milestoneOn !== null) throw new Error('Only an adaptive goal has a milestone');
   return { adaptive, milestoneOn };
+}
+
+/**
+ * A deadline goal's new-word rule as saved (see GoalInput.newWords). Only a deadline goal has
+ * one, and a spread ends on a real day from today to the deadline.
+ */
+function ruleToSave(
+  input: GoalInput,
+  current: StudyGoal | null,
+  adaptive: boolean,
+  today: DayKey,
+): NewWordRule | null {
+  // Programming errors, not learner input: the coach only saves a rule its check chose.
+  if (adaptive) {
+    if (input.newWords) throw new Error('An adaptive goal has no deadline rule');
+    return null;
+  }
+  if (input.newWords === undefined) {
+    const same =
+      current !== null &&
+      !current.adaptive &&
+      current.deadline === input.deadline &&
+      sameScopes(current.scopes, input.scopes);
+    return same ? current.newWords : null;
+  }
+  const rule = input.newWords;
+  if (rule.kind === 'by') {
+    const day = rule.lastNewDay;
+    if (!fromDayKey(day) || day < today || (input.deadline !== null && day > input.deadline)) {
+      throw new Error(`Invalid last day for new words ${day}`);
+    }
+  }
+  return rule;
 }
 
 const sameScopes = (a: StudyScope[], b: StudyScope[]) => {
@@ -485,7 +563,9 @@ export function getGoalProgress(
     plan:
       goal.deadline === null
         ? adaptiveDayPlan(goal, counts, toDayKey(now))
-        : planGoal(counts, goal.startedOn, goal.deadline, toDayKey(now)),
+        : goal.newWords !== null
+          ? ruleDayPlan(goal, goal.deadline, counts, toDayKey(now))
+          : planGoal(counts, goal.startedOn, goal.deadline, toDayKey(now)),
     wordsInPlaces: goal.words ? countsFor(db, language, goal.scopes, now).total : counts.total,
   };
 }
@@ -502,6 +582,39 @@ function adaptiveDayPlan(goal: StudyGoal, counts: GoalCounts, today: DayKey): Go
     doneToday: counts.startedToday,
     status: counts.notStarted === 0 ? 'all-started' : 'on-track',
   };
+}
+
+/**
+ * A deadline goal with its checked rule: today's new words as decided once a day by the
+ * forecast's rule (0 until worked out for today; see refreshGoalDay), ended after its deadline.
+ * Never "behind": the rule already spreads what is left over the days left.
+ */
+function ruleDayPlan(
+  goal: StudyGoal,
+  deadline: DayKey,
+  counts: GoalCounts,
+  today: DayKey,
+): GoalPlan {
+  const daysLeft = Math.max(0, daysBetween(today, deadline) + 1);
+  const doneToday = counts.startedToday;
+  if (daysLeft === 0) return { daysLeft, dailyNew: 0, doneToday, status: 'ended' };
+  return {
+    daysLeft,
+    dailyNew: goal.estimatedOn === today ? (goal.newWordsToday ?? 0) : 0,
+    doneToday,
+    status: counts.notStarted === 0 ? 'all-started' : 'on-track',
+  };
+}
+
+/**
+ * The goal as the learner edits it next (P3): a journey (an adaptive goal with a chosen day)
+ * becomes a deadline goal keeping its day while that is still ahead, else a flexible goal (no
+ * deadline). Its words stay (saving with the same places keeps them) and so does all progress
+ * (a goal never changes cards or answers). Other goals keep their own deadline or none.
+ */
+export function deadlineOnEdit(goal: StudyGoal, today: DayKey): DayKey | null {
+  if (!goal.adaptive) return goal.deadline;
+  return goal.milestoneOn !== null && goal.milestoneOn >= today ? goal.milestoneOn : null;
 }
 
 /**

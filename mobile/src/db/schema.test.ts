@@ -1143,14 +1143,15 @@ describe('goal completion (0015 allows "completed" in study_plans, 0016 adds mem
     expect(plans).toHaveLength(4);
     await upgradeTestDb(db, before);
     expect(all(db, PLANS)).toEqual(
-      // Later, 0018 marks the adaptive one (a chosen day and minutes) with the 0017 flag, and
-      // 0019 gives every goal the default target (90%).
+      // Later, 0018 marks the adaptive one (a chosen day and minutes) with the 0017 flag, 0019
+      // gives every goal the default target (90%), and 0020 no new-word rule (they keep theirs).
       plans.map((p) => ({
         ...p,
         memory_milestone: 0,
         celebrated_milestone: 0,
         adaptive: p.id === 'adaptive' ? 1 : 0,
         coverage_target: 90,
+        new_word_rule: null,
       })),
     );
   });
@@ -1386,11 +1387,12 @@ describe('"At my own pace" (0017 adds study_plans.adaptive, 0018 marks earlier a
     expect(plans).toHaveLength(6);
     await upgradeTestDb(db, before);
     expect(all(db, PLANS)).toEqual(
-      // 0019 later gives every goal the default target (90%).
+      // 0019 later gives every goal the default target (90%); 0020 no new-word rule.
       plans.map((p) => ({
         ...p,
         adaptive: ADAPTIVE.has(p.id as string) ? 1 : 0,
         coverage_target: 90,
+        new_word_rule: null,
       })),
     );
   });
@@ -1493,7 +1495,8 @@ describe('memorization target (0019 adds study_plans.coverage_target)', () => {
     expect(plans).toHaveLength(3);
     await upgradeTestDb(db, before);
     expect(all(db, 'SELECT * FROM study_plans ORDER BY id')).toEqual(
-      plans.map((p) => ({ ...p, coverage_target: 90 })),
+      // 0020 later: no new-word rule (each keeps the one it had).
+      plans.map((p) => ({ ...p, coverage_target: 90, new_word_rule: null })),
     );
   });
 
@@ -1503,5 +1506,136 @@ describe('memorization target (0019 adds study_plans.coverage_target)', () => {
     const was = read();
     await upgradeTestDb(db, before);
     expect(read()).toEqual(was);
+  });
+});
+
+describe('new-word rule (0020 adds study_plans.new_word_rule)', () => {
+  /** A phone in use just before 0020: goals of every kind, with their words and progress. */
+  async function populatedBefore0020() {
+    const before = readJournal().findIndex((e) => e.tag.startsWith('0020_'));
+    expect(before).toBeGreaterThan(0);
+    const db = await createTestDb(before);
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1');
+    db.prepare(
+      `INSERT INTO review_states (card_id, due, stability, difficulty, scheduled_days, learning_steps, reps, lapses, state, last_review, updated_at)
+       VALUES ('c1', ?, 30.5, 4.2, 30, 0, 6, 1, 2, ?, ?)`,
+    ).run(NOW + 30 * 86_400_000, NOW, NOW);
+    db.prepare(
+      `INSERT INTO review_logs (id, card_id, rating, state_before, due_before, stability, difficulty, scheduled_days, reviewed_at, created_at, updated_at)
+       VALUES ('l1', 'c1', 3, 2, ?, 30.5, 4.2, 30, ?, ?, ?)`,
+    ).run(NOW - 86_400_000, NOW, NOW, NOW);
+    const plan = db.prepare(
+      `INSERT INTO study_plans (id, language, status, scope, deadline, started_on, minutes_per_day,
+         reminder_times, final_check, adaptive, milestone_on, estimated_on, new_words_today,
+         memory_milestone, celebrated_milestone, coverage_target, ended_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'folders', ?, '2026-12-01', ?, '["07:30"]', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    plan.run(
+      'ordinary',
+      'ja',
+      'active',
+      '2026-12-20',
+      15,
+      0,
+      null,
+      null,
+      null,
+      0,
+      0,
+      95,
+      null,
+      NOW,
+      NOW,
+    );
+    plan.run(
+      'journey',
+      'en',
+      'paused',
+      '2027-01-10',
+      10,
+      1,
+      '2026-12-24',
+      '2026-12-08',
+      4,
+      90,
+      90,
+      90,
+      null,
+      NOW,
+      NOW,
+    );
+    plan.run(
+      'done',
+      'ja',
+      'completed',
+      '2026-11-30',
+      20,
+      0,
+      null,
+      null,
+      null,
+      100,
+      100,
+      100,
+      NOW,
+      NOW,
+      NOW,
+    );
+    db.prepare(
+      `INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at)
+       VALUES ('t1', 'ordinary', 'folder', 'f1', ?, ?)`,
+    ).run(NOW, NOW);
+    db.prepare(
+      `INSERT INTO study_plan_cards (id, plan_id, card_id, created_at, updated_at)
+       VALUES ('w1', 'journey', 'c1', ?, ?)`,
+    ).run(NOW, NOW);
+    return { db, before };
+  }
+  const all = (db: DatabaseSync, sql: string) => db.prepare(sql).all();
+
+  test('no goal gets a rule (each keeps the one it had); every other value is kept', async () => {
+    const { db, before } = await populatedBefore0020();
+    const plans = all(db, 'SELECT * FROM study_plans ORDER BY id') as Record<string, unknown>[];
+    expect(plans).toHaveLength(3);
+    await upgradeTestDb(db, before);
+    expect(all(db, 'SELECT * FROM study_plans ORDER BY id')).toEqual(
+      plans.map((p) => ({ ...p, new_word_rule: null })),
+    );
+  });
+
+  test('vocabulary, folders, progress, answer history, goal places and goal words are untouched', async () => {
+    const { db, before } = await populatedBefore0020();
+    const tables = [
+      'folders',
+      'cards',
+      'review_states',
+      'review_logs',
+      'study_plan_targets',
+      'study_plan_cards',
+    ];
+    const read = () => tables.map((t) => all(db, `SELECT * FROM ${t} ORDER BY rowid`));
+    const was = read();
+    expect(was.every((rows) => rows.length > 0)).toBe(true);
+    await upgradeTestDb(db, before);
+    expect(read()).toEqual(was);
+    expect(all(db, 'PRAGMA foreign_key_check')).toEqual([]);
+  });
+
+  test('an upgraded phone and a fresh install end with the same study_plans table', async () => {
+    const { db: upgraded, before } = await populatedBefore0020();
+    await upgradeTestDb(upgraded, before);
+    const fresh = await createTestDb();
+    const columns = (db: DatabaseSync) => all(db, 'PRAGMA table_info(study_plans)');
+    expect(columns(upgraded)).toEqual(columns(fresh));
+    // Optional: a goal without a rule is allowed, and nothing is filled in by default.
+    expect(columns(fresh)).toContainEqual(
+      expect.objectContaining({
+        name: 'new_word_rule',
+        type: 'TEXT',
+        notnull: 0,
+        dflt_value: null,
+      }),
+    );
   });
 });

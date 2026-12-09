@@ -13,8 +13,17 @@ import type { StudyScope } from '@/features/study/studyScope';
 import type { AdaptiveForecast } from './adaptivePlan';
 import { addDays, fromDayKey, toDayKey, type DayKey } from './goalPlan';
 import { updatePlan } from './goalRepository';
-import { cardsOf, countsForGoal, getGoal, goalCards, type StudyGoal } from './goalService';
+import {
+  cardsOf,
+  countsForGoal,
+  getGoal,
+  goalCards,
+  newWordRuleOf,
+  type StudyGoal,
+} from './goalService';
 import { finishMoves, wordsStartedBy } from './journey';
+import { todayNewWords } from './memorization';
+import { memorizationInput } from './memorizationService';
 import {
   checkGoal,
   forecastAdaptiveGoal,
@@ -102,12 +111,11 @@ export function planOwnPace(
 export type FinishMove = { from: DayKey; to: DayKey };
 
 /**
- * Works out the active adaptive goal's day, once a day (the first time today's list is read):
- * today's new words, fixed for the rest of the day (across sessions and restarts; words
- * already started today count toward them), and the estimate, moved when it is at least
- * 2 days off, earlier or later. Not again the same day, so nothing changes mid-session;
- * again after midnight, a change of day by time zone, or a saved change to the goal. The
- * chosen day, the words, the minutes and all progress stay. Returns the move, or null.
+ * Today's new words for a goal that follows the forecast (an adaptive goal, or a deadline goal
+ * saved with its checked rule), worked out once a day and then fixed: the forecast's own first
+ * day (`todayNewWords`, the same code every simulated day runs), so what was simulated and
+ * approved is what Today asks. An adaptive goal's estimate is moved too; returns the move to
+ * tell the learner, or null.
  */
 export function refreshAdaptiveDay(
   db: Db,
@@ -115,17 +123,30 @@ export function refreshAdaptiveDay(
   now: Date = new Date(),
 ): FinishMove | null {
   const goal = getGoal(db, language);
-  if (goal?.status !== 'active' || !goal.adaptive || goal.minutesPerDay === null) return null;
+  if (goal?.status !== 'active') return null;
+  const rule = newWordRuleOf(goal);
+  if (rule === null || (goal.adaptive && goal.minutesPerDay === null)) return null;
   const today = toDayKey(now);
   if (goal.estimatedOn === today && goal.newWordsToday !== null) return null;
   const counts = countsForGoal(db, language, goal, now);
+  const input = memorizationInput(
+    db,
+    language,
+    { scopes: goal.scopes, words: goal.words, minutesPerDay: goal.minutesPerDay },
+    now,
+    rule,
+  );
+  const newWordsToday = counts.startedToday + todayNewWords(input);
+  if (!goal.adaptive) {
+    updatePlan(db, goal.id, { estimatedOn: today, newWordsToday, updatedAt: now });
+    return null;
+  }
   const forecast = forecastAdaptiveGoal(
     db,
     language,
-    { ...goal, minutesPerDay: goal.minutesPerDay },
+    { ...goal, minutesPerDay: goal.minutesPerDay! },
     now,
   );
-  const newWordsToday = counts.startedToday + (forecast.days[0]?.newWords ?? 0);
   // Every word introduced: the estimate stays the day it happened (no later than today).
   const next =
     counts.notStarted === 0

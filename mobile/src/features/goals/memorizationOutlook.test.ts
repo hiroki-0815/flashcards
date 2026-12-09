@@ -40,6 +40,7 @@ function forecast(
         reached: [day, day, day],
         allStarted: opts.startedOn ? opts.startedOn(r) : 0,
         minutes: Float32Array.from({ length: horizon }, (_, i) => opts.minutes?.(i) ?? 5),
+        newWords: new Float32Array(horizon),
       };
     }),
   };

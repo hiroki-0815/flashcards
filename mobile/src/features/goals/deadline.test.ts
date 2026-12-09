@@ -69,7 +69,13 @@ function madeUp(
         const i = coverage.findIndex((c) => c >= t - 1e-6);
         return i < 0 ? null : i;
       });
-      return { coverage, reached, allStarted: 0, minutes: new Float32Array(horizon) };
+      return {
+        coverage,
+        reached,
+        allStarted: 0,
+        minutes: new Float32Array(horizon),
+        newWords: new Float32Array(horizon),
+      };
     }),
   };
 }
@@ -329,6 +335,19 @@ describe('how new words are spread before a deadline', () => {
       lastNewDay: addDays(TODAY, 15),
     });
     expect((await plan(bySpread(0.7, 0.72, 0.8))).newWords).toEqual({ kind: 'ownPace' });
+  });
+
+  test("a saved goal's rule is judged as it is, never chosen again (Today runs it)", async () => {
+    // Starting sooner would hold it in more runs, but the goal was saved with the gentle spread.
+    const saved = { kind: 'by' as const, lastNewDay: addDays(TODAY, 24) };
+    const check = estimable(
+      await checkDeadline(
+        { base: base(), deadline: addDays(TODAY, 30), target: 0.9, newWords: saved },
+        bySpread(0.7, 0.8, 1),
+      ),
+    );
+    expect(check.newWords).toEqual(saved);
+    expect(check.likelihood).toBe('unlikely');
   });
 
   test('the gentle spread when starting sooner does not help', async () => {

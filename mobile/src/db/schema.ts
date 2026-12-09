@@ -276,6 +276,13 @@ export const studyPlans = sqliteTable(
     // 90, 95 or 100; 90 for goals made before). What a deadline is judged on and the
     // outlook shows; not FSRS's desired recall (app_settings). Checked in code.
     coverageTarget: integer('coverage_target').notNull().default(90),
+    // How a deadline goal saved since P3 starts its new words: the rule its deadline check
+    // simulated ({"kind":"by","lastNewDay":"YYYY-MM-DD"} or {"kind":"ownPace"}), which Today
+    // then runs (the same code as the forecast). Null: a deadline goal saved before (it keeps
+    // its first-days spread, goalPlan.ts) or a flexible goal (own pace). Checked in code.
+    newWordRule: text('new_word_rule', { mode: 'json' }).$type<
+      { kind: 'ownPace' } | { kind: 'by'; lastNewDay: string }
+    >(),
     celebratedMilestone: integer('celebrated_milestone').notNull().default(0),
     // When the plan ended, was cancelled or was completed.
     endedAt: integer('ended_at', { mode: 'timestamp_ms' }),

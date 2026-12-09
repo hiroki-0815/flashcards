@@ -18,8 +18,9 @@ export function getTopUpCardIds(
   now: Date = new Date(),
 ): string[] {
   const goal = getGoal(db, language);
-  // An adaptive goal has no deadline to bring reviews forward for.
-  if (goal?.status !== 'active' || goal.deadline === null) return [];
+  // An adaptive goal has no deadline to bring reviews forward for. A goal saved with its checked
+  // rule runs exactly what was simulated, which has no reviews brought forward.
+  if (goal?.status !== 'active' || goal.deadline === null || goal.newWords !== null) return [];
   const { deadline } = goal;
   const daysLeft = daysBetween(toDayKey(now), deadline) + 1;
   if (daysLeft < 1 || daysLeft > TOP_UP_DAYS) return [];

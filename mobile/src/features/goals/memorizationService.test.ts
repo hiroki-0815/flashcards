@@ -284,3 +284,25 @@ test('a plan for a folder of words: a recommended time and a date, nothing about
   expect(withDay.deadline?.deadline).toBe(addDays(today, 90));
   expect(withDay.deadline?.beforeEarliest).toBe(false);
 });
+
+test("a saved deadline goal's outlook simulates its own rule (what Today runs), not a new choice", async () => {
+  const station = createFolder(db, '駅', T0);
+  addCards(30, station.id);
+  const goal = {
+    scopes: [{ kind: 'folder' as const, folderId: station.id }],
+    minutesPerDay: 30,
+    deadline: addDays(today, 30),
+  };
+  // Saved with a spread ending on day 12: every word started in the last days before it (an
+  // even share a day, ample time). None the check would choose ends there: as soon as they fit
+  // (day 0–1), halfway (day 14), four fifths (day 23).
+  const saved = await goalOutlook(
+    db,
+    'ja',
+    { ...goal, newWords: { kind: 'by', lastNewDay: addDays(today, 12) } },
+    0.9,
+    { now: T0, cache: createForecastCache() },
+  );
+  const { likely } = saved.firstLearning!;
+  expect(likely >= addDays(today, 10) && likely <= addDays(today, 12)).toBe(true);
+});

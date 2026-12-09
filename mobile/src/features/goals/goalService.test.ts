@@ -81,6 +81,7 @@ test('a saved goal is read back, starting today', () => {
     estimatedFinish: null,
     estimatedOn: null,
     finishMovedFrom: null,
+    newWords: null, // saved without a checked rule: the first-days spread
     newWordsToday: null,
     memoryMilestone: 0,
     coverageTarget: 0.9, // the default target

@@ -140,12 +140,13 @@ export function checkGoalDeadline(
  * What the screens show for a goal (saved or being planned): when `target` of its words is
  * likely memorized at its daily time and, with a deadline, whether that day works and what
  * else would. The forecast follows the plan the deadline check chose (new words spread before
- * the day); without a deadline, new words start as they fit.
+ * the day), or a saved goal's own rule (what Today runs); without a deadline, new words start
+ * as they fit.
  */
 export async function goalOutlook(
   db: Db,
   language: LearningLanguage,
-  goal: MemorizationGoal & { deadline: DayKey | null },
+  goal: MemorizationGoal & { deadline: DayKey | null; newWords?: NewWordRule | null },
   target: Target,
   options: ForecastOptions = {},
 ): Promise<Outlook> {
@@ -157,7 +158,10 @@ export async function goalOutlook(
   // A day already past has nothing left to judge (the goal has ended).
   const check =
     goal.deadline && goal.deadline >= toDayKey(now)
-      ? await checkDeadline({ base: input, deadline: goal.deadline, target }, simulate)
+      ? await checkDeadline(
+          { base: input, deadline: goal.deadline, target, newWords: goal.newWords ?? undefined },
+          simulate,
+        )
       : null;
   const newWords = check?.estimable ? check.newWords : input.newWords;
   const forecast = await simulate({ ...input, newWords });

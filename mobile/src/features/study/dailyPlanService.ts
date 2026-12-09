@@ -9,7 +9,7 @@ import {
   getGoalProgress,
   goalCards,
   goalShapesToday,
-  isAdaptive,
+  followsForecast,
 } from '@/features/goals/goalService';
 import { checkGoalCompletion } from '@/features/goals/completionService';
 import { refreshAdaptiveDay } from '@/features/goals/journeyService';
@@ -102,7 +102,8 @@ export function getTodayPlan(
         newLeft * pace.answersPerNewCard;
       input = {
         ...input,
-        reviewBudget: isAdaptive(goal)
+        // Reviews first when the goal follows the forecast (as it was simulated).
+        reviewBudget: followsForecast(goal)
           ? adaptiveReviewBudget(input, answersLeft, getDesiredRetention(db))
           : Math.floor(answersLeft),
       };

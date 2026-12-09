@@ -1,0 +1,1 @@
+ALTER TABLE `study_plans` ADD `new_word_rule` text;

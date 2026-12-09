@@ -14,7 +14,7 @@ import { now } from '@/lib/clock';
 import { latestOnly } from './forecastCache';
 import type { DayKey } from './goalPlan';
 import type { GoalProgress } from './goalService';
-import { ForecastCancelled, type Target } from './memorization';
+import { ForecastCancelled, type NewWordRule, type Target } from './memorization';
 import type { Outlook } from './memorizationOutlook';
 import { goalOutlook } from './memorizationService';
 
@@ -26,6 +26,8 @@ export type OutlookRequest = {
   /** The day to judge (an ordinary goal's deadline); null for a goal without one. */
   deadline: DayKey | null;
   target: Target;
+  /** A saved deadline goal's rule (Today runs it), or left out: the check chooses one. */
+  newWords?: NewWordRule | null;
 };
 
 export type OutlookState =
@@ -123,6 +125,7 @@ export function useSavedGoalOutlook(progress: GoalProgress | null): OutlookState
           // An adaptive goal has no deadline to judge (its date is an estimate).
           deadline: goal.adaptive ? null : goal.deadline,
           target: goal.coverageTarget,
+          newWords: goal.newWords,
         }
       : null,
   );
