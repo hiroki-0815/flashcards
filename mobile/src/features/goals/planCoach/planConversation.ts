@@ -1,0 +1,1143 @@
+// Study Coach, words first (P4): the planning conversation's state and rules. Pure: no React, no
+// database, no timers. The learner picks the words; the coach shows the plan the engine worked
+// out (`memorizationPlan`: the recommended daily time and when the target is likely memorized)
+// and the learner accepts it or adjusts the time; a deadline only when they ask for one.
+//
+// Every number the coach says comes from a plan result for the exact request it describes:
+// while a plan is being worked out the coach says nothing about it (`pending`; the screen shows
+// what it is working on), and a result for an earlier request is never shown for a later one.
+// The kind of recommendation (efficient, routine, a usual learner's) stays internal: it only
+// chooses the words the coach uses.
+import type { CoachTopic, NotReadReason, Preference } from '../coach/coachState';
+import { isSendFailure } from '../coach/coachState';
+import { daysBetween, type DayKey } from '../goalPlan';
+import { DEFAULT_MAX_WORDS, DEFAULT_TARGET, type DayRange, type Target } from '../memorization';
+import {
+  NEAR_SHARE,
+  PLAN_MINUTES,
+  type MemorizationPlan,
+  type PlanExplanation,
+} from '../memorizationPlan';
+import { wordsForTarget } from '../memorizationOutlook';
+
+const LONGEST = PLAN_MINUTES[PLAN_MINUTES.length - 1];
+const SHORTEST = PLAN_MINUTES[0];
+
+export type Confidence = 'personal' | 'provisional';
+/** A plan from the engine, with how far the forecast is the learner's own. */
+export type PlanResult = { plan: MemorizationPlan; confidence: Confidence };
+
+/** What a plan is worked out for. `minutes` null: the engine recommends the daily time. */
+export type PlanRequest = {
+  placeIds: string[];
+  minutes: number | null;
+  deadline: DayKey | null;
+  target: Target;
+};
+export const requestKey = (r: PlanRequest) =>
+  JSON.stringify([[...r.placeIds].sort(), r.minutes, r.deadline, r.target]);
+
+/** The chosen words, as the coach describes them. */
+export type Selection = { name: string; words: number; notStarted: number };
+
+/** What the learner decided so far. */
+export type Draft = {
+  placeIds: string[] | null;
+  /** The learner's daily time; null: the recommendation. */
+  minutes: number | null;
+  /** Only when the learner asked for one. */
+  deadline: DayKey | null;
+  /** null: not asked yet; []: none. */
+  reminderTimes: string[] | null;
+  target: Target;
+};
+
+/** A line the coach says: a template (planCoach.*) and its values; dates are day keys. */
+export type Line = { key: string; params?: Record<string, string | number> };
+/** Values that are days (shown in the app's date format). */
+export const DATE_PARAMS = ['date', 'late', 'earliest', 'day'];
+
+/** A daily time with what it means for the same words (each from its own plan). */
+export type TimeOption = { minutes: number; reached: DayRange | null };
+
+/** What the coach offers after the plan. */
+export type ProposalOption =
+  | { kind: 'accept'; minutes: number; deadline: DayKey | null }
+  | { kind: 'recommended'; minutes: number }
+  | { kind: 'lessTime' }
+  | { kind: 'sooner' }
+  | { kind: 'deadline' }
+  | { kind: 'moreMinutes'; minutes: number }
+  | { kind: 'laterDay'; day: DayKey }
+  | { kind: 'noDeadline' };
+
+export type Ask =
+  | { kind: 'places' }
+  | { kind: 'addCards' }
+  | { kind: 'proposal'; options: ProposalOption[] }
+  | { kind: 'times'; options: TimeOption[]; current: number }
+  | { kind: 'deadline' }
+  | { kind: 'reminders' }
+  | { kind: 'card' }
+  | { kind: 'whatIf'; draft: Draft; resume: Ask }
+  | { kind: 'restart'; resume: Ask | null }
+  /** The plan couldn't be worked out (an unexpected error): try again. */
+  | { kind: 'retry' }
+  | { kind: 'saved' };
+
+/** What the learner said: typed text, or a tap shown as its label. */
+export type Said =
+  | { kind: 'text'; text: string }
+  | { kind: 'places'; placeIds: string[] }
+  | { kind: 'minutes'; minutes: number }
+  | { kind: 'deadline'; day: DayKey }
+  | { kind: 'reminders'; times: string[] }
+  | { kind: 'target'; target: Target }
+  /** "Use 20 min a day" (with the deadline, if any). */
+  | { kind: 'accept'; minutes: number; deadline: DayKey | null }
+  | {
+      kind: 'choice';
+      choice:
+        | 'start'
+        | 'recommended'
+        | 'lessTime'
+        | 'sooner'
+        | 'deadline'
+        | 'noDeadline'
+        | 'changeTime'
+        | 'changeReminders'
+        | 'whatIfYes'
+        | 'whatIfNo'
+        | 'restartYes'
+        | 'restartNo'
+        | 'retry';
+    };
+
+export type Entry =
+  | { id: number; from: 'coach'; lines: Line[]; ask: Ask | null }
+  | { id: number; from: 'learner'; said: Said };
+
+/** How the coach goes on once the plans it needs are worked out. */
+type Then =
+  /** The plan for the draft (after a change: what changed, compared with `previous`). */
+  | { kind: 'plan'; change: Change; previous: PlanResult | null }
+  /** Daily times shorter or longer than the plan's, each with its date. */
+  | { kind: 'times'; direction: 'less' | 'more' | 'any' }
+  /** Finishing sooner when more time doesn't help: why. */
+  | { kind: 'why' }
+  /** A typed question with values: what it would mean, then "Change it?". */
+  | { kind: 'whatIf'; draft: Draft; resume: Ask; clarify: boolean }
+  /** A question about when: the plan's dates again. */
+  | { kind: 'finish'; resume: Ask };
+type Change = 'first' | 'minutes' | 'deadline' | 'noDeadline' | 'target' | 'recommended' | 'back';
+
+export type Pending = {
+  /** Plans needed, in order. */
+  requests: PlanRequest[];
+  /** An explanation needed (for this plan). */
+  explain: PlanRequest | null;
+  then: Then;
+  /** What the screen says meanwhile (a template). */
+  working: Line;
+};
+
+export type ConversationState = {
+  today: DayKey;
+  /** The learner's FSRS desired recall (Settings), in percent: for questions about reviews. */
+  retention: number;
+  draft: Draft;
+  selection: Selection | null;
+  /** choosing: words not picked yet; proposing: the plan offered; reviewing: accepted. */
+  stage: 'choosing' | 'proposing' | 'reviewing' | 'saved';
+  entries: Entry[];
+  pending: Pending | null;
+  /** Every plan worked out so far, by request (the engine's cache keeps the simulations). */
+  plans: Record<string, PlanResult>;
+  explanations: Record<string, PlanExplanation>;
+  /** Plans that couldn't be worked out. */
+  failed: string[];
+  /** One-off notes already said (not repeated). */
+  told: string[];
+  /** Kept from the AI for the whole conversation. */
+  preferences: Preference[];
+  /** Earlier drafts, for "go back". */
+  past: Draft[];
+  nextId: number;
+};
+
+export type Event =
+  | { type: 'start'; cards: number }
+  | { type: 'places'; placeIds: string[]; selection: Selection }
+  | { type: 'accept' }
+  | { type: 'recommended'; text?: string }
+  | { type: 'lessTime'; text?: string }
+  | { type: 'sooner'; text?: string }
+  | { type: 'changeTime' }
+  | { type: 'askDeadline'; text?: string }
+  | { type: 'askReminders'; text?: string }
+  | { type: 'minutes'; minutes: number; text?: string }
+  | { type: 'deadline'; day: DayKey; text?: string }
+  | { type: 'noDeadline'; text?: string }
+  | { type: 'reminders'; times: string[]; text?: string }
+  | { type: 'target'; target: Target }
+  /** Several values typed at once ("20 min, by 12/20"). */
+  | {
+      type: 'values';
+      text: string;
+      minutes?: number | null;
+      deadline?: DayKey | null;
+      reminderTimes?: string[];
+    }
+  | { type: 'planned'; request: PlanRequest; result: PlanResult }
+  | { type: 'explained'; request: PlanRequest; explanation: PlanExplanation }
+  | { type: 'planFailed'; request: PlanRequest }
+  | { type: 'retry' }
+  | {
+      type: 'whatIf';
+      text: string;
+      minutes?: number | null;
+      deadline?: DayKey | null;
+      clarify: boolean;
+    }
+  | { type: 'whatIfYes' }
+  | { type: 'whatIfNo' }
+  | { type: 'question'; topic: CoachTopic; text: string }
+  | { type: 'back'; text: string }
+  | { type: 'restartAsk'; text?: string }
+  | { type: 'restart' }
+  | { type: 'restartCancel' }
+  /** The AI's words only (it asks something back); nothing changes. */
+  | { type: 'say'; text: string }
+  | { type: 'notUnderstood'; text: string | null; reason: NotReadReason }
+  | { type: 'confirmed'; today: { newWords: number; reviews: number; minutes: number } };
+
+/** The AI's reply opens the coach's next message; `remember` is kept. */
+export type Notes = { reply?: string | null; remember?: Preference[] };
+
+export function initialState(today: DayKey, retention: number): ConversationState {
+  return {
+    today,
+    retention,
+    draft: {
+      placeIds: null,
+      minutes: null,
+      deadline: null,
+      reminderTimes: null,
+      target: DEFAULT_TARGET,
+    },
+    selection: null,
+    stage: 'choosing',
+    entries: [],
+    pending: null,
+    plans: {},
+    explanations: {},
+    failed: [],
+    told: [],
+    preferences: [],
+    past: [],
+    nextId: 1,
+  };
+}
+
+// ---- Reading the state ----------------------------------------------------------------------
+
+export const requestOf = (draft: Draft): PlanRequest | null =>
+  draft.placeIds
+    ? {
+        placeIds: draft.placeIds,
+        minutes: draft.minutes,
+        deadline: draft.deadline,
+        target: draft.target,
+      }
+    : null;
+
+/** The plan for the draft as it is now, or null while it is being worked out. */
+export function currentPlan(state: ConversationState): PlanResult | null {
+  const request = requestOf(state.draft);
+  return request ? (state.plans[requestKey(request)] ?? null) : null;
+}
+
+/** What the coach is waiting for the learner to do: the latest message's options. */
+export function currentAsk(state: ConversationState): Ask | null {
+  if (state.pending) return null;
+  const last = state.entries[state.entries.length - 1];
+  return last?.from === 'coach' ? last.ask : null;
+}
+
+/** The next thing to work out, or null: a plan, or an explanation of one. */
+export function nextWork(
+  state: ConversationState,
+): { kind: 'plan'; request: PlanRequest } | { kind: 'explain'; request: PlanRequest } | null {
+  const { pending } = state;
+  if (!pending) return null;
+  const missing = pending.requests.find(
+    (r) => !(requestKey(r) in state.plans) && !state.failed.includes(requestKey(r)),
+  );
+  if (missing) return { kind: 'plan', request: missing };
+  if (pending.explain && !(requestKey(pending.explain) in state.explanations)) {
+    return { kind: 'explain', request: pending.explain };
+  }
+  return null;
+}
+
+/** The goal to save: only once the plan for the draft is known. */
+export function goalToSave(state: ConversationState) {
+  const result = currentPlan(state);
+  const { draft } = state;
+  if (!result || !draft.placeIds) return null;
+  const { plan } = result;
+  const check = plan.deadline;
+  return {
+    placeIds: draft.placeIds,
+    minutes: plan.minutes,
+    target: draft.target,
+    reminderTimes: draft.reminderTimes ?? [],
+    // A deadline goal keeps the spread its check simulated (what Today then runs); a flexible
+    // goal starts new words as they fit, as its plan was simulated.
+    deadline:
+      draft.deadline === null
+        ? null
+        : {
+            day: draft.deadline,
+            newWords: check?.estimable ? check.newWords : ({ kind: 'ownPace' } as const),
+          },
+  };
+}
+
+// ---- Lines ----------------------------------------------------------------------------------
+
+const percentOf = (target: Target) => Math.round(target * 100);
+
+/** When the target is likely reached: around the date, possibly later. */
+function whenLines(reached: DayRange): Line[] {
+  if (reached.late === null) return [{ key: 'whenOpen', params: { date: reached.likely } }];
+  if (reached.late === reached.likely)
+    return [{ key: 'whenSame', params: { date: reached.likely } }];
+  return [{ key: 'when', params: { date: reached.likely, late: reached.late } }];
+}
+
+/** The plan in words, for the draft it was worked out for. */
+function planLines(state: ConversationState, result: PlanResult, chosen: boolean): Line[] {
+  const { plan } = result;
+  const words = plan.totalWords;
+  const params = {
+    minutes: plan.minutes,
+    words,
+    targetWords: wordsForTarget(plan.target, words),
+    percent: percentOf(plan.target),
+  };
+  if (plan.recommendation === 'usualLearner') {
+    // A short record that looks much worse than usual: no date of the learner's own yet.
+    const lines: Line[] = [{ key: 'usualLead', params }];
+    const typical = plan.typical;
+    if (!chosen && typical?.reached) {
+      lines.push({
+        key: 'usualPlan',
+        params: { ...params, minutes: typical.minutes, date: typical.reached.likely },
+      });
+    } else lines.push({ key: chosen ? 'usualChosen' : 'usualStart', params });
+    lines.push({ key: 'usualReassess' });
+    return lines;
+  }
+  if (!plan.reached) {
+    if (plan.recommendation === 'routine') {
+      // No daily time offered gets there within a year: a routine to keep up, not a promise.
+      return [
+        { key: 'routineLead', params },
+        { key: chosen ? 'routineChosen' : 'routinePlan', params },
+        { key: 'reassess' },
+      ];
+    }
+    return [{ key: 'noDate', params }];
+  }
+  const lines: Line[] = [
+    {
+      key: chosen && plan.minutes !== plan.recommendedMinutes ? 'leadChosen' : 'leadEnough',
+      params,
+    },
+    ...whenLines(plan.reached),
+  ];
+  if (
+    plan.recommendation === 'efficient' &&
+    !plan.moreTimeHelps &&
+    plan.minutes >= plan.recommendedMinutes &&
+    plan.minutes < LONGEST
+  ) {
+    lines.push({ key: 'notSooner' });
+  }
+  return lines;
+}
+
+/** A deadline's check in words, with its reasons. */
+function deadlineLines(result: PlanResult): Line[] {
+  const { plan } = result;
+  const check = plan.deadline;
+  if (!check) return [];
+  const day = check.deadline;
+  if (!check.estimable) return [{ key: 'deadlineCannot', params: { date: day } }];
+  const params = {
+    date: day,
+    minutes: plan.minutes,
+    words: plan.totalWords,
+    targetWords: wordsForTarget(plan.target, plan.totalWords),
+    realistic: check.realistic.words,
+  };
+  if (check.likelihood === 'likely') return [{ key: 'deadlineLikely', params }];
+  const lines: Line[] = [
+    { key: check.likelihood === 'possible' ? 'deadlinePossible' : 'deadlineUnlikely', params },
+  ];
+  if (check.beforeEarliest && plan.earliest) {
+    lines.push({ key: 'deadlineTooSoon', params: { earliest: plan.earliest.likely } });
+  } else if (check.reason === 'consolidation') lines.push({ key: 'deadlineSettle' });
+  for (const alt of check.alternatives) {
+    if (alt.kind === 'moreMinutes') {
+      lines.push({ key: 'deadlineMoreMinutes', params: { minutes: alt.minutesPerDay } });
+    } else if (alt.kind === 'laterDay') {
+      lines.push({ key: 'deadlineLaterDay', params: { minutes: plan.minutes, day: alt.day } });
+    }
+  }
+  return lines;
+}
+
+/** What the plan offers: accept it, or adjust (each only when it can do something). */
+function proposalOptions(result: PlanResult, draft: Draft): ProposalOption[] {
+  const { plan } = result;
+  const check = plan.deadline;
+  const options: ProposalOption[] = [
+    { kind: 'accept', minutes: plan.minutes, deadline: draft.deadline },
+  ];
+  if (check) {
+    if (check.estimable && check.likelihood !== 'likely') {
+      for (const alt of check.alternatives) {
+        if (alt.kind === 'moreMinutes') {
+          options.push({ kind: 'moreMinutes', minutes: alt.minutesPerDay });
+        } else if (alt.kind === 'laterDay') options.push({ kind: 'laterDay', day: alt.day });
+      }
+    }
+    options.push({ kind: 'noDeadline' });
+    return options;
+  }
+  if (draft.minutes !== null && draft.minutes !== plan.recommendedMinutes) {
+    options.push({ kind: 'recommended', minutes: plan.recommendedMinutes });
+  }
+  if (plan.minutes > SHORTEST) options.push({ kind: 'lessTime' });
+  // Sooner only when more time meaningfully helps and a time offered gets there.
+  if (plan.recommendation === 'efficient' && plan.moreTimeHelps && plan.minutes < LONGEST) {
+    options.push({ kind: 'sooner' });
+  }
+  options.push({ kind: 'deadline' });
+  return options;
+}
+
+/** Earlier by enough to matter: at least a day, and a share of the time it takes. */
+export function meaningfullySooner(today: DayKey, other: DayRange | null, mine: DayRange | null) {
+  if (!other) return false;
+  if (!mine) return true;
+  const gain = daysBetween(other.likely, mine.likely);
+  return gain >= Math.max(1, Math.ceil(NEAR_SHARE * Math.max(0, daysBetween(today, mine.likely))));
+}
+
+/** How a change moved the date (when both plans have one). */
+function moveLines(previous: PlanResult | null, result: PlanResult): Line[] {
+  const before = previous?.plan.reached;
+  const after = result.plan.reached;
+  if (!before || !after || previous!.plan.deadline || result.plan.deadline) return [];
+  const days = daysBetween(before.likely, after.likely);
+  if (days === 0) return [{ key: 'movedNone' }];
+  return [{ key: days > 0 ? 'movedLater' : 'movedSooner', params: { count: Math.abs(days) } }];
+}
+
+// ---- The conversation -----------------------------------------------------------------------
+
+/**
+ * The coach speaks. What it says in one turn is one message: an acknowledgement waiting for its
+ * plan ("10 min a day…") and the plan that follows join the same bubble.
+ */
+function say(state: ConversationState, lines: Line[], ask: Ask | null): ConversationState {
+  if (lines.length === 0 && ask === null) return state;
+  const last = state.entries[state.entries.length - 1];
+  if (last?.from === 'coach' && last.ask === null) {
+    return {
+      ...state,
+      entries: [...state.entries.slice(0, -1), { ...last, lines: [...last.lines, ...lines], ask }],
+    };
+  }
+  return {
+    ...state,
+    entries: [...state.entries, { id: state.nextId, from: 'coach', lines, ask }],
+    nextId: state.nextId + 1,
+  };
+}
+
+function heard(state: ConversationState, said: Said): ConversationState {
+  return {
+    ...state,
+    entries: [...state.entries, { id: state.nextId, from: 'learner', said }],
+    nextId: state.nextId + 1,
+  };
+}
+
+const typedOr = (text: string | undefined, said: Said): Said =>
+  text ? { kind: 'text', text } : said;
+
+/** The AI's words, when it wrote any, open the coach's next message. */
+const replyLines = (notes: Notes): Line[] =>
+  notes.reply ? [{ key: 'aiReply', params: { text: notes.reply } }] : [];
+
+/** Waits for the plans (and explanation) `then` needs; goes on at once if they are known. */
+function workOut(
+  state: ConversationState,
+  requests: PlanRequest[],
+  explain: PlanRequest | null,
+  then: Then,
+  working: Line,
+): ConversationState {
+  return settle({ ...state, pending: { requests, explain, then, working } });
+}
+
+/** Goes on once everything pending is known. */
+function settle(state: ConversationState): ConversationState {
+  const { pending } = state;
+  if (!pending) return state;
+  const keys = pending.requests.map(requestKey);
+  if (keys.some((k) => state.failed.includes(k))) {
+    return say({ ...state, pending: null }, [{ key: 'failed' }], { kind: 'retry' });
+  }
+  if (keys.some((k) => !(k in state.plans))) return state;
+  if (pending.explain && !(requestKey(pending.explain) in state.explanations)) return state;
+  return resolve({ ...state, pending: null }, pending);
+}
+
+/** The draft's plan, with options: the proposal (or the plan card once accepted). */
+function offerPlan(state: ConversationState, lead: Line[]): ConversationState {
+  const result = currentPlan(state)!;
+  const options = proposalOptions(result, state.draft);
+  // A deadline that isn't likely gets its alternatives, even after the plan was accepted.
+  const needsChoice =
+    result.plan.deadline?.estimable === true && result.plan.deadline.likelihood !== 'likely';
+  if (state.stage === 'reviewing' && !needsChoice) {
+    return say(state, [...lead, { key: 'cardUpdated' }], { kind: 'card' });
+  }
+  return say({ ...state, stage: 'proposing' }, lead, { kind: 'proposal', options });
+}
+
+/** A one-off note, said once per conversation. */
+function once(state: ConversationState, note: string, line: Line): [ConversationState, Line[]] {
+  if (state.told.includes(note)) return [state, []];
+  return [{ ...state, told: [...state.told, note] }, [line]];
+}
+
+function resolve(state: ConversationState, pending: Pending): ConversationState {
+  const { then } = pending;
+  const result = currentPlan(state);
+  switch (then.kind) {
+    case 'plan': {
+      const plan = result!;
+      const chosen = state.draft.minutes !== null;
+      let lines: Line[];
+      if (state.draft.deadline) {
+        lines = deadlineLines(plan);
+      } else if (then.change === 'minutes' && then.previous?.plan.reached && plan.plan.reached) {
+        // Less (or more) time, the same words: how far the date moves.
+        lines = [...whenLines(plan.plan.reached), ...moveLines(then.previous, plan)];
+      } else lines = planLines(state, plan, chosen);
+      let next = state;
+      if (plan.confidence === 'provisional' && plan.plan.recommendation !== 'usualLearner') {
+        const [after, note] = once(state, 'provisional', { key: 'provisional' });
+        next = after;
+        lines = [...lines, ...note];
+      }
+      return offerPlan(next, lines);
+    }
+    case 'times': {
+      const plan = result!;
+      const mine = plan.plan.reached;
+      const options = timeOptions(state, then.direction).filter(
+        (o) => then.direction !== 'more' || meaningfullySooner(state.today, o.reached, mine),
+      );
+      if (options.length === 0) {
+        const key = then.direction === 'less' ? 'lessNone' : 'notSooner';
+        return offerPlan(state, [{ key, params: { minutes: plan.plan.minutes } }]);
+      }
+      const intro =
+        then.direction === 'less'
+          ? 'lessIntro'
+          : then.direction === 'more'
+            ? 'moreIntro'
+            : 'anyIntro';
+      return say(state, [{ key: intro, params: { words: plan.plan.totalWords } }], {
+        kind: 'times',
+        options,
+        current: plan.plan.minutes,
+      });
+    }
+    case 'why': {
+      const explanation = state.explanations[requestKey(pending.explain!)];
+      return offerPlan(state, whyLines(explanation, result!));
+    }
+    case 'whatIf': {
+      const request = requestOf(then.draft)!;
+      const preview = state.plans[requestKey(request)];
+      const lines: Line[] = then.clarify ? [{ key: 'whatIfClarify' }] : [];
+      lines.push(
+        ...(then.draft.deadline ? deadlineLines(preview) : planLines(state, preview, true)),
+        { key: 'whatIfAsk' },
+      );
+      return say(state, lines, { kind: 'whatIf', draft: then.draft, resume: then.resume });
+    }
+    case 'finish': {
+      const plan = result!;
+      const lines = plan.plan.deadline
+        ? deadlineLines(plan)
+        : plan.plan.reached
+          ? [
+              {
+                key: 'topicFinish',
+                params: {
+                  minutes: plan.plan.minutes,
+                  targetWords: wordsForTarget(plan.plan.target, plan.plan.totalWords),
+                },
+              },
+              ...whenLines(plan.plan.reached),
+            ]
+          : planLines(state, plan, state.draft.minutes !== null);
+      return say(state, lines, then.resume);
+    }
+  }
+}
+
+/** The daily times to compare, each with its date (their plans are known by now). */
+function timeOptions(state: ConversationState, direction: 'less' | 'more' | 'any'): TimeOption[] {
+  return timeRequests(state, direction).map((request) => ({
+    minutes: request.minutes!,
+    reached: state.plans[requestKey(request)].plan.reached,
+  }));
+}
+
+function timeRequests(state: ConversationState, direction: 'less' | 'more' | 'any') {
+  const current = currentPlan(state)!.plan.minutes;
+  const minutes = PLAN_MINUTES.filter((m) =>
+    direction === 'less' ? m < current : direction === 'more' ? m > current : m !== current,
+  );
+  // The nearest first: they are worked out in this order.
+  const ordered = direction === 'less' ? [...minutes].reverse() : minutes;
+  return ordered.map((m) => ({ ...requestOf(state.draft)!, minutes: m }));
+}
+
+/** Why more time wouldn't make it much sooner, from the explanation (most first). */
+function whyLines(explanation: PlanExplanation, result: PlanResult): Line[] {
+  const lines: Line[] = [];
+  // Reviews of the rest of the library, told apart from the plan's own words.
+  const others = result.plan.reviews.otherAnswersToday;
+  for (const limit of explanation.limits.slice(0, 2)) {
+    if (limit === 'time') continue;
+    if (limit === 'workload') {
+      lines.push(
+        others > 0
+          ? { key: 'whyWorkloadToday', params: { count: others } }
+          : { key: 'whyWorkload' },
+      );
+      continue;
+    }
+    lines.push({
+      key:
+        limit === 'consolidation'
+          ? 'whyConsolidation'
+          : limit === 'recall'
+            ? 'whyRecall'
+            : 'whyConfidence',
+    });
+  }
+  if (lines.length === 0) lines.push({ key: 'whyConsolidation' });
+  lines.unshift({ key: 'notSooner' });
+  const sooner = explanation.reviewSooner;
+  if (sooner?.reached) {
+    lines.push({
+      key: 'reviewSooner',
+      params: { minutes: sooner.minutes, date: sooner.reached.likely },
+    });
+  }
+  return lines;
+}
+
+/** Changes the draft and works out its plan; the coach answers once it is known. */
+function change(
+  state: ConversationState,
+  draft: Draft,
+  kind: Change,
+  ack: Line[],
+): ConversationState {
+  const previous = currentPlan(state);
+  const moved: ConversationState = {
+    ...state,
+    draft,
+    past: [...state.past, state.draft],
+  };
+  const acknowledged = say(moved, ack, null);
+  const request = requestOf(draft)!;
+  const working: Line =
+    kind === 'deadline'
+      ? { key: 'workingDeadline', params: { date: draft.deadline! } }
+      : kind === 'minutes'
+        ? { key: 'workingMinutes', params: { minutes: draft.minutes! } }
+        : { key: 'workingPlan' };
+  return workOut(acknowledged, [request], null, { kind: 'plan', change: kind, previous }, working);
+}
+
+const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The draft with typed or tapped values (a deadline null: none; minutes null: recommended). */
+function withValues(
+  draft: Draft,
+  values: { minutes?: number | null; deadline?: DayKey | null },
+): Draft {
+  return {
+    ...draft,
+    ...(values.minutes !== undefined ? { minutes: values.minutes } : {}),
+    ...(values.deadline !== undefined ? { deadline: values.deadline } : {}),
+  };
+}
+
+/** What the coach says on a change, before the plan is worked out (the learner knows it heard). */
+function ackOf(state: ConversationState, draft: Draft): { kind: Change; lines: Line[] } {
+  const before = state.draft;
+  const words = state.selection?.words ?? 0;
+  if (draft.deadline !== before.deadline) {
+    return draft.deadline
+      ? { kind: 'deadline', lines: [{ key: 'ackDeadline', params: { date: draft.deadline } }] }
+      : { kind: 'noDeadline', lines: [{ key: 'ackNoDeadline' }] };
+  }
+  if (draft.target !== before.target) {
+    return {
+      kind: 'target',
+      lines: [
+        {
+          key: 'ackTarget',
+          params: {
+            percent: percentOf(draft.target),
+            targetWords: wordsForTarget(draft.target, words),
+            words,
+          },
+        },
+      ],
+    };
+  }
+  if (draft.minutes === null) return { kind: 'recommended', lines: [{ key: 'ackRecommended' }] };
+  return {
+    kind: 'minutes',
+    lines: [{ key: 'ackMinutes', params: { minutes: draft.minutes, words } }],
+  };
+}
+
+/** A change from a tap or typed values: acknowledged, then its plan. */
+function applyDraft(state: ConversationState, draft: Draft, notes: Notes = {}): ConversationState {
+  if (sameDraft(draft, state.draft)) {
+    return say(state, [...replyLines(notes), { key: 'alreadySo' }], currentAsk(state));
+  }
+  const { kind, lines } = ackOf(state, draft);
+  return change(state, draft, kind, [...replyLines(notes), ...lines]);
+}
+
+/** Reminders: no plan to work out; then the plan card once the plan was accepted. */
+function setReminders(state: ConversationState, times: string[], notes: Notes): ConversationState {
+  const next = { ...state, draft: { ...state.draft, reminderTimes: times } };
+  const ack: Line =
+    times.length > 0
+      ? { key: 'ackReminders', params: { times: times.join(', ') } }
+      : { key: 'ackNoReminders' };
+  const lines = [...replyLines(notes), ack];
+  if (state.stage === 'reviewing')
+    return say(next, [...lines, { key: 'cardReady' }], { kind: 'card' });
+  return say(next, lines, currentAsk(state));
+}
+
+/** The latest ask before a detour (a question, a what-if): offered again after it. */
+function resumeAsk(state: ConversationState): Ask | null {
+  for (let i = state.entries.length - 1; i >= 0; i--) {
+    const entry = state.entries[i];
+    if (entry.from === 'coach' && entry.ask) {
+      const { ask } = entry;
+      if (ask.kind === 'whatIf') return ask.resume;
+      if (ask.kind === 'restart') return ask.resume;
+      return ask;
+    }
+  }
+  return null;
+}
+
+export function converse(
+  state: ConversationState,
+  event: Event,
+  notes: Notes = {},
+): ConversationState {
+  const remembered: ConversationState = notes.remember?.length
+    ? {
+        ...state,
+        preferences: [...new Set([...state.preferences, ...notes.remember])],
+      }
+    : state;
+  return step(remembered, event, notes);
+}
+
+function step(state: ConversationState, event: Event, notes: Notes): ConversationState {
+  switch (event.type) {
+    case 'start':
+      return event.cards === 0
+        ? say(state, [{ key: 'greetEmpty' }], { kind: 'addCards' })
+        : say(state, [{ key: 'greet' }], { kind: 'places' });
+
+    case 'places': {
+      const { selection } = event;
+      const listened = heard(state, { kind: 'places', placeIds: event.placeIds });
+      const started = selection.words - selection.notStarted;
+      const ack: Line = {
+        key:
+          started === 0
+            ? 'ackWordsNew'
+            : selection.notStarted === 0
+              ? 'ackWordsStudied'
+              : 'ackWordsMixed',
+        params: { name: selection.name, count: selection.words, started },
+      };
+      const draft = { ...state.draft, placeIds: event.placeIds };
+      const next = say({ ...listened, selection, draft, stage: 'proposing' }, [ack], null);
+      return workOut(
+        next,
+        [requestOf(draft)!],
+        null,
+        { kind: 'plan', change: 'first', previous: null },
+        { key: 'workingPlan' },
+      );
+    }
+
+    case 'accept': {
+      const plan = currentPlan(state);
+      if (!plan) return state;
+      const said = heard(state, {
+        kind: 'accept',
+        minutes: plan.plan.minutes,
+        deadline: state.draft.deadline,
+      });
+      const accepted = { ...said, stage: 'reviewing' as const };
+      const ack: Line = state.draft.deadline
+        ? {
+            key: 'acceptedDeadline',
+            params: { minutes: plan.plan.minutes, date: state.draft.deadline },
+          }
+        : { key: 'accepted', params: { minutes: plan.plan.minutes } };
+      if (state.draft.reminderTimes === null) {
+        return say(accepted, [ack, { key: 'askReminders' }], { kind: 'reminders' });
+      }
+      return say(accepted, [ack, { key: 'cardReady' }], { kind: 'card' });
+    }
+
+    case 'recommended': {
+      const said = heard(state, typedOr(event.text, { kind: 'choice', choice: 'recommended' }));
+      return applyDraft(said, { ...state.draft, minutes: null }, notes);
+    }
+
+    case 'minutes': {
+      const said = heard(state, typedOr(event.text, { kind: 'minutes', minutes: event.minutes }));
+      // The plan's own time, tapped: the recommendation (as if never changed).
+      const plan = currentPlan(state);
+      const minutes =
+        state.draft.minutes === null && plan?.plan.recommendedMinutes === event.minutes
+          ? null
+          : event.minutes;
+      return applyDraft(said, { ...state.draft, minutes }, notes);
+    }
+
+    case 'deadline': {
+      const said = heard(state, typedOr(event.text, { kind: 'deadline', day: event.day }));
+      return applyDraft(said, { ...state.draft, deadline: event.day }, notes);
+    }
+
+    case 'noDeadline': {
+      const said = heard(state, typedOr(event.text, { kind: 'choice', choice: 'noDeadline' }));
+      if (state.draft.deadline === null) {
+        return say(said, [...replyLines(notes), { key: 'noDeadlineAlready' }], resumeAsk(state));
+      }
+      return applyDraft(said, { ...state.draft, deadline: null }, notes);
+    }
+
+    case 'target': {
+      const said = heard(state, { kind: 'target', target: event.target });
+      return applyDraft(said, { ...state.draft, target: event.target }, notes);
+    }
+
+    case 'values': {
+      const said = heard(state, { kind: 'text', text: event.text });
+      // "No limit" (minutes null): the plan's own recommendation (the coach always plans with
+      // a daily time, so the plan knows how much fits a day).
+      const draft = withValues(state.draft, event);
+      if (sameDraft(draft, state.draft) && event.reminderTimes !== undefined) {
+        return setReminders(said, event.reminderTimes, notes);
+      }
+      // Reminder times typed with other values: kept, said with the plan's change.
+      const times =
+        event.reminderTimes !== undefined
+          ? { ...said, draft: { ...said.draft, reminderTimes: event.reminderTimes } }
+          : said;
+      return applyDraft(times, { ...draft, reminderTimes: times.draft.reminderTimes }, notes);
+    }
+
+    case 'lessTime':
+    case 'sooner':
+    case 'changeTime': {
+      const plan = currentPlan(state);
+      if (!plan) return state;
+      const choice = event.type;
+      const said = heard(
+        state,
+        typedOr('text' in event ? event.text : undefined, { kind: 'choice', choice }),
+      );
+      const direction = choice === 'lessTime' ? 'less' : choice === 'sooner' ? 'more' : 'any';
+      // Sooner when more time doesn't help: why not (the explanation), not a list of times.
+      if (
+        direction === 'more' &&
+        !(plan.plan.recommendation === 'efficient' && plan.plan.moreTimeHelps)
+      ) {
+        const request = requestOf(state.draft)!;
+        if (plan.plan.recommendation !== 'efficient') {
+          return offerPlan(said, [...replyLines(notes), { key: 'soonerUnknown' }]);
+        }
+        return workOut(said, [request], request, { kind: 'why' }, { key: 'workingWhy' });
+      }
+      const withReply = notes.reply ? say(said, replyLines(notes), null) : said;
+      return workOut(
+        withReply,
+        [requestOf(state.draft)!, ...timeRequests(state, direction)],
+        null,
+        { kind: 'times', direction },
+        { key: 'workingTimes' },
+      );
+    }
+
+    case 'askDeadline': {
+      const said = heard(state, typedOr(event.text, { kind: 'choice', choice: 'deadline' }));
+      return say(said, [...replyLines(notes), { key: 'askDeadline' }], { kind: 'deadline' });
+    }
+
+    case 'askReminders': {
+      const said = heard(state, typedOr(event.text, { kind: 'choice', choice: 'changeReminders' }));
+      return say(said, [...replyLines(notes), { key: 'askRemindersAgain' }], { kind: 'reminders' });
+    }
+
+    case 'reminders': {
+      const said = heard(state, typedOr(event.text, { kind: 'reminders', times: event.times }));
+      return setReminders(said, event.times, notes);
+    }
+
+    case 'planned': {
+      const plans = { ...state.plans, [requestKey(event.request)]: event.result };
+      return settle({ ...state, plans });
+    }
+
+    case 'explained': {
+      const explanations = {
+        ...state.explanations,
+        [requestKey(event.request)]: event.explanation,
+      };
+      return settle({ ...state, explanations });
+    }
+
+    case 'planFailed':
+      return settle({ ...state, failed: [...state.failed, requestKey(event.request)] });
+
+    case 'retry': {
+      const said = heard(state, { kind: 'choice', choice: 'retry' });
+      const request = requestOf(state.draft);
+      if (!request) return state;
+      return workOut(
+        { ...said, failed: [] },
+        [request],
+        null,
+        { kind: 'plan', change: 'first', previous: null },
+        { key: 'workingPlan' },
+      );
+    }
+
+    case 'whatIf': {
+      const said = heard(state, { kind: 'text', text: event.text });
+      const draft = withValues(state.draft, event);
+      const resume = resumeAsk(state);
+      if (!resume || !draft.placeIds) return say(said, [{ key: 'notUnderstood' }], resume);
+      if (sameDraft(draft, state.draft)) {
+        return say(said, [...replyLines(notes), { key: 'whatIfSame' }], resume);
+      }
+      const withReply = notes.reply ? say(said, replyLines(notes), null) : said;
+      return workOut(
+        withReply,
+        [requestOf(draft)!],
+        null,
+        { kind: 'whatIf', draft, resume, clarify: event.clarify },
+        draft.deadline !== state.draft.deadline && draft.deadline
+          ? { key: 'workingDeadline', params: { date: draft.deadline } }
+          : draft.minutes !== null
+            ? { key: 'workingMinutes', params: { minutes: draft.minutes } }
+            : { key: 'workingPlan' },
+      );
+    }
+
+    case 'whatIfYes': {
+      const ask = currentAsk(state);
+      if (ask?.kind !== 'whatIf') return state;
+      const said = heard(state, { kind: 'choice', choice: 'whatIfYes' });
+      return applyDraft(said, ask.draft);
+    }
+
+    case 'whatIfNo': {
+      const ask = currentAsk(state);
+      if (ask?.kind !== 'whatIf') return state;
+      const said = heard(state, { kind: 'choice', choice: 'whatIfNo' });
+      return say(said, [{ key: 'whatIfKept' }], ask.resume);
+    }
+
+    case 'question': {
+      const said = heard(state, { kind: 'text', text: event.text });
+      const resume = resumeAsk(state);
+      const lines = replyLines(notes);
+      const plan = currentPlan(state);
+      if (event.topic === 'finish' && plan && resume) {
+        // "When will I be done?": the plan's own dates (nothing new to work out).
+        const withReply = lines.length > 0 ? say(said, lines, null) : said;
+        return resolve(withReply, {
+          requests: [],
+          explain: null,
+          then: { kind: 'finish', resume },
+          working: { key: 'workingPlan' },
+        });
+      }
+      return say(said, [...lines, ...topicLines(state, event.topic, plan)], resume);
+    }
+
+    case 'back': {
+      const said = heard(state, { kind: 'text', text: event.text });
+      const previous = state.past[state.past.length - 1];
+      if (!previous?.placeIds) {
+        return say(said, [...replyLines(notes), { key: 'backNothing' }], resumeAsk(state));
+      }
+      const past = state.past.slice(0, -1);
+      const back = { ...said, past };
+      const moved = { ...back, draft: previous, past };
+      const acknowledged = say(moved, [...replyLines(notes), { key: 'ackBack' }], null);
+      return workOut(
+        acknowledged,
+        [requestOf(previous)!],
+        null,
+        { kind: 'plan', change: 'back', previous: currentPlan(state) },
+        { key: 'workingPlan' },
+      );
+    }
+
+    case 'restartAsk': {
+      const said = event.text ? heard(state, { kind: 'text', text: event.text }) : state;
+      return say(said, [...replyLines(notes), { key: 'restartConfirm' }], {
+        kind: 'restart',
+        resume: resumeAsk(state),
+      });
+    }
+
+    case 'restart': {
+      const fresh = initialState(state.today, state.retention);
+      // The plans worked out stay (the same words give the same plans).
+      const kept = {
+        ...fresh,
+        plans: state.plans,
+        explanations: state.explanations,
+        nextId: state.nextId,
+      };
+      const said = heard(kept, { kind: 'choice', choice: 'restartYes' });
+      return say(said, [{ key: 'restarted' }], { kind: 'places' });
+    }
+
+    case 'restartCancel': {
+      const ask = currentAsk(state);
+      if (ask?.kind !== 'restart') return state;
+      const said = heard(state, { kind: 'choice', choice: 'restartNo' });
+      return say(said, [{ key: 'restartCancelled' }], ask.resume);
+    }
+
+    case 'say': {
+      const said = heard(state, { kind: 'text', text: event.text });
+      return say(said, replyLines(notes), resumeAsk(state));
+    }
+
+    case 'notUnderstood': {
+      const said = event.text ? heard(state, { kind: 'text', text: event.text }) : state;
+      return say(said, [{ key: NOT_READ[event.reason] }], resumeAsk(state));
+    }
+
+    case 'confirmed': {
+      const { newWords, reviews, minutes } = event.today;
+      const said = heard(state, { kind: 'choice', choice: 'start' });
+      const line: Line =
+        newWords + reviews === 0
+          ? { key: 'savedNothingToday' }
+          : { key: 'saved', params: { count: newWords, reviews, minutes } };
+      return say({ ...said, stage: 'saved' }, [line], { kind: 'saved' });
+    }
+  }
+}
+
+const NOT_READ: Record<NotReadReason, string> = {
+  unclear: 'notUnderstood',
+  offline: 'notReadOffline',
+  busy: 'notReadBusy',
+  timeout: 'notReadTimeout',
+  remindersOff: 'notReadRemindersOff',
+  folders: 'notReadFolders',
+};
+
+/** Answers about planning and memory, with the plan's own numbers when they are known. */
+function topicLines(state: ConversationState, topic: CoachTopic, plan: PlanResult | null): Line[] {
+  switch (topic) {
+    case 'fsrs':
+      return [{ key: 'topicFsrs', params: { retention: state.retention } }];
+    case 'forgotten':
+      return [{ key: 'topicForgotten' }];
+    case 'established':
+      return [{ key: 'topicEstablished', params: { percent: percentOf(state.draft.target) } }];
+    case 'workload':
+      return plan
+        ? [{ key: 'topicWorkload', params: { minutes: plan.plan.minutes } }]
+        : [{ key: 'topicWorkloadUnknown' }];
+    case 'missedDays':
+      return [{ key: 'topicMissedDays' }];
+    case 'finish':
+      return [{ key: 'topicFinishUnknown' }];
+    case 'adjust':
+      return [{ key: 'topicAdjust' }];
+    case 'other':
+      return [{ key: 'topicOther' }];
+  }
+}
+
+/** Whether typed text is taken now (not while the plan is worked out, nor for folders). */
+export function typingStep(
+  state: ConversationState,
+): 'plan' | 'minutes' | 'deadline' | 'reminders' | 'whatIf' | null {
+  const ask = currentAsk(state);
+  switch (ask?.kind) {
+    case 'proposal':
+    case 'card':
+    case 'retry':
+      return 'plan';
+    case 'times':
+      return 'minutes';
+    case 'deadline':
+      return 'deadline';
+    case 'reminders':
+      return 'reminders';
+    case 'whatIf':
+      return 'whatIf';
+    default:
+      return null;
+  }
+}
+
+/** Target choices on the plan card: every word only when the engine can estimate it. */
+export const targetChoices = (words: number): Target[] =>
+  words <= DEFAULT_MAX_WORDS ? [0.9, 0.95, 1] : [0.9, 0.95];
+
+export { isSendFailure };

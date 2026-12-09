@@ -1,3 +1,3 @@
-import { StudyCoachScreen } from '@/features/goals/coach/components/StudyCoachScreen';
+import { PlanCoachScreen } from '@/features/goals/planCoach/components/PlanCoachScreen';
 
-export default StudyCoachScreen;
+export default PlanCoachScreen;

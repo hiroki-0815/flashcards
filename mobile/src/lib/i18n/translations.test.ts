@@ -30,9 +30,11 @@ const ALLOWED_WITHOUT_JAPANESE = new Set<string>([
   'study.progress',
   // "、": the Japanese list comma (punctuation, not kana or kanji).
   'coach.listSeparator',
+  'planCoach.listSeparator',
   // "90%": a percentage, written the same way in Japanese.
   'coach.factPercent',
   'outlook.targetOption',
+  'planCoach.cardTargetOption',
 ]);
 
 describe('translations', () => {

@@ -11,6 +11,7 @@ import { folders } from './folders';
 import { goals } from './goals';
 import { library } from './library';
 import { outlook } from './outlook';
+import { planCoach } from './planCoach';
 import { search } from './search';
 import { settings } from './settings';
 import { study } from './study';
@@ -35,4 +36,5 @@ export const en = {
   goals,
   coach,
   outlook,
+  planCoach,
 };

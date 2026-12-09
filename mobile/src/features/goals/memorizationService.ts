@@ -15,7 +15,13 @@ import { toDayKey, type DayKey } from './goalPlan';
 import { listAnswersSince, listReviewHistory, listStartedProgress } from './goalRepository';
 import { goalCards, type GoalCards } from './goalService';
 import { buildOutlook, type Outlook } from './memorizationOutlook';
-import { planMemorization, type MemorizationPlan } from './memorizationPlan';
+import {
+  explainPlan,
+  planMemorization,
+  type MemorizationPlan,
+  type PlanExplanation,
+  type PlanInput,
+} from './memorizationPlan';
 import {
   otherReviewLoad,
   calibrate,
@@ -189,17 +195,55 @@ export function memorizationPlan(
   target: Target,
   options: ForecastOptions = {},
 ): Promise<MemorizationPlan> {
-  const { now = new Date(), signal, cache = sharedCache } = options;
+  return memorizationPlanResult(db, language, request, target, options).then((r) => r.plan);
+}
+
+/** The plan's input, as the plan and its explanation both read it. */
+function planInputOf(
+  db: Db,
+  language: LearningLanguage,
+  request: PlanRequest,
+  target: Target,
+  now: Date,
+): PlanInput {
   const { input, calibration } = gather(db, language, request, now, { kind: 'ownPace' });
-  return planMemorization(
-    {
-      base: input,
-      target,
-      minutes: request.minutesPerDay,
-      confidence: calibration.confidence,
-      deadline: request.deadline ?? null,
-      offerFewerWords: request.offerFewerWords,
-    },
-    (i) => cache.forecast(i, signal),
+  return {
+    base: input,
+    target,
+    minutes: request.minutesPerDay,
+    confidence: calibration.confidence,
+    deadline: request.deadline ?? null,
+    offerFewerWords: request.offerFewerWords,
+  };
+}
+
+/** The plan, and how far its forecast is the learner's own (provisional until enough history). */
+export async function memorizationPlanResult(
+  db: Db,
+  language: LearningLanguage,
+  request: PlanRequest,
+  target: Target,
+  options: ForecastOptions = {},
+): Promise<{ plan: MemorizationPlan; confidence: Calibration['confidence'] }> {
+  const { now = new Date(), signal, cache = sharedCache } = options;
+  const input = planInputOf(db, language, request, target, now);
+  const plan = await planMemorization(input, (i) => cache.forecast(i, signal));
+  return { plan, confidence: input.confidence };
+}
+
+/**
+ * Why the plan takes as long as it does (asked for after the plan is shown: with the same
+ * request and moment, the plan's simulations are reused from the cache).
+ */
+export function explainMemorizationPlan(
+  db: Db,
+  language: LearningLanguage,
+  request: PlanRequest,
+  target: Target,
+  options: ForecastOptions = {},
+): Promise<PlanExplanation> {
+  const { now = new Date(), signal, cache = sharedCache } = options;
+  return explainPlan(planInputOf(db, language, request, target, now), (i) =>
+    cache.forecast(i, signal),
   );
 }

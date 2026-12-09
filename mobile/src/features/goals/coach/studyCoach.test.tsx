@@ -12,7 +12,8 @@ import { renderRouter, screen } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 
 import TodayTab from '@/app/(tabs)/index';
-import CoachRoute from '@/app/coach';
+// The old coach (removed in P6), mounted directly: the route now opens the words-first coach.
+import { StudyCoachScreen as CoachRoute } from './components/StudyCoachScreen';
 import GoalRoute from '@/app/goal';
 import { newId } from '@/db/ids';
 import { createTestDrizzle } from '@/db/testDb';
