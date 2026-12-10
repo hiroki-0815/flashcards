@@ -69,6 +69,12 @@ export type GoalCounts = {
 export type GoalStatus =
   /** The deadline has passed. */
   | 'ended'
+  /**
+   * An all-word goal's deadline has passed before it was complete (P4b): it keeps going (its
+   * words first, new ones at its own pace) until complete or ended by the learner; the
+   * deadline stays as it was chosen.
+   */
+  | 'past-deadline'
   /** Every card has been studied at least once: now it is reviews. */
   | 'all-started'
   | 'on-track'

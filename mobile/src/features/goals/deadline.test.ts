@@ -73,6 +73,9 @@ function madeUp(
         coverage,
         reached,
         allStarted: 0,
+        allMemorizedOnce: null,
+        completed: null,
+        words: [],
         minutes: new Float32Array(horizon),
         newWords: new Float32Array(horizon),
       };

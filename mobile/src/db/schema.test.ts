@@ -1152,6 +1152,7 @@ describe('goal completion (0015 allows "completed" in study_plans, 0016 adds mem
         adaptive: p.id === 'adaptive' ? 1 : 0,
         coverage_target: 90,
         new_word_rule: null,
+        all_words: 0, // 0021 later: not an all-word goal
       })),
     );
   });
@@ -1393,6 +1394,7 @@ describe('"At my own pace" (0017 adds study_plans.adaptive, 0018 marks earlier a
         adaptive: ADAPTIVE.has(p.id as string) ? 1 : 0,
         coverage_target: 90,
         new_word_rule: null,
+        all_words: 0, // 0021 later: not an all-word goal
       })),
     );
   });
@@ -1496,7 +1498,7 @@ describe('memorization target (0019 adds study_plans.coverage_target)', () => {
     await upgradeTestDb(db, before);
     expect(all(db, 'SELECT * FROM study_plans ORDER BY id')).toEqual(
       // 0020 later: no new-word rule (each keeps the one it had).
-      plans.map((p) => ({ ...p, coverage_target: 90, new_word_rule: null })),
+      plans.map((p) => ({ ...p, coverage_target: 90, new_word_rule: null, all_words: 0 })),
     );
   });
 
@@ -1600,7 +1602,7 @@ describe('new-word rule (0020 adds study_plans.new_word_rule)', () => {
     expect(plans).toHaveLength(3);
     await upgradeTestDb(db, before);
     expect(all(db, 'SELECT * FROM study_plans ORDER BY id')).toEqual(
-      plans.map((p) => ({ ...p, new_word_rule: null })),
+      plans.map((p) => ({ ...p, new_word_rule: null, all_words: 0 })),
     );
   });
 
@@ -1637,5 +1639,159 @@ describe('new-word rule (0020 adds study_plans.new_word_rule)', () => {
         dflt_value: null,
       }),
     );
+  });
+});
+
+describe('all-word goals (0021 adds study_plans.all_words)', () => {
+  /** A phone in use just before 0021: goals of every kind and stage, with words and history. */
+  async function populatedBefore0021() {
+    const before = readJournal().findIndex((e) => e.tag.startsWith('0021_'));
+    expect(before).toBeGreaterThan(0);
+    const db = await createTestDb(before);
+    insertFolder(db, 'f1');
+    insertCard(db, 'c1', 'f1');
+    insertCard(db, 'c2', 'f1');
+    db.prepare(
+      `INSERT INTO review_states (card_id, due, stability, difficulty, scheduled_days, learning_steps, reps, lapses, state, last_review, updated_at)
+       VALUES ('c1', ?, 30.5, 4.2, 30, 0, 6, 1, 2, ?, ?)`,
+    ).run(NOW + 30 * 86_400_000, NOW, NOW);
+    const log = db.prepare(
+      `INSERT INTO review_logs (id, card_id, rating, state_before, due_before, stability, difficulty, scheduled_days, reviewed_at, created_at, updated_at)
+       VALUES (?, 'c1', ?, ?, ?, ?, 4.2, ?, ?, ?, ?)`,
+    );
+    log.run('l1', 3, 0, NOW - 40 * 86_400_000, 2.3, 2, NOW - 40 * 86_400_000, NOW, NOW);
+    log.run('l2', 3, 2, NOW - 30 * 86_400_000, 30.5, 30, NOW - 30 * 86_400_000, NOW, NOW);
+    const plan = db.prepare(
+      `INSERT INTO study_plans (id, language, status, scope, deadline, started_on, minutes_per_day,
+         reminder_times, final_check, adaptive, milestone_on, estimated_on, new_words_today,
+         memory_milestone, celebrated_milestone, coverage_target, new_word_rule, ended_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'folders', ?, '2026-12-01', ?, '["07:30"]', 0, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    // An active deadline goal at 100% (every word on the same day), with its saved rule.
+    plan.run(
+      'deadline',
+      'ja',
+      'active',
+      '2027-02-01',
+      15,
+      0,
+      null,
+      0,
+      0,
+      100,
+      '{"kind":"by","lastNewDay":"2027-01-10"}',
+      null,
+      NOW,
+      NOW,
+    );
+    // A paused own-pace goal at 95%, its 90% milestone reached and celebrated.
+    plan.run(
+      'paused',
+      'en',
+      'paused',
+      null,
+      20,
+      1,
+      null,
+      90,
+      90,
+      95,
+      '{"kind":"ownPace"}',
+      null,
+      NOW,
+      NOW,
+    );
+    // A completed goal and an ended one.
+    plan.run(
+      'done',
+      'ja',
+      'completed',
+      '2026-11-30',
+      20,
+      0,
+      null,
+      100,
+      100,
+      100,
+      null,
+      NOW,
+      NOW,
+      NOW,
+    );
+    plan.run('ended', 'ja', 'ended', '2026-11-15', 10, 0, null, 90, 0, 90, null, NOW, NOW, NOW);
+    db.prepare(
+      `INSERT INTO study_plan_targets (id, plan_id, kind, folder_id, created_at, updated_at)
+       VALUES ('t1', 'deadline', 'folder', 'f1', ?, ?)`,
+    ).run(NOW, NOW);
+    db.prepare(
+      `INSERT INTO study_plan_cards (id, plan_id, card_id, created_at, updated_at)
+       VALUES ('w1', 'paused', 'c1', ?, ?)`,
+    ).run(NOW, NOW);
+    return { db, before };
+  }
+  const all = (db: DatabaseSync, sql: string) => db.prepare(sql).all();
+
+  test('every goal saved before keeps its meaning (not all-word); every other value is kept', async () => {
+    const { db, before } = await populatedBefore0021();
+    const plans = all(db, 'SELECT * FROM study_plans ORDER BY id') as Record<string, unknown>[];
+    expect(plans).toHaveLength(4);
+    await upgradeTestDb(db, before);
+    // Targets, milestones, celebrations, deadlines, rules and statuses as they were: no goal
+    // becomes an all-word goal, none is completed or reopened by the upgrade.
+    expect(all(db, 'SELECT * FROM study_plans ORDER BY id')).toEqual(
+      plans.map((p) => ({ ...p, all_words: 0 })),
+    );
+  });
+
+  test('vocabulary, folders, progress, answer history, goal places and goal words are untouched', async () => {
+    const { db, before } = await populatedBefore0021();
+    const tables = [
+      'folders',
+      'cards',
+      'review_states',
+      'review_logs',
+      'study_plan_targets',
+      'study_plan_cards',
+    ];
+    const read = () => tables.map((t) => all(db, `SELECT * FROM ${t} ORDER BY rowid`));
+    const was = read();
+    expect(was.every((rows) => rows.length > 0)).toBe(true);
+    await upgradeTestDb(db, before);
+    expect(read()).toEqual(was);
+    expect(all(db, 'PRAGMA foreign_key_check')).toEqual([]);
+  });
+
+  test('a goal saved after the upgrade is ordinary unless marked, and can be marked', async () => {
+    const { db, before } = await populatedBefore0021();
+    await upgradeTestDb(db, before);
+    db.prepare(
+      `INSERT INTO study_plans (id, language, status, scope, started_on, created_at, updated_at)
+       VALUES ('new', 'en', 'ended', 'folders', '2026-12-10', ?, ?)`,
+    ).run(NOW, NOW);
+    expect(all(db, "SELECT all_words FROM study_plans WHERE id = 'new'")).toEqual([
+      { all_words: 0 },
+    ]);
+    db.prepare("UPDATE study_plans SET all_words = 1 WHERE id = 'new'").run();
+    expect(all(db, "SELECT all_words FROM study_plans WHERE id = 'new'")).toEqual([
+      { all_words: 1 },
+    ]);
+  });
+
+  test('an upgraded phone and a fresh install end with the same study_plans table', async () => {
+    const { db: upgraded, before } = await populatedBefore0021();
+    await upgradeTestDb(upgraded, before);
+    const fresh = await createTestDb();
+    const columns = (db: DatabaseSync) => all(db, 'PRAGMA table_info(study_plans)');
+    expect(columns(upgraded)).toEqual(columns(fresh));
+    expect(columns(fresh)).toContainEqual(
+      expect.objectContaining({
+        name: 'all_words',
+        type: 'INTEGER',
+        notnull: 1,
+        dflt_value: 'false',
+      }),
+    );
+    const indexes = (db: DatabaseSync) => all(db, "PRAGMA index_list('study_plans')");
+    expect(indexes(upgraded)).toEqual(indexes(fresh));
   });
 });

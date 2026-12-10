@@ -89,6 +89,9 @@ function modelForecast(
       coverage,
       reached: [at(1), at(1.1), at(1.3)],
       allStarted: null,
+      allMemorizedOnce: null,
+      completed: null,
+      words: [],
       minutes: new Float32Array(input.horizon).fill(dayMinutes),
       newWords: new Float32Array(input.horizon),
     };

@@ -18,7 +18,7 @@ import {
   countsForGoal,
   getGoal,
   goalCards,
-  newWordRuleOf,
+  ruleForToday,
   type StudyGoal,
 } from './goalService';
 import { finishMoves, wordsStartedBy } from './journey';
@@ -124,9 +124,9 @@ export function refreshAdaptiveDay(
 ): FinishMove | null {
   const goal = getGoal(db, language);
   if (goal?.status !== 'active') return null;
-  const rule = newWordRuleOf(goal);
-  if (rule === null || (goal.adaptive && goal.minutesPerDay === null)) return null;
   const today = toDayKey(now);
+  const rule = ruleForToday(goal, today);
+  if (rule === null || (goal.adaptive && goal.minutesPerDay === null)) return null;
   if (goal.estimatedOn === today && goal.newWordsToday !== null) return null;
   const counts = countsForGoal(db, language, goal, now);
   const input = memorizationInput(

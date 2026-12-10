@@ -87,6 +87,25 @@ export function listStartedProgress(db: DbOrTx, language: LearningLanguage) {
     .map((row) => row.state);
 }
 
+/**
+ * Every answer of the language's cards in order (by card, then time, then the order saved):
+ * what each answer left (its stability, the next answer's stage before). Deleted cards left
+ * out: they are no longer in any goal.
+ */
+export function listAnswerStages(db: DbOrTx, language: LearningLanguage) {
+  return db
+    .select({
+      cardId: reviewLogs.cardId,
+      stability: reviewLogs.stability,
+      stateBefore: reviewLogs.stateBefore,
+    })
+    .from(reviewLogs)
+    .innerJoin(cards, eq(cards.id, reviewLogs.cardId))
+    .where(and(eq(cards.language, language), isNull(cards.deletedAt)))
+    .orderBy(reviewLogs.cardId, reviewLogs.reviewedAt, sql`review_logs.rowid`)
+    .all();
+}
+
 /** The language's answers since `since` (any card, also deleted ones: the pace was real). */
 export function listAnswersSince(db: DbOrTx, language: LearningLanguage, since: Date) {
   return db

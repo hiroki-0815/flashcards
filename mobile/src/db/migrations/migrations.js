@@ -22,6 +22,7 @@ import m0017 from './0017_own_pace.sql';
 import m0018 from './0018_mark_adaptive_goals.sql';
 import m0019 from './0019_coverage_target.sql';
 import m0020 from './0020_new_word_rule.sql';
+import m0021 from './0021_all_words_goal.sql';
 
   export default {
     journal,
@@ -46,7 +47,8 @@ m0016,
 m0017,
 m0018,
 m0019,
-m0020
+m0020,
+m0021
     }
   }
   

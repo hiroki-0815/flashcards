@@ -1,0 +1,1 @@
+ALTER TABLE `study_plans` ADD `all_words` integer DEFAULT false NOT NULL;

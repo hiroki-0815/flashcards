@@ -12,8 +12,14 @@ import { checkDeadline, type DeadlineCheck } from './deadline';
 import { MAX_GOAL_DAYS } from './feasibility';
 import { createForecastCache, progressKey, type ForecastCache } from './forecastCache';
 import { toDayKey, type DayKey } from './goalPlan';
-import { listAnswersSince, listReviewHistory, listStartedProgress } from './goalRepository';
+import {
+  listAnswersSince,
+  listAnswerStages,
+  listReviewHistory,
+  listStartedProgress,
+} from './goalRepository';
 import { goalCards, type GoalCards } from './goalService';
+import { memorizedOnce } from './memorizedOnce';
 import { buildOutlook, type Outlook } from './memorizationOutlook';
 import {
   explainPlan,
@@ -84,9 +90,16 @@ function gather(
   const rows = goalCards(db, language, goal);
   const inGoal = new Set(rows.map((row) => row.card.id));
   const goalStarted: Progress[] = [];
+  const goalStartedMemorizedOnce: boolean[] = [];
   const others: Progress[] = [];
-  for (const { cardId, updatedAt: _updatedAt, ...progress } of listStartedProgress(db, language)) {
-    (inGoal.has(cardId) ? goalStarted : others).push(progress);
+  const started = listStartedProgress(db, language);
+  // Memorized at least once: the same check as completion (completionService), from the history.
+  const once = memorizedOnce(listAnswerStages(db, language), started);
+  for (const { cardId, updatedAt: _updatedAt, ...progress } of started) {
+    if (inGoal.has(cardId)) {
+      goalStarted.push(progress);
+      goalStartedMemorizedOnce.push(once.has(cardId));
+    } else others.push(progress);
   }
   const retention = getDesiredRetention(db);
   const pace = learnerPace(db, language, now);
@@ -95,6 +108,7 @@ function gather(
   const input: MemorizationInput = {
     now,
     goalStarted,
+    goalStartedMemorizedOnce,
     goalNotStarted: rows.filter((row) => row.state === 0).length,
     ...libraryLoad(others, now, retention, pace),
     answeredToday: listAnswersSince(db, language, startOfLocalDay(now)).length,

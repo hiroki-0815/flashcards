@@ -84,6 +84,8 @@ test('a saved goal is read back, starting today', () => {
     newWords: null, // saved without a checked rule: the first-days spread
     newWordsToday: null,
     memoryMilestone: 0,
+    // Saved without asking for one: not an all-word goal (the coach asks for it).
+    allWords: false,
     coverageTarget: 0.9, // the default target
   });
 });

@@ -283,6 +283,11 @@ export const studyPlans = sqliteTable(
     newWordRule: text('new_word_rule', { mode: 'json' }).$type<
       { kind: 'ownPace' } | { kind: 'by'; lastNewDay: string }
     >(),
+    // An all-word goal (since 0021, P4b): complete when every word has met the memorization
+    // criteria at least once and at least 95% meet them on the same day; its 100% means that.
+    // False for goals saved before: they keep their meaning (100% = every word memorized on the
+    // same day) until the learner edits them. Not retroactive: completion is checked from now.
+    allWords: integer('all_words', { mode: 'boolean' }).notNull().default(false),
     celebratedMilestone: integer('celebrated_milestone').notNull().default(0),
     // When the plan ended, was cancelled or was completed.
     endedAt: integer('ended_at', { mode: 'timestamp_ms' }),

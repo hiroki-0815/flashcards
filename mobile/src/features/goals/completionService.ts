@@ -1,6 +1,7 @@
 // Goal completion (C10): a goal is completed when every one of its words has "memory
 // established" (記憶の定着; study/memory.ts), a product-defined learning milestone, not a
-// guarantee. On the way, 90% and 95% are milestones too. Each milestone is recorded once and
+// guarantee. An all-word goal (P4b) instead when every word has been memorized at least once
+// and at least 95% are memorized on the same day (`allWordMilestoneOf`). On the way, 90% and 95% are milestones too. Each milestone is recorded once and
 // celebrated once; completion is final (a word forgotten later never reopens the goal) and
 // changes nothing about the words: their reviews go on as always.
 import type { LearningLanguage } from '@/db/schema';
@@ -10,10 +11,14 @@ import { toDayKey, type DayKey } from './goalPlan';
 import {
   findLastCompletedPlan,
   findUncelebratedPlan,
+  listAnswerStages,
+  listStartedProgress,
   markPlanCelebrated,
   raisePlanMilestone,
 } from './goalRepository';
-import { countsForGoal, getGoal, goalCards, saveGoal, toGoal } from './goalService';
+import { countsForGoal, getGoal, goalCards, saveGoal, toGoal, type GoalCards } from './goalService';
+import { memorizedOnce } from './memorizedOnce';
+import { COMPLETION_HELD } from './memorization';
 
 /** Shares of the goal's words with memory established that are celebrated, in %. */
 export const MEMORY_MILESTONES = [90, 95, 100] as const;
@@ -31,6 +36,28 @@ export function milestoneOf(established: number, total: number): MemoryMilestone
 }
 
 /**
+ * An all-word goal's milestone (P4b): 90 and 95 as for any goal (the share memorized now);
+ * 100, its completion, only when every word has met the criteria at least once (`once`) and
+ * at least COMPLETION_HELD of them meet them now.
+ */
+export function allWordMilestoneOf(
+  established: number,
+  once: number,
+  total: number,
+): MemoryMilestone | 0 {
+  if (total <= 0) return 0;
+  if (once >= total && established >= COMPLETION_HELD * total - 1e-9) return 100;
+  const reached = MEMORY_MILESTONES.filter((m) => m < 100 && established * 100 >= m * total);
+  return reached.at(-1) ?? 0;
+}
+
+/** How many of the goal's words have met the memorization criteria at least once. */
+export function countMemorizedOnce(db: Db, language: LearningLanguage, goal: GoalCards): number {
+  const once = memorizedOnce(listAnswerStages(db, language), listStartedProgress(db, language));
+  return goalCards(db, language, goal).filter((row) => once.has(row.card.id)).length;
+}
+
+/**
  * Checks the active goal's memory (when today's list is read): records a new milestone and,
  * when every word is established, completes the goal. A paused goal waits until it is resumed
  * (pausing is the learner saying "not now"). Returns the milestone recorded now, or null.
@@ -43,7 +70,11 @@ export function checkGoalCompletion(
   const goal = getGoal(db, language);
   if (goal?.status !== 'active') return null;
   const counts = countsForGoal(db, language, goal, now);
-  const milestone = milestoneOf(counts.established, counts.total);
+  // An all-word goal by its own definition; a goal saved before keeps its meaning (every word
+  // memorized on the same day). Checked now, never dated back: no retroactive completion.
+  const milestone = goal.allWords
+    ? allWordMilestoneOf(counts.established, countMemorizedOnce(db, language, goal), counts.total)
+    : milestoneOf(counts.established, counts.total);
   if (milestone === 0 || milestone <= goal.memoryMilestone) return null;
   raisePlanMilestone(db, goal.id, milestone, now);
   return milestone;
