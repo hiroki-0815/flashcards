@@ -25,7 +25,7 @@ import { getToastMessage, showToast } from '@/lib/toast';
 import { createForecastCache } from './forecastCache';
 import { addDays, toDayKey } from './goalPlan';
 import { getGoal, pauseGoal, saveGoal } from './goalService';
-import { planJourney, planOwnPace } from './journeyService';
+import { journeyAsSaved, ownPaceAsSaved } from './testJourneys';
 import * as memorizationService from './memorizationService';
 import { goalOutlook, memorizationPlanResult } from './memorizationService';
 import { ReminderSync } from './components/ReminderSync';
@@ -895,7 +895,6 @@ describe('a goal with fewer words (C8)', () => {
     await openSavedGoalForm();
     await press('Use every word');
     expect(screen.queryByTestId('goal-words')).toBeNull();
-    expect(screen.getByTestId('goal-preview')).toHaveTextContent(/\(10 cards\)/);
     await press('Save');
     expect(getGoal(db, 'ja')!.words).toBeNull();
   });
@@ -923,7 +922,7 @@ describe('an adaptive goal (C9)', () => {
   /** Saves the journey the coach offers for 120 words by Thu, Dec 10 at 5 min a day. */
   function saveJourney() {
     const scopes = [{ kind: 'folder' as const, folderId: station }];
-    const journey = planJourney(
+    const journey = journeyAsSaved(
       db,
       'ja',
       { scopes, milestoneOn: addDays(today, 6), minutesPerDay: 5 },
@@ -1263,7 +1262,7 @@ describe('"At my own pace" goals (C12)', () => {
       day: 'numeric',
     });
   function saveOwnPace(minutesPerDay = 10) {
-    const own = planOwnPace(db, 'ja', { scopes: scopes(), minutesPerDay }, T0)!;
+    const own = ownPaceAsSaved(db, 'ja', { scopes: scopes(), minutesPerDay }, T0)!;
     saveGoal(
       db,
       'ja',
@@ -1387,7 +1386,7 @@ describe('"At my own pace" goals (C12)', () => {
   });
 
   test('a journey switched to a deadline: ordinary, its chosen day dropped; progress kept', async () => {
-    const journey = planJourney(
+    const journey = journeyAsSaved(
       db,
       'ja',
       { scopes: scopes(), milestoneOn: addDays(today, 3), minutesPerDay: 5 },
@@ -1420,7 +1419,7 @@ describe('"At my own pace" goals (C12)', () => {
   });
 
   test('a journey kept at its own pace in the form keeps its chosen day', async () => {
-    const journey = planJourney(
+    const journey = journeyAsSaved(
       db,
       'ja',
       { scopes: scopes(), milestoneOn: addDays(today, 3), minutesPerDay: 5 },

@@ -107,7 +107,6 @@ export type Said =
   | { kind: 'minutes'; minutes: number }
   | { kind: 'deadline'; day: DayKey }
   | { kind: 'reminders'; times: string[] }
-  | { kind: 'target'; target: Target }
   /** "Use 20 min a day" (with the deadline, if any). */
   | { kind: 'accept'; minutes: number; deadline: DayKey | null }
   | {
@@ -144,7 +143,7 @@ type Then =
   | { kind: 'whatIf'; draft: Draft; resume: Ask; clarify: boolean }
   /** A question about when: the plan's dates again. */
   | { kind: 'finish'; resume: Ask };
-type Change = 'first' | 'minutes' | 'deadline' | 'noDeadline' | 'target' | 'recommended' | 'back';
+type Change = 'first' | 'minutes' | 'deadline' | 'noDeadline' | 'recommended' | 'back';
 
 export type Pending = {
   /** Plans needed, in order. */
@@ -194,7 +193,6 @@ export type Event =
   | { type: 'deadline'; day: DayKey; text?: string }
   | { type: 'noDeadline'; text?: string }
   | { type: 'reminders'; times: string[]; text?: string }
-  | { type: 'target'; target: Target }
   /** Several values typed at once ("20 min, by 12/20"). */
   | {
       type: 'values';
@@ -822,21 +820,6 @@ function ackOf(state: ConversationState, draft: Draft): { kind: Change; lines: L
       ? { kind: 'deadline', lines: [{ key: 'ackDeadline', params: { date: draft.deadline } }] }
       : { kind: 'noDeadline', lines: [{ key: 'ackNoDeadline' }] };
   }
-  if (draft.target !== before.target) {
-    return {
-      kind: 'target',
-      lines: [
-        {
-          key: 'ackTarget',
-          params: {
-            percent: percentOf(draft.target),
-            targetWords: wordsForTarget(draft.target, words),
-            words,
-          },
-        },
-      ],
-    };
-  }
   if (draft.minutes === null) return { kind: 'recommended', lines: [{ key: 'ackRecommended' }] };
   return {
     kind: 'minutes',
@@ -973,11 +956,6 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
         return say(said, [...replyLines(notes), { key: 'noDeadlineAlready' }], resumeAsk(state));
       }
       return applyDraft(said, { ...state.draft, deadline: null }, notes);
-    }
-
-    case 'target': {
-      const said = heard(state, { kind: 'target', target: event.target });
-      return applyDraft(said, { ...state.draft, target: event.target }, notes);
     }
 
     case 'values': {

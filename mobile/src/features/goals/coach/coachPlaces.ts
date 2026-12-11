@@ -11,6 +11,9 @@ export const LIBRARY_PLACE = 'library';
 export const INBOX_PLACE = 'inbox';
 
 export type GoalPlaceInput = { id: string; name: string; cards: number };
+
+/** A place the learner can pick, with how many of its words are still new. */
+export type PlaceOption = GoalPlaceInput & { notStarted: number };
 /**
  * What a goal can cover, as the server needs it: all cards, the Inbox, then every folder with
  * its path ("Travel / 駅") and card count (subfolders included). Names and counts only.

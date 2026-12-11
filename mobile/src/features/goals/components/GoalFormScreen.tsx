@@ -18,7 +18,7 @@ import { DEADLINE_PRESETS, MINUTE_CHOICES, TIME_CHOICES } from '../goalChoices';
 import { addDays, daysBetween, toDayKey, type DayKey } from '../goalPlan';
 import { MAX_REMINDER_TIMES } from '../reminders';
 import { DEFAULT_TARGET, type Target } from '../memorization';
-import { useGoalActions, useGoalPreview, useOwnPaceEstimate, useSavedGoal } from '../useGoals';
+import { useGoalActions, useGoalWordCounts, useOwnPaceEstimate, useSavedGoal } from '../useGoals';
 import { useMemorizationOutlook } from '../useMemorizationOutlook';
 import { MemorizationOutlookView, TargetChoice } from './MemorizationOutlookView';
 import { useNotificationPermission } from '../useReminders';
@@ -98,7 +98,7 @@ export function GoalFormScreen() {
     if (allowed) setTimes([...times, time].sort());
   };
   const [error, setError] = useState<AppErrorCode | null>(null);
-  const preview = useGoalPreview(scopes, deadline, minutes, words);
+  const counts = useGoalWordCounts(scopes, words);
   // At its own pace a goal has no deadline or final check: its plan adjusts itself, always
   // within its minutes (so it needs a daily time).
   const adaptive = ownPace;
@@ -216,8 +216,6 @@ export function GoalFormScreen() {
       setError(e.code);
     }
   };
-
-  const fit = preview.feasibility;
 
   return (
     <>
@@ -486,7 +484,7 @@ export function GoalFormScreen() {
         {words !== null ? (
           <View className="gap-2 rounded-xl bg-surface p-4">
             <Text testID="goal-words" className="text-base text-ink">
-              {t('goals.formWords', { count: preview.total, total: preview.wordsInPlaces })}
+              {t('goals.formWords', { count: counts.total, total: counts.wordsInPlaces })}
             </Text>
             <Pressable
               onPress={() => change(() => setWords(null))}
@@ -498,69 +496,6 @@ export function GoalFormScreen() {
                 {t('goals.useEveryWord')}
               </Text>
             </Pressable>
-          </View>
-        ) : null}
-
-        {/* Older goals only: an all-word goal's alternatives come from its plan (above). */}
-        {preview.total > 0 && !adaptive && !allWords ? (
-          <View testID="goal-preview-box" className="gap-2 rounded-xl bg-surface p-4">
-            <Text testID="goal-preview" className="text-base text-ink">
-              {preview.dailyNew > 0
-                ? t('goals.preview', { count: preview.dailyNew, total: preview.total })
-                : t('goals.previewDone')}
-            </Text>
-            <Text testID="goal-busiest" className="text-base text-ink">
-              {t('goals.busiest', { minutes: preview.busiestMinutes })}
-            </Text>
-            {preview.overdue.reviews > 0 ? (
-              <Text testID="goal-overdue" className="text-sm text-inkMuted">
-                {t('goals.overdue', {
-                  count: preview.overdue.reviews,
-                  minutes: preview.overdue.minutes,
-                })}
-              </Text>
-            ) : null}
-            {preview.dailyNew > 0 && days >= 5 ? (
-              <Text className="text-sm text-inkMuted">{t('goals.previewHint')}</Text>
-            ) : null}
-
-            {minutes !== null && fit.fits ? (
-              <Text testID="goal-fit" className="text-base font-semibold text-ink">
-                {t('goals.fits', { minutes })}
-              </Text>
-            ) : null}
-            {minutes !== null && !fit.fits ? (
-              <View className="gap-2">
-                <Text testID="goal-fit" className="text-base font-semibold text-danger">
-                  {t('goals.notFit', { needed: fit.minutesNeeded, minutes })}
-                </Text>
-                <Pressable
-                  onPress={() => change(() => setMinutes(fit.minutesNeeded))}
-                  accessibilityRole="button"
-                  className="rounded-lg bg-field px-3 py-2.5 active:opacity-70"
-                >
-                  <Text className="text-base text-ink">
-                    {t('goals.useMinutes', { minutes: fit.minutesNeeded })}
-                  </Text>
-                </Pressable>
-                {fit.earliestDeadline ? (
-                  <Pressable
-                    onPress={() => change(() => setDeadline(fit.earliestDeadline!))}
-                    accessibilityRole="button"
-                    className="rounded-lg bg-field px-3 py-2.5 active:opacity-70"
-                  >
-                    <Text className="text-base text-ink">
-                      {t('goals.moveDeadline', { date: formatDay(fit.earliestDeadline) })}
-                    </Text>
-                  </Pressable>
-                ) : null}
-                <Text testID="goal-cards-fit" className="text-sm text-inkMuted">
-                  {fit.cardsThatFit > 0
-                    ? t('goals.cardsFit', { count: fit.cardsThatFit })
-                    : t('goals.reviewsFill', { minutes })}
-                </Text>
-              </View>
-            ) : null}
           </View>
         ) : null}
 

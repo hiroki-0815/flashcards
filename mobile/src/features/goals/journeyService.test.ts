@@ -38,13 +38,8 @@ import {
   saveGoal,
 } from './goalService';
 import { finishMoves, wordsStartedBy } from './journey';
-import {
-  getJourneyProgress,
-  planJourney,
-  planOwnPace,
-  refreshAdaptiveDay,
-  type Journey,
-} from './journeyService';
+import { getJourneyProgress, refreshAdaptiveDay } from './journeyService';
+import { journeyAsSaved, ownPaceAsSaved, type SavedJourney as Journey } from './testJourneys';
 import { getPlannedReminders } from './reminderService';
 import { getTopUpCardIds } from './topUpService';
 import { forecastAdaptiveGoal } from './workloadService';
@@ -78,7 +73,7 @@ const newByDay = (journey: Journey) =>
   journey.forecast.days.map((d) => ({ day: d.day, newCards: d.newWords }));
 
 function startJourney(now = T0): Journey {
-  const journey = planJourney(db, 'ja', tight(), now)!;
+  const journey = journeyAsSaved(db, 'ja', tight(), now)!;
   saveGoal(
     db,
     'ja',
@@ -111,108 +106,6 @@ describe('the pure rules', () => {
     expect(finishMoves('2026-12-20', '2026-12-19')).toBe(false);
     expect(finishMoves('2026-12-20', '2026-12-22')).toBe(true);
     expect(finishMoves('2026-12-20', '2026-12-18')).toBe(true);
-  });
-});
-
-describe('the journey the coach offers', () => {
-  test('keeps every word and the minutes; every word is introduced after the chosen day', () => {
-    const words = addWords(120);
-    const journey = planJourney(db, 'ja', tight(), T0)!;
-    expect([...journey.words].sort()).toEqual(words.map((w) => w.id).sort());
-    expect(journey.finishOn! > journey.milestoneOn).toBe(true);
-    expect(Math.max(...journey.forecast.days.map((d) => d.minutes))).toBeLessThanOrEqual(5);
-    expect(journey.forecast.days.reduce((sum, d) => sum + d.newWords, 0)).toBe(120);
-    expect(journey.forecast.allStartedOn).toBe(journey.finishOn);
-  });
-
-  test('step 1 comes from the same forecast as the estimate', () => {
-    addWords(120);
-    const journey = planJourney(db, 'ja', tight(), T0)!;
-    expect(journey.milestoneWords).toBe(wordsStartedBy(newByDay(journey), journey.milestoneOn, 0));
-    expect(journey.milestoneWords).toBeGreaterThan(0);
-    expect(journey.milestoneWords).toBeLessThan(120);
-  });
-
-  test('words already started count toward step 1', () => {
-    const words = addWords(120);
-    for (const w of words.slice(0, 10)) gradeCard(db, w.id, 'easy', atDay(-3));
-    const journey = planJourney(db, 'ja', tight(), T0)!;
-    expect(journey.milestoneWords).toBe(wordsStartedBy(newByDay(journey), journey.milestoneOn, 10));
-  });
-
-  test('reviews of words studied before (anywhere) push the estimate later', () => {
-    addWords(120);
-    const calm = planJourney(db, 'ja', tight(), T0)!;
-    // Studied in October: outside the 30 days that set the learner's pace, so only their
-    // reviews differ between the two journeys.
-    const old = addWords(30, null, '古');
-    for (const w of old) {
-      gradeCard(db, w.id, 'easy', new Date(2026, 9, 3, 9));
-      gradeCard(db, w.id, 'good', new Date(2026, 9, 20, 9));
-    }
-    const busy = planJourney(db, 'ja', tight(), T0)!;
-    expect(busy.finishOn! > calm.finishOn!).toBe(true);
-  });
-
-  test('no journey when the goal already fits, without a time limit, or without words', () => {
-    addWords(10);
-    expect(planJourney(db, 'ja', { ...tight(), minutesPerDay: 60 }, T0)).toBeNull();
-    expect(planJourney(db, 'ja', { ...tight(), minutesPerDay: null }, T0)).toBeNull();
-    const empty = createFolder(db, '空', T0);
-    expect(
-      planJourney(db, 'ja', { ...tight(), scopes: [{ kind: 'folder', folderId: empty.id }] }, T0),
-    ).toBeNull();
-  });
-
-  test('offered even when no date can be worked out within a year: reviews first, no estimate', () => {
-    addWords(20);
-    // 1,500 forgotten words at 1 min a day: reviews fill every day of the year.
-    const old = addWords(1500, null, '古');
-    for (const w of old) gradeCard(db, w.id, 'easy', atDay(-30));
-    for (const w of old) gradeCard(db, w.id, 'again', atDay(-1));
-    const journey = planJourney(db, 'ja', { ...tight(), minutesPerDay: 1 }, T0)!;
-    expect(journey).not.toBeNull();
-    expect(journey.finishOn).toBeNull();
-    expect(journey.words).toHaveLength(20);
-    expect(journey.milestoneWords).toBe(0);
-    // Saved, it is an adaptive goal with no estimate.
-    saveGoal(
-      db,
-      'ja',
-      {
-        scopes: stationScope(),
-        words: journey.words,
-        deadline: journey.finishOn,
-        milestoneOn: journey.milestoneOn,
-        minutesPerDay: 1,
-      },
-      T0,
-    );
-    expect(getGoal(db, 'ja')).toMatchObject({ deadline: null, estimatedFinish: null });
-  });
-
-  test("what the coach shows is the plan's forecast: today's new words, its days, never over the minutes", () => {
-    addWords(120);
-    const journey = planJourney(db, 'ja', tight(), T0)!;
-    const { forecast, preview } = journey;
-    expect(preview.dailyNew).toBe(forecast.days[0].newWords);
-    expect(preview.feasibility.fits).toBe(true);
-    // Through the estimate: one day per forecast day up to it.
-    expect(preview.days.at(-1)!.day).toBe(journey.finishOn);
-    expect(preview.days.map((d) => d.newCards)).toEqual(
-      forecast.days.slice(0, preview.days.length).map((d) => d.newWords),
-    );
-    expect(preview.busiestMinutes).toBeLessThanOrEqual(5);
-    expect(preview.total).toBe(120);
-  });
-
-  test('planning saves nothing and changes no progress', () => {
-    const words = addWords(120);
-    gradeCard(db, words[0].id, 'good', T0);
-    const before = reviewRows();
-    planJourney(db, 'ja', tight(), T0);
-    expect(getGoal(db, 'ja')).toBeNull();
-    expect(reviewRows()).toEqual(before);
   });
 });
 
@@ -453,7 +346,7 @@ describe('the estimate follows real progress', () => {
 
   test('no move is told on the day the goal is saved, whatever estimate it was saved with', () => {
     addWords(120);
-    const journey = planJourney(db, 'ja', tight(), T0)!;
+    const journey = journeyAsSaved(db, 'ja', tight(), T0)!;
     saveGoal(
       db,
       'ja',
@@ -706,7 +599,7 @@ test('a phone upgraded with a journey from before: the app reads it as adaptive 
 
 describe('"At my own pace": adaptive from the start, no chosen day (C11)', () => {
   function startOwnPace(minutesPerDay = 5, now = T0) {
-    const own = planOwnPace(db, 'ja', { scopes: stationScope(), minutesPerDay }, now)!;
+    const own = ownPaceAsSaved(db, 'ja', { scopes: stationScope(), minutesPerDay }, now)!;
     saveGoal(
       db,
       'ja',
@@ -748,8 +641,8 @@ describe('"At my own pace": adaptive from the start, no chosen day (C11)', () =>
 
   test('the same plan as a journey: the adaptive forecast for the same words and minutes', () => {
     addWords(120);
-    const own = planOwnPace(db, 'ja', { scopes: stationScope(), minutesPerDay: 5 }, T0)!;
-    const journey = planJourney(db, 'ja', tight(), T0)!;
+    const own = ownPaceAsSaved(db, 'ja', { scopes: stationScope(), minutesPerDay: 5 }, T0)!;
+    const journey = journeyAsSaved(db, 'ja', tight(), T0)!;
     expect(own.words).toEqual(journey.words);
     expect(own.finishOn).toBe(journey.finishOn);
     expect(newByDay(own as Journey)).toEqual(newByDay(journey));

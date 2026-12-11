@@ -8,7 +8,7 @@ import type { Db } from '@/db/types';
 import { getFolderTree } from '@/features/library/folderService';
 import { getDesiredRetention } from '@/features/settings/settingsService';
 
-import { draftScopes, goalPlaces, LIBRARY_PLACE, type GoalPlaceInput } from '../coach/coachPlaces';
+import { draftScopes, goalPlaces, LIBRARY_PLACE, type PlaceOption } from '../coach/coachPlaces';
 import { toDayKey, type DayKey } from '../goalPlan';
 import { countsFor } from '../goalService';
 import { explainMemorizationPlan, memorizationPlanResult } from '../memorizationService';
@@ -16,7 +16,6 @@ import type { PlanExplanation } from '../memorizationPlan';
 import type { PlanRequest, PlanResult, Selection } from './planConversation';
 
 /** A place the coach offers. */
-export type PlaceOption = GoalPlaceInput & { notStarted: number };
 
 export type PlanCoachEngine = {
   today: DayKey;

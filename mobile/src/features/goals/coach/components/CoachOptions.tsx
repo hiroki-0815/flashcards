@@ -5,17 +5,12 @@ import { Pressable, Text, View } from 'react-native';
 
 import { Chip } from '@/components/ui/Chip';
 
-import { useFormatDay } from '../../components/useFormatDay';
-import { DEADLINE_PRESETS, MINUTE_CHOICES, TIME_CHOICES } from '../../goalChoices';
-import { addDays, type DayKey } from '../../goalPlan';
+import { TIME_CHOICES } from '../../goalChoices';
 import { MAX_REMINDER_TIMES } from '../../reminders';
-import type { PlaceOption } from '../coachEngine';
-import { LIBRARY_PLACE } from '../coachPlaces';
-import { dayOf, OWN_PACE, type OwnPaceAnswer } from '../coachState';
+import { LIBRARY_PLACE, type PlaceOption } from '../coachPlaces';
 
 /** Folders shown before "More…": the most cards still to learn first. */
 const TOP_FOLDERS = 5;
-const MAX_GOAL_DAYS = 365;
 
 /** A wide action button (the next step), easy to reach with a thumb. */
 export function ActionButton({
@@ -131,145 +126,6 @@ export function PlacePicker({
         disabled={chosen.length === 0}
         onPress={() => onDone(places.map((p) => p.id).filter((id) => chosen.includes(id)))}
       />
-    </View>
-  );
-}
-
-export function DeadlinePicker({
-  today,
-  initial,
-  recommended,
-  onDone,
-}: {
-  today: DayKey;
-  initial: DayKey | OwnPaceAnswer | undefined;
-  /**
-   * What the coach recommends: a day (marked if a usual choice, else offered first) or "at my
-   * own pace" (marked).
-   */
-  recommended?: DayKey | OwnPaceAnswer;
-  onDone: (deadline: DayKey | OwnPaceAnswer) => void;
-}) {
-  const { t } = useTranslation();
-  const formatDay = useFormatDay();
-  const [picking, setPicking] = useState(false);
-  const [day, setDay] = useState<DayKey>(dayOf(initial) ?? addDays(today, 13));
-  const last = addDays(today, MAX_GOAL_DAYS);
-  return (
-    <View className="gap-3">
-      <View className="flex-row flex-wrap gap-2">
-        {/* "At my own pace" first: as good a choice as a deadline (C12). */}
-        <Chip
-          role="button"
-          label={
-            recommended === OWN_PACE
-              ? t('coach.deadlineRecommended', { label: t('coach.answerOwnPace') })
-              : t('coach.answerOwnPace')
-          }
-          selected={false}
-          onPress={() => onDone(OWN_PACE)}
-        />
-        {recommended &&
-        recommended !== OWN_PACE &&
-        !DEADLINE_PRESETS.some((p) => addDays(today, p.days - 1) === recommended) ? (
-          <Chip
-            role="button"
-            label={t('coach.deadlineRecommended', { label: formatDay(recommended) })}
-            selected={false}
-            onPress={() => onDone(recommended)}
-          />
-        ) : null}
-        {DEADLINE_PRESETS.map((preset) => {
-          const day = addDays(today, preset.days - 1);
-          return (
-            <Chip
-              key={preset.days}
-              role="button"
-              label={
-                day === recommended
-                  ? t('coach.deadlineRecommended', { label: t(preset.label) })
-                  : t(preset.label)
-              }
-              selected={false}
-              onPress={() => onDone(day)}
-            />
-          );
-        })}
-        <Chip
-          role="button"
-          label={t('coach.pickDate')}
-          selected={picking}
-          onPress={() => setPicking(true)}
-        />
-      </View>
-      {picking ? (
-        <View className="gap-3 rounded-xl bg-surface p-3">
-          <View className="flex-row items-center justify-between">
-            <Chip
-              role="button"
-              label="‹"
-              selected={false}
-              disabled={day <= today}
-              onPress={() => setDay(addDays(day, -1))}
-              testID="deadline-earlier"
-              accessibilityLabel={t('coach.dayEarlier')}
-            />
-            <Text testID="deadline-picked" className="text-lg font-semibold text-ink">
-              {formatDay(day)}
-            </Text>
-            <Chip
-              role="button"
-              label="›"
-              selected={false}
-              disabled={day >= last}
-              onPress={() => setDay(addDays(day, 1))}
-              testID="deadline-later"
-              accessibilityLabel={t('coach.dayLater')}
-            />
-          </View>
-          <ActionButton
-            primary
-            label={t('coach.useDate', { date: formatDay(day) })}
-            onPress={() => onDone(day)}
-          />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-export function MinutesPicker({
-  recommended,
-  noLimit = true,
-  onDone,
-}: {
-  /** The time the plan needs: marked, and added if it is not one of the usual choices. */
-  recommended?: number;
-  /** Offer "No limit" (not at my own pace, which is paced by the daily time). */
-  noLimit?: boolean;
-  onDone: (minutes: number | null) => void;
-}) {
-  const { t } = useTranslation();
-  const choices: number[] = MINUTE_CHOICES.filter((m) => m !== null);
-  if (recommended !== undefined && !choices.includes(recommended)) choices.push(recommended);
-  choices.sort((a, b) => a - b);
-  return (
-    <View className="flex-row flex-wrap gap-2">
-      {[...choices, ...(noLimit ? [null] : [])].map((m) => (
-        <Chip
-          key={String(m)}
-          role="button"
-          label={
-            m === null
-              ? t('goals.noLimit')
-              : m === recommended
-                ? t('coach.minutesRecommended', { minutes: m })
-                : t('goals.minutesOption', { minutes: m })
-          }
-          selected={false}
-          onPress={() => onDone(m)}
-        />
-      ))}
     </View>
   );
 }

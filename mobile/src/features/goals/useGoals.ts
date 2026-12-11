@@ -9,9 +9,11 @@ import { now } from '@/lib/clock';
 
 import type { DayKey } from './goalPlan';
 import {
+  cardsOf,
   endGoal,
   getGoal,
   getGoalProgress,
+  goalCards,
   pauseGoal,
   resumeGoal,
   saveGoal,
@@ -26,7 +28,7 @@ import {
 } from './completionService';
 import { getFinalCheckResult } from './finalCheckService';
 import { getJourneyProgress } from './journeyService';
-import { forecastAdaptiveGoal, getGoalWorkload, previewGoal } from './workloadService';
+import { forecastAdaptiveGoal, getGoalWorkload } from './workloadService';
 
 const GOAL_TABLES = [
   'cards',
@@ -49,19 +51,19 @@ export function useSavedGoal() {
   return useLiveRead(() => getGoal(db, language), ['study_plans', 'study_plan_targets'], language);
 }
 
-/** New cards a day, minutes and whether it fits, while the learner fills in the form. */
-export function useGoalPreview(
-  scopes: StudyScope[],
-  deadline: DayKey,
-  minutesPerDay: number | null,
-  /** A goal's chosen words, or null for every word of the places. */
-  words: string[] | null = null,
-) {
+/**
+ * The form's word counts: the goal's words, and every word of its places (they differ for a
+ * goal with fewer words). Reads only; no forecast.
+ */
+export function useGoalWordCounts(scopes: StudyScope[], words: string[] | null) {
   const language = useLearningLanguage();
-  const key = `${language}|${JSON.stringify(scopes)}|${deadline}|${minutesPerDay}|${JSON.stringify(words)}`;
+  const key = `${language}|${JSON.stringify(scopes)}|${JSON.stringify(words)}`;
   return useLiveRead(
-    () => previewGoal(db, language, { scopes, words, deadline, minutesPerDay }, now()),
-    ['cards', 'review_states', 'review_logs', 'app_settings'],
+    () => ({
+      total: goalCards(db, language, { scopes, words }).length,
+      wordsInPlaces: cardsOf(db, language, scopes).length,
+    }),
+    ['cards', 'folders'],
     key,
   );
 }

@@ -487,21 +487,6 @@ describe('after the plan is accepted', () => {
     expect(keysOf(s).filter((k) => k === 'askReminders')).toHaveLength(1);
     expect(goalToSave(s)).toMatchObject({ minutes: 15, reminderTimes: ['07:30'] });
   });
-
-  test('a new target is worked out before the card shows it', () => {
-    const { settle } = engine({ 20: {} });
-    let s = run(
-      settle(pick(start())),
-      [{ type: 'accept' }, { type: 'reminders', times: [] }],
-      settle,
-    );
-    s = converse(s, { type: 'target', target: 0.95 });
-    expect(currentAsk(s)).toBeNull();
-    expect(lastSaid(s)).toEqual(['Aiming for 95%: 95 of your 100 words.']);
-    s = settle(s);
-    expect(currentAsk(s)).toEqual({ kind: 'card' });
-    expect(goalToSave(s)?.target).toBe(0.95);
-  });
 });
 
 describe('typed messages', () => {

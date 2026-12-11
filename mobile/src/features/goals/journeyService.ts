@@ -8,104 +8,19 @@
 import type { LearningLanguage } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { listCardsFirstStudiedSince } from '@/features/study/studyQueueRepository';
-import type { StudyScope } from '@/features/study/studyScope';
 
 import type { AdaptiveForecast } from './adaptivePlan';
 import { addDays, fromDayKey, toDayKey, type DayKey } from './goalPlan';
 import { updatePlan } from './goalRepository';
-import {
-  cardsOf,
-  countsForGoal,
-  getGoal,
-  goalCards,
-  ruleForToday,
-  type StudyGoal,
-} from './goalService';
+import { countsForGoal, getGoal, goalCards, ruleForToday, type StudyGoal } from './goalService';
 import { finishMoves, wordsStartedBy } from './journey';
 import { todayNewWords } from './memorization';
 import { memorizationInput } from './memorizationService';
-import {
-  checkGoal,
-  forecastAdaptiveGoal,
-  previewAdaptive,
-  type GoalPreview,
-} from './workloadService';
-
-/** A journey the coach offers: every word, the learner's minutes, two steps. */
-export type Journey = {
-  /** Every word of the places now: the journey's fixed set. */
-  words: string[];
-  /** Step 1: the learner's day, and about how many words are started by then. */
-  milestoneOn: DayKey;
-  milestoneWords: number;
-  /**
-   * Step 2: the estimated day every word is introduced (the saved goal's estimate), or null
-   * when none can be worked out within a year (reviews first; the date comes later).
-   */
-  finishOn: DayKey | null;
-  /** The plan (it keeps the minutes). */
-  forecast: AdaptiveForecast;
-  /** The same plan as the coach shows it. */
-  preview: GoalPreview;
-};
+import { forecastAdaptiveGoal } from './workloadService';
 
 /** New words of the forecast as the day-by-day list wordsStartedBy reads. */
 const newByDay = (forecast: AdaptiveForecast) =>
   forecast.days.map((d) => ({ day: d.day, newCards: d.newWords }));
-
-/**
- * A two-step journey for a goal that does not fit by `milestoneOn` at `minutesPerDay`, or
- * null: it already fits, there is no limit, or no words. Always offered otherwise, also with
- * no estimate within a year. Step 1 and the estimate come from one forecast.
- */
-export function planJourney(
-  db: Db,
-  language: LearningLanguage,
-  goal: { scopes: StudyScope[]; milestoneOn: DayKey; minutesPerDay: number | null },
-  now: Date = new Date(),
-): Journey | null {
-  const { minutesPerDay, milestoneOn } = goal;
-  if (minutesPerDay === null) return null;
-  const words = cardsOf(db, language, goal.scopes).map((row) => row.card.id);
-  if (words.length === 0) return null;
-  const shape = { scopes: goal.scopes, words, minutesPerDay };
-  if (checkGoal(db, language, { ...shape, deadline: milestoneOn }, now).fits) return null;
-  const { forecast, preview } = previewAdaptive(db, language, shape, now);
-  const counts = countsForGoal(db, language, shape, now);
-  return {
-    words,
-    milestoneOn,
-    milestoneWords: wordsStartedBy(
-      newByDay(forecast),
-      milestoneOn,
-      counts.total - counts.notStarted,
-    ),
-    finishOn: forecast.allStartedOn,
-    forecast,
-    preview,
-  };
-}
-
-/** A goal learned "At my own pace": every word, the learner's minutes, no chosen day. */
-export type OwnPace = Omit<Journey, 'milestoneOn' | 'milestoneWords'>;
-
-/**
- * Every word of the places at `minutesPerDay` in the adaptive plan (reviews first, new words
- * as room allows), with no day chosen; the estimate is null when none can be worked out
- * within a year. null: no words. No date is ever made up for it.
- */
-export function planOwnPace(
-  db: Db,
-  language: LearningLanguage,
-  goal: { scopes: StudyScope[]; minutesPerDay: number },
-  now: Date = new Date(),
-): OwnPace | null {
-  const words = cardsOf(db, language, goal.scopes).map((row) => row.card.id);
-  if (words.length === 0) return null;
-  const shape = { scopes: goal.scopes, words, minutesPerDay: goal.minutesPerDay };
-  const { forecast, preview } = previewAdaptive(db, language, shape, now);
-  return { words, finishOn: forecast.allStartedOn, forecast, preview };
-}
 
 /** A move of the estimate, for the supportive message. */
 export type FinishMove = { from: DayKey; to: DayKey };

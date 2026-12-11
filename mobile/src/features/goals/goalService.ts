@@ -703,16 +703,3 @@ export function newCardsPerDay(db: Db, language: LearningLanguage, now: Date = n
   const progress = getGoalProgress(db, language, now);
   return goalShapesToday(progress) ? progress.plan.dailyNew : NEW_WORDS_PER_DAY;
 }
-
-/** What a goal would ask per day, for the form's preview (saves nothing). */
-export function previewDailyNew(
-  db: Db,
-  language: LearningLanguage,
-  input: GoalCards & { deadline: DayKey },
-  now: Date = new Date(),
-): { total: number; dailyNew: number } {
-  const today = toDayKey(now);
-  const counts = countsForGoal(db, language, input, now);
-  const plan = planGoal(counts, today, input.deadline, today);
-  return { total: counts.total, dailyNew: plan.dailyNew };
-}

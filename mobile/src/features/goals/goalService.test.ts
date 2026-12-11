@@ -21,7 +21,6 @@ import {
   getGoalProgress,
   newCardsPerDay,
   pauseGoal,
-  previewDailyNew,
   resumeGoal,
   saveGoal,
 } from './goalService';
@@ -411,14 +410,6 @@ describe('the daily new-card limit', () => {
     expect(newCardsPerDay(db, 'ja', T0)).toBe(2);
     expect(getDueCards(db, { kind: 'library' }, 'ja', T0)).toHaveLength(2);
   });
-});
-
-test('the form preview shows the daily number before saving, without saving', () => {
-  addCards(50, null);
-  expect(
-    previewDailyNew(db, 'ja', { scopes: [{ kind: 'library' }], deadline: inDays(13) }, T0),
-  ).toEqual({ total: 50, dailyNew: 5 });
-  expect(getGoal(db, 'ja')).toBeNull();
 });
 
 describe('the memorization target (90%, 95% or 100% of the words)', () => {

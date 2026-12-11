@@ -53,8 +53,6 @@ export function saidText(
       return said.times.length === 0
         ? t('planCoach.saidNoReminders')
         : said.times.join(t('planCoach.listSeparator'));
-    case 'target':
-      return t('planCoach.saidTarget', { percent: Math.round(said.target * 100) });
     case 'accept':
       return said.deadline
         ? t('planCoach.saidAcceptDeadline', {
