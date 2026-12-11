@@ -19,10 +19,17 @@ export function CoachDatesCard({
 }) {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
+  // The card hugs its content (self-start): a label with flex-1 has no width of its own, so a
+  // long value ("2027年5月〜6月ごろ") squeezed it to a letter (iPhone, 2026-12-11). The label keeps
+  // its width; a value too long for the card wraps instead.
   const row = (testID: string, label: string, value: string, strong = false) => (
     <View testID={testID} className="flex-row justify-between gap-3">
-      <Text className={`flex-1 text-base text-ink ${strong ? 'font-semibold' : ''}`}>{label}</Text>
-      <Text className={`text-base text-ink ${strong ? 'font-semibold' : ''}`}>{value}</Text>
+      <Text className={`shrink-0 text-base text-ink ${strong ? 'font-semibold' : ''}`}>
+        {label}
+      </Text>
+      <Text className={`shrink text-right text-base text-ink ${strong ? 'font-semibold' : ''}`}>
+        {value}
+      </Text>
     </View>
   );
   return (
@@ -55,7 +62,8 @@ export function CoachDatesCard({
         ? row(
             'coach-dates-95',
             t('planCoach.card95'),
-            t('planCoach.cardAround', { date: formatDay(card.d95) }),
+            // 95% by month (see PERIOD_PARAMS).
+            t('planCoach.cardAround', { date: formatPeriod(parsePeriod(card.d95)) }),
           )
         : null}
       {card.all === 'none' || card.all === 'unsure'

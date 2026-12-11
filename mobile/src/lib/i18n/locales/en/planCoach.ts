@@ -54,6 +54,7 @@ export const planCoach = {
   deadlineSettle: "More time a day wouldn't change much: memories need more days to settle.",
   deadlineMoreMinutes: 'About {{minutes}} min a day would make it likely.',
   deadlineLaterDay: 'With {{minutes}} min a day, {{day}} is realistic.',
+  deadlineNoLaterDay: 'With the current plan, no deadline within a year looks likely.',
   movedLater_one: "That's about {{count}} day later.",
   movedLater_other: "That's about {{count}} days later.",
   movedSooner_one: "That's about {{count}} day sooner.",

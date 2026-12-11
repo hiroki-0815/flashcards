@@ -27,6 +27,7 @@ export const outlook = {
   reasonConsolidation: 'Memory needs more days to settle. More time a day wouldn’t change much.',
   reasonBoth: 'More time a day would help, but memory also needs more days to settle.',
   alternativesTitle: 'What would likely work',
+  noLaterDay: 'With the current plan, no deadline within a year looks likely.',
   altMinutes: '{{minutes}} min a day: more reviews fit in, so words settle sooner',
   altLaterDay: 'Until {{date}}: gives your memory time to settle',
   altFewerWords_one: 'About {{count}} word: each gets more reviews',

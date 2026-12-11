@@ -128,7 +128,16 @@ export type Milestones = {
   all: DayRange | null;
 };
 
-export type Pace = { minutes: number; milestones: Milestones };
+export type Pace = {
+  minutes: number;
+  /**
+   * What the screens show: reconciled with every longer daily time (`reconcileMilestones`), so
+   * more time never shows a later date.
+   */
+  milestones: Milestones;
+  /** This time's own simulation, before reconciling (kept for checks and comparisons). */
+  simulated?: Milestones;
+};
 
 export type AllWordDetails = {
   /**

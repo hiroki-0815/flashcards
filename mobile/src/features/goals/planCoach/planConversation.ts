@@ -58,9 +58,13 @@ export type Draft = {
 /** A line the coach says: a template (planCoach.*) and its values; dates are day keys. */
 export type Line = { key: string; params?: Record<string, string | number> };
 /** Values that are days (shown in the app's date format). */
-export const DATE_PARAMS = ['date', 'late', 'earliest', 'day', 'd90', 'd95'];
-/** Values that are periods, `likely/late` day keys (shown by month: "Aug–Sep"). */
-export const PERIOD_PARAMS = ['period'];
+export const DATE_PARAMS = ['date', 'late', 'earliest', 'day', 'd90'];
+/**
+ * Values that are periods, `likely/late` day keys (shown by month: "Aug–Sep"). The 95% milestone
+ * is one (P7, 2026-12-11): its runs can split into an early and a late group, so a single day
+ * would be more precise than the forecast is.
+ */
+export const PERIOD_PARAMS = ['period', 'd95'];
 /** A period as a line's value (see PERIOD_PARAMS). */
 export const periodParam = (range: DayRange) => `${range.likely}/${range.late ?? ''}`;
 
@@ -391,7 +395,7 @@ function planLines(state: ConversationState, result: PlanResult, chosen: boolean
 function milestoneLines(milestones: Milestones): Line[] {
   const { held90, held95 } = milestones;
   if (held90 && held95) {
-    return [{ key: 'allMilestones', params: { d90: held90.likely, d95: held95.likely } }];
+    return [{ key: 'allMilestones', params: { d90: held90.likely, d95: periodParam(held95) } }];
   }
   return held90 ? [{ key: 'allMilestone90', params: { d90: held90.likely } }] : [];
 }
@@ -442,7 +446,7 @@ function allWordLines(plan: MemorizationPlan, chosen: boolean, provisional = fal
       params: {
         minutes: faster.minutes,
         d90: m.held90?.likely ?? '',
-        d95: m.held95?.likely ?? '',
+        d95: m.held95 ? periodParam(m.held95) : '',
         period: m.all ? periodParam(m.all) : '',
       },
     });
@@ -482,6 +486,10 @@ function deadlineLines(result: PlanResult): Line[] {
     } else if (alt.kind === 'laterDay') {
       lines.push({ key: 'deadlineLaterDay', params: { minutes: plan.minutes, day: alt.day } });
     }
+  }
+  // Every later day offered is checked; when none within the year is likely, it is said.
+  if (!check.alternatives.some((alt) => alt.kind === 'laterDay')) {
+    lines.push({ key: 'deadlineNoLaterDay' });
   }
   return lines;
 }
@@ -654,7 +662,10 @@ function resolve(state: ConversationState, pending: Pending): ConversationState 
     case 'times': {
       const plan = result!;
       const mine = plan.plan.reached;
-      const mineAll = plan.plan.allWords?.chosen.milestones;
+      // The current time's own dates (not reconciled upward): a gain is claimed only when
+      // the other time's shown dates beat what this time's simulation itself says.
+      const chosenPace = plan.plan.allWords?.chosen;
+      const mineAll = chosenPace?.simulated ?? chosenPace?.milestones;
       const options = timeOptions(state, then.direction).filter(
         (o) =>
           then.direction !== 'more' ||

@@ -9,6 +9,7 @@ export type DatesCard = {
   /** The daily time the dates are for (from the plan's lead line), or null. */
   minutes: number | null;
   d90: string | null;
+  /** 95%: a period by month (see PERIOD_PARAMS), as its runs can split. */
   d95: string | null;
   /**
    * Every word: a period (see PERIOD_PARAMS), 'none' (reliably not within a year at this time)

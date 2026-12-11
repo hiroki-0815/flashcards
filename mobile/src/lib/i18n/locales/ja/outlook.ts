@@ -26,6 +26,7 @@ export const outlook: JapaneseTranslation['outlook'] = {
   reasonConsolidation: '記憶の定着には日数が必要です。1日の時間を増やしても、あまり変わりません。',
   reasonBoth: '1日の時間を増やすと良くなりますが、記憶の定着には日数も必要です。',
   alternativesTitle: 'こうすれば達成できそうです',
+  noLaterDay: '現在の学習プランでは、1年以内の達成を見込める期限が見つかりませんでした。',
   altMinutes: '1日{{minutes}}分：復習がしっかり入り、早く定着します',
   altLaterDay: '{{date}}まで：記憶が定着する時間ができます',
   altFewerWords_other: '約{{count}}語に絞る：1語あたりの復習が増えます',

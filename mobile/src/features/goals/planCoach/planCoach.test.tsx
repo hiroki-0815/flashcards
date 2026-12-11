@@ -28,6 +28,7 @@ import { insertNewReviewState } from '@/features/study/reviewStateRepository';
 import { normalizeTerm } from '@/lib/text';
 import { fakeNotifications } from '@/lib/testNotifications';
 
+import { formatPeriod, type PeriodRange } from '../components/useFormatPeriod';
 import { addDays, fromDayKey, toDayKey, type DayKey } from '../goalPlan';
 import { getGoal } from '../goalService';
 import { memorizationPlanResult } from '../memorizationService';
@@ -123,6 +124,9 @@ const tap = async (name: string | RegExp, role: 'button' | 'checkbox' = 'button'
 };
 const fmt = (day: DayKey) =>
   fromDayKey(day)!.toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' });
+/** A period by month, as the app shows it (this year from the test clock). */
+const period = (range: PeriodRange) =>
+  formatPeriod(range, 'en', Number(toDayKey(T0).slice(0, 4)), (m) => `from ${m}`);
 /** The coach said this sentence (a message's sentences share one bubble). */
 const said = (text: string | RegExp) =>
   expect(
@@ -166,12 +170,18 @@ test('the default flow: words, the recommended plan, accept, reminders, the card
   // The numbers are the plan's own: every word is the goal, its milestones on the way.
   said(`This plan covers all 12 words. I recommend ${plan.minutes} min a day.`);
   // The dates: a card in the message (not sentences), for the recommended daily time.
-  const { held90 } = plan.allWords!.chosen.milestones;
+  const { held90, held95 } = plan.allWords!.chosen.milestones;
   const dates = screen.getAllByTestId('coach-dates').at(-1)!;
   expect(dates).toHaveTextContent(new RegExp(`^At ${plan.minutes} min a day`));
   if (held90) {
     expect(within(dates).getByTestId('coach-dates-90')).toHaveTextContent(
       `90% memorizedaround ${fmt(held90.likely)}`,
+    );
+  }
+  // 95% by month, never one day (P7: its runs can split into an early and a late group).
+  if (held95) {
+    expect(within(dates).getByTestId('coach-dates-95')).toHaveTextContent(
+      `95% memorizedaround ${period(held95)}`,
     );
   }
   expect(plan.reached).not.toBeNull();
@@ -191,6 +201,11 @@ test('the default flow: words, the recommended plan, accept, reminders, the card
   if (held90) {
     expect(screen.getByTestId('plan-card-90')).toHaveTextContent(
       `90% memorizedaround ${fmt(held90.likely)}`,
+    );
+  }
+  if (held95) {
+    expect(screen.getByTestId('plan-card-95')).toHaveTextContent(
+      `95% memorizedaround ${period(held95)}`,
     );
   }
   expect(getGoal(db, 'ja')).toBeNull(); // nothing saved before "Start this plan"

@@ -2,7 +2,8 @@
 // known. Requirements:
 // - new goals aim at every word: the request and the saved goal are for all words;
 // - the plan says the daily time, when 90% and 95% are likely memorized (milestones), and when
-//   every word is (a month-level period), never "100% of them";
+//   every word is (a month-level period), never "100% of them"; 95% by month too (P7: its runs
+//   can split into an early and a late group, so one day would claim too much);
 // - the efficient plan by default; the faster-progress plan is offered only when the plan has
 //   one (most words meaningfully sooner), said as such: all words take about as long;
 // - otherwise more time is not suggested, and the coach says why the last words take as long;
@@ -174,7 +175,7 @@ describe('new goals aim at every word', () => {
     expect(said).toEqual([
       '駅: 100 words, all new to you.',
       'This plan covers all 100 words. I recommend 15 min a day.',
-      `You'll likely have 90% of them memorized around ${day(88)}, and 95% around ${day(95 + 47)}.`,
+      `You'll likely have 90% of them memorized around ${day(88)}, and 95% around ${day(95 + 47)}..${day(95 + 47 + 5)}.`,
       `Every word should be memorized around ${day(259)}..${day(303)}.`,
       "More time a day wouldn't bring the last words much sooner: memories need days between reviews to settle.",
     ]);
@@ -209,7 +210,7 @@ describe("other words' reviews today", () => {
     const said = lastSaid(s);
     expect(said.join(' ')).not.toContain('other words');
     expect(said).toContain(
-      `You'll likely have 90% of them memorized around ${day(40)}, and 95% around ${day(103)}.`,
+      `You'll likely have 90% of them memorized around ${day(40)}, and 95% around ${day(103)}..${day(108)}.`,
     );
   });
   test('a small share (under 30% of the day), or none: nothing said', () => {
@@ -225,7 +226,7 @@ describe('two paces', () => {
     const { settle } = engine(TWO_PACES);
     const s = settle(pick(start()));
     expect(lastSaid(s).at(-1)).toBe(
-      `With 30 min a day you would memorize most words sooner (90% around ${day(50)}, 95% around ${day(114)}), but every word would still take until about ${day(219)}..${day(259)}.`,
+      `With 30 min a day you would memorize most words sooner (90% around ${day(50)}, 95% around ${day(114)}..${day(119)}), but every word would still take until about ${day(219)}..${day(259)}.`,
     );
     const options = proposal(currentAsk(s))!;
     expect(options).toContainEqual({ kind: 'moreMinutes', minutes: 30 });
@@ -337,6 +338,20 @@ describe('deadlines', () => {
     const said = lastSaid(s).join(' ');
     expect(said).toContain('80');
     expect(proposal(currentAsk(s))).toContainEqual({ kind: 'laterDay', day: day(303) });
+    expect(said).not.toContain('With the current plan, no deadline within a year looks likely.');
+  });
+
+  // P7 (approved 2026-12-11): a later day is offered only once the engine found it likely;
+  // when no day within the year is, the coach says so instead of offering one.
+  test('no later day within the year is likely: said honestly, none offered', () => {
+    const none = (minutes: number, deadline: DayKey) => ({
+      ...check('unlikely')(minutes, deadline),
+      alternatives: [],
+    });
+    const { settle } = engine({ ...TWO_PACES, check: none });
+    const s = run(settle(pick(start())), [{ type: 'deadline', day: day(100) }], settle);
+    expect(lastSaid(s)).toContain('With the current plan, no deadline within a year looks likely.');
+    expect(proposal(currentAsk(s))?.some((o) => o.kind === 'laterDay')).toBe(false);
   });
 });
 

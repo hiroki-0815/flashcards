@@ -6,7 +6,12 @@
 // - Provisional record that looks worse than usual: every daily time is worked out for a typical
 //   learner (labelled provisional), so every time the learner can choose has a date.
 // - A deadline: likely / uncertain / unlikely from the planner; when not likely, the fewest
-//   minutes that make it likely (when more time helps) and the later day the chosen time gets.
+//   minutes that make it likely (when more time helps) and the first later day the engine
+//   finds likely at the chosen time (checked, never assumed).
+// - Daily times are simulated one by one, so a longer time's median can land later than a
+//   shorter one's within their ranges (P7, 2026-12-11: e.g. 95% on 18 Jan at 20 min, 8 Mar at
+//   30 min, both inside 18 Jan–22 Mar). Each time's dates are reconciled with every longer
+//   time's: the later of the two is shown for both (similar outcomes), never an earlier one.
 import { HELD_DAYS, heldAt, reachedAt } from './deckForecast';
 import type { DeadlineAlternative, DeadlineCheck, ShortfallReason } from './deadline';
 import { addDays, daysBetween, toDayKey, type DayKey } from './goalPlan';
@@ -47,6 +52,53 @@ const range = (today: DayKey, likely: number | null, late: number | null): DayRa
   likely === null
     ? null
     : { likely: addDays(today, likely), late: late === null ? null : addDays(today, late) };
+
+/** Days a later deadline moves while it is not yet likely. */
+const LATER_STEP_DAYS = 7;
+
+const latest = (a: DayKey | null, b: DayKey | null): DayKey | null =>
+  a === null || b === null ? null : a > b ? a : b;
+
+/**
+ * A daily time's milestones reconciled with every longer time's (`longer`): each milestone's
+ * likely and late days are the latest among them (null, not within the year, counts as
+ * latest). More time then never shows a later date, and no date is earlier than this time's
+ * own simulation: where a longer time came out later, the outcomes are within the same range,
+ * and both show the later one.
+ */
+export function reconcileMilestones(own: Milestones, longer: readonly Milestones[]): Milestones {
+  const out = { ...own };
+  for (const key of ['firstLearning', 'held90', 'held95', 'all'] as const) {
+    let range: DayRange | null = own[key];
+    for (const other of longer) {
+      const theirs = other[key];
+      if (range === null || theirs === null) {
+        range = null;
+        break;
+      }
+      const likely = latest(range.likely, theirs.likely)!;
+      range = { likely, late: latest(range.late, theirs.late) };
+    }
+    out[key] = range;
+  }
+  return out;
+}
+
+/**
+ * The first day from `start`, a week at a time up to `horizon`, that the engine finds likely
+ * (`check`), with its chance; null: none within the horizon. Never assumed: each is checked.
+ */
+export async function checkedLaterDay(
+  start: DayKey,
+  horizon: DayKey,
+  check: (day: DayKey) => Promise<{ verdict: 'likely' | 'unlikely' | 'uncertain'; chance: number }>,
+): Promise<{ day: DayKey; chance: number } | null> {
+  for (let day = start; day <= horizon; day = addDays(day, LATER_STEP_DAYS)) {
+    const { verdict, chance } = await check(day);
+    if (verdict === 'likely') return { day, chance };
+  }
+  return null;
+}
 
 /** The milestones at a daily time (simulated a little past completion, so 95% can hold). */
 export async function paceAt(planner: AllWordsPlanner, base: MemorizationInput, minutes: number) {
@@ -99,30 +151,47 @@ export async function planAllWords(
   const recommended = await planner.recommend();
   const recommendedMinutes = recommended?.minutes ?? ROUTINE_MINUTES;
   const minutes = request.minutes ?? recommendedMinutes;
-  const efficient = recommended ? (await paceAt(planner, base, recommended.minutes)).pace : null;
-  const chosenAt = await paceAt(planner, base, minutes);
+  // Each time's own simulation, then reconciled with every longer choice.
+  const simulated = new Map<number, Awaited<ReturnType<typeof paceAt>>>();
+  const simulate = async (m: number) => {
+    if (!simulated.has(m)) simulated.set(m, await paceAt(planner, base, m));
+    return simulated.get(m)!;
+  };
+  const reconciled = async (m: number): Promise<Pace> => {
+    const own = (await simulate(m)).pace.milestones;
+    const longer: Milestones[] = [];
+    for (const s of ALL_WORD_MINUTES.filter((x) => x > m)) {
+      longer.push((await simulate(s)).pace.milestones);
+    }
+    return { minutes: m, milestones: reconcileMilestones(own, longer), simulated: own };
+  };
+  const efficient = recommended ? await reconciled(recommended.minutes) : null;
+  const chosen = await reconciled(minutes);
+  const chosenAt = (await simulate(minutes)).answer;
   let faster: Pace | null = null;
   const candidate = efficient ? fasterCandidate(efficient.minutes) : null;
   if (efficient && candidate !== null) {
-    const pace = (await paceAt(planner, base, candidate)).pace;
-    if (meaningfullyFaster(today, efficient.milestones, pace.milestones)) faster = pace;
+    const pace = await reconciled(candidate);
+    // Its shown (reconciled, never earlier) dates against the efficient time's own: a gain
+    // reconciling alone could make is not claimed.
+    if (meaningfullyFaster(today, efficient.simulated!, pace.milestones)) faster = pace;
   }
   const deadline = request.deadline
-    ? await deadlineCheck(planner, base, minutes, request.deadline, chosenAt.pace)
+    ? await deadlineCheck(planner, base, minutes, request.deadline, chosen)
     : null;
   return {
     target: 1,
-    totalWords: chosenAt.answer.forecast.totalWords,
+    totalWords: chosenAt.forecast.totalWords,
     earliest: null,
     recommendation: recommended ? 'efficient' : 'routine',
     recommendedMinutes,
     minutes,
-    reached: chosenAt.pace.milestones.all,
+    reached: chosen.milestones.all,
     moreTimeHelps: faster !== null && minutes < faster.minutes,
     typical: null,
     reviews: reviewLoad(base, minutes),
     deadline,
-    allWords: { basis, efficient, chosen: chosenAt.pace, faster },
+    allWords: { basis, efficient, chosen, faster },
   };
 }
 
@@ -152,10 +221,15 @@ async function deadlineCheck(
       }
     }
     reason = alternatives.length > 0 ? 'time' : 'consolidation';
-    const later = chosen.milestones.all?.late ?? null;
-    if (later !== null && later > deadline) {
-      alternatives.push({ kind: 'laterDay', day: later, chance: 0.8 });
-    }
+    // A later day at the chosen time: from the plan's late day (or the deadline), checked by
+    // the engine and moved a week at a time until likely, within the horizon; none otherwise.
+    const from = chosen.milestones.all?.late ?? null;
+    const found = await checkedLaterDay(
+      from !== null && from > deadline ? from : addDays(deadline, LATER_STEP_DAYS),
+      addDays(today, base.horizon - 1),
+      (day) => planner.deadline(minutes, daysBetween(today, day), OWN_PACE),
+    );
+    if (found) alternatives.push({ kind: 'laterDay', ...found });
   }
   return {
     estimable: true,

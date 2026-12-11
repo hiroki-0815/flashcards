@@ -154,6 +154,48 @@ describe('the deadline', () => {
     expect(screen.queryByTestId('outlook-alternatives')).toBeNull();
   });
 
+  // P7 (2026-12-11): every later day is checked by the engine; none likely within the year is
+  // said, not left out silently.
+  test('not likely and no later day within the year: said', async () => {
+    await render(
+      <MemorizationOutlookView
+        state={unlikely({
+          deadline: {
+            day: DEADLINE,
+            estimable: true,
+            likelihood: 'unlikely',
+            reason: 'consolidation',
+            realisticWords: 31,
+            alternatives: [],
+          },
+        })}
+      />,
+    );
+    expect(text('outlook-no-later-day')).toHaveTextContent(
+      'With the current plan, no deadline within a year looks likely.',
+    );
+  });
+
+  test('a later day offered, or a likely deadline: no such line', async () => {
+    await render(<MemorizationOutlookView state={unlikely()} />);
+    expect(screen.queryByTestId('outlook-no-later-day')).toBeNull();
+    await render(
+      <MemorizationOutlookView
+        state={ready({
+          deadline: {
+            day: DEADLINE,
+            estimable: true,
+            likelihood: 'likely',
+            reason: null,
+            realisticWords: 50,
+            alternatives: [],
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByTestId('outlook-no-later-day')).toBeNull();
+  });
+
   test('unlikely: what is realistic by then, why, and what would work', async () => {
     await render(<MemorizationOutlookView state={unlikely()} />);
     expect(text('outlook-deadline')).toHaveTextContent(

@@ -222,7 +222,8 @@ function AllWordOutlook({
         ? row(
             'plan-card-95',
             t('planCoach.card95'),
-            t('planCoach.cardAround', { date: formatDay(held95.likely) }),
+            // 95% by month (see PERIOD_PARAMS).
+            t('planCoach.cardAround', { date: formatPeriod(held95) }),
           )
         : null}
       {all ? (

@@ -11,6 +11,7 @@ import colors from '@/theme/colors';
 
 import type { DeadlineAlternative } from '../deadline';
 import { toDayKey, type DayKey } from '../goalPlan';
+import type { DayRange } from '../memorization';
 import { TARGETS, type Target } from '../memorization';
 import type { Outlook } from '../memorizationOutlook';
 import type { OutlookState } from '../useMemorizationOutlook';
@@ -93,13 +94,16 @@ function OutlookBody({
   const { period, deadline } = outlook;
   const all = outlook.allWords;
   const today = toDayKey(now());
-  /** A milestone's day: "around Jan 22", or reached already. */
-  const milestoneDay = (range: { likely: DayKey } | null) =>
+  /**
+   * A milestone's day: "around Jan 22", or reached already. `byMonth` (95%): its runs can split
+   * into an early and a late group, so it is a period by month ("around Aug–Sep").
+   */
+  const milestoneDay = (range: DayRange | null, byMonth = false) =>
     !range
       ? t('outlook.milestoneNone')
       : range.likely <= today
         ? t('outlook.milestoneReached')
-        : t('outlook.around', { date: formatDay(range.likely) });
+        : t('outlook.around', { date: byMonth ? formatPeriod(range) : formatDay(range.likely) });
   return (
     <>
       <Text testID="outlook-target" className="text-sm text-inkMuted">
@@ -138,7 +142,7 @@ function OutlookBody({
           </View>
           <View testID="outlook-milestone-95" className="flex-row justify-between gap-3">
             <Text className="text-base text-ink">{t('outlook.milestone95')}</Text>
-            <Text className="text-base text-ink">{milestoneDay(all.milestones.held95)}</Text>
+            <Text className="text-base text-ink">{milestoneDay(all.milestones.held95, true)}</Text>
           </View>
         </View>
       ) : period.kind === 'range' ? (
@@ -208,6 +212,13 @@ function OutlookBody({
                 />
               ))}
             </View>
+          ) : null}
+          {deadline.estimable &&
+          deadline.likelihood !== 'likely' &&
+          !deadline.alternatives.some((alternative) => alternative.kind === 'laterDay') ? (
+            <Text testID="outlook-no-later-day" className="text-sm leading-5 text-inkMuted">
+              {t('outlook.noLaterDay')}
+            </Text>
           ) : null}
         </View>
       ) : null}

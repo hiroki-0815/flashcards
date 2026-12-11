@@ -5,7 +5,7 @@
 // all-word plan as the coach (milestones by day, every word by month; provisional labelled).
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { Stack } from 'expo-router';
-import { renderRouter, screen } from 'expo-router/testing-library';
+import { renderRouter, screen, testRouter } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 
 import TodayTab from '@/app/(tabs)/index';
@@ -178,6 +178,7 @@ test('an ordinary record: the goal screen and Today show what the coach planned,
   expect(held90 && held95 && all).toBeTruthy();
   const cardText = await planAndSaveInCoach();
   expect(cardText).toContain(`around ${fmt(held90!.likely)}`);
+  expect(cardText).toContain(`around ${period(held95!)}`);
   expect(cardText).toContain(period(all!));
   // Today's goal line: the next milestone and every word, as the coach said.
   expect(await screen.findByTestId('goal-outlook', {}, WAIT)).toHaveTextContent(
@@ -191,7 +192,7 @@ test('an ordinary record: the goal screen and Today show what the coach planned,
     `90% memorizedaround ${fmt(held90!.likely)}`,
   );
   expect(details.getByTestId('outlook-milestone-95')).toHaveTextContent(
-    `95% memorizedaround ${fmt(held95!.likely)}`,
+    `95% memorizedaround ${period(held95!)}`, // by month (P7)
   );
 });
 
@@ -266,3 +267,47 @@ test(
   },
   FORGETFUL_TIMEOUT,
 );
+
+test('the goal form: the plan it shows is what the goal screen and Today show after saving', async () => {
+  addCards(100, station, '駅', T0);
+  const { plan } = await memorizationPlanResult(db, 'ja', request(), 1, { now: T0 });
+  const { held90, held95, all } = plan.allWords!.chosen.milestones;
+  await renderRouter(
+    {
+      _layout: () => <Stack />,
+      index: TodayTab,
+      goal: GoalRoute,
+      'goal-details': GoalDetailsRoute,
+      coach: () => <Text>coach</Text>,
+      'study/session': () => <Text>session</Text>,
+    },
+    { initialUrl: '/' },
+  );
+  await act(async () => {});
+  await testRouter.push('/goal');
+  await act(async () => {});
+  await fireEvent.press(screen.getByRole('checkbox', { name: '駅' }));
+  // The form's own plan: the recommended time and the coach's dates.
+  expect(await screen.findByTestId('outlook-milestone-90', {}, WAIT)).toHaveTextContent(
+    `90% memorizedaround ${fmt(held90!.likely)}`,
+  );
+  expect(screen.getByRole('radio', { name: `Recommended (${plan.minutes} min)` })).toBeChecked();
+  await waitFor(
+    () => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled(),
+    WAIT,
+  );
+  await tap('Save');
+  await databaseChanged('study_plans', 'study_plan_targets', 'study_plan_cards');
+  expect(screen).toHavePathname('/');
+  expect(getGoal(db, 'ja')).toMatchObject({ minutesPerDay: plan.minutes, allWords: true });
+  expect(await screen.findByTestId('goal-outlook', {}, WAIT)).toHaveTextContent(
+    `90% around ${fmt(held90!.likely)} · every word ${period(all!)}`,
+  );
+  const details = await goalScreenOutlook();
+  expect(details.getByTestId('outlook-all')).toHaveTextContent(
+    `Every word: likely ${period(all!)}`,
+  );
+  expect(details.getByTestId('outlook-milestone-95')).toHaveTextContent(
+    `95% memorizedaround ${period(held95!)}`, // by month (P7)
+  );
+});

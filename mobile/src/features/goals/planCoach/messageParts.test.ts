@@ -5,7 +5,7 @@ import type { Line } from './planConversation';
 
 const lead: Line = { key: 'allLead', params: { minutes: 5, words: 100 } };
 const dates: Line[] = [
-  { key: 'allMilestones', params: { d90: '2027-02-16', d95: '2027-04-18' } },
+  { key: 'allMilestones', params: { d90: '2027-02-16', d95: '2027-04-18/2027-05-30' } },
   { key: 'allWhen', params: { period: '2027-05-01/2027-06-20' } },
 ];
 const typical: Line = { key: 'allTypical' };
@@ -31,7 +31,7 @@ test('recommendation, dates card, notes, then the faster option, in that order',
     card: {
       minutes: 5,
       d90: '2027-02-16',
-      d95: '2027-04-18',
+      d95: '2027-04-18/2027-05-30',
       all: '2027-05-01/2027-06-20',
       provisional: true,
     },

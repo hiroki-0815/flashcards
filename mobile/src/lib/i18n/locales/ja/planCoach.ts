@@ -51,6 +51,7 @@ export const planCoach: JapaneseTranslation['planCoach'] = {
     '1日の時間を増やしてもあまり変わりません。記憶が定着するには、もっと日数が必要です。',
   deadlineMoreMinutes: '1日{{minutes}}分ほどにすれば、間に合う見込みです。',
   deadlineLaterDay: '1日{{minutes}}分のままなら、{{day}}なら無理なく届きそうです。',
+  deadlineNoLaterDay: '現在の学習プランでは、1年以内の達成を見込める期限が見つかりませんでした。',
   movedLater_other: '前より{{count}}日ほど遅くなります。',
   movedSooner_other: '前より{{count}}日ほど早くなります。',
   movedNone: '前とほとんど変わりません。',
