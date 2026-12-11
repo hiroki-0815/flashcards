@@ -13,6 +13,7 @@ import { isAppError, type AppErrorCode } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 
 import { useFormatDay } from '../components/useFormatDay';
+import { useFormatPeriod } from '../components/useFormatPeriod';
 import { draftScopes } from '../coach/coachPlaces';
 import { OWN_PACE } from '../coach/coachState';
 import { fillReply, MAX_HISTORY, type TurnFact } from '../coach/coachTurn';
@@ -90,6 +91,8 @@ export function usePlanCoach() {
   const { t, i18n } = useTranslation();
   const formatDay = useFormatDay();
   const { save } = useGoalActions();
+  /** The daily time being worked out now (calculation feedback), or null. */
+  const [working, setWorking] = useState<number | null>(null);
   const notifications = useNotificationPermission();
   // One engine per conversation: the library as it was when the coach opened.
   const engine = useMemo(
@@ -125,7 +128,7 @@ export function usePlanCoach() {
     const { request } = current;
     const job =
       current.kind === 'plan'
-        ? engine.plan(request, controller.signal).then((result) => {
+        ? engine.plan(request, controller.signal, setWorking).then((result) => {
             if (!controller.signal.aborted) send({ type: 'planned', request, result });
           })
         : engine.explain(request, controller.signal).then((explanation) => {
@@ -135,8 +138,12 @@ export function usePlanCoach() {
       if (error instanceof ForecastCancelled || controller.signal.aborted) return;
       send({ type: 'planFailed', request });
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      setWorking(null);
+    };
   }, [workKey, engine, send]);
+  const formatPeriod = useFormatPeriod(engine.today);
 
   const placeNames = useMemo(() => engine.places.map((p) => p.name), [engine]);
   const placeName = useCallback(
@@ -156,6 +163,7 @@ export function usePlanCoach() {
                 : line,
               t,
               formatDay,
+              formatPeriod,
             ),
           )
           .join(' ');
@@ -164,7 +172,7 @@ export function usePlanCoach() {
       const text = saidText(entry.said, t, formatDay, placeName);
       return entry.said.kind === 'text' && mentionsFolders(text, placeNames) ? null : text;
     },
-    [t, formatDay, placeName, placeNames],
+    [t, formatDay, formatPeriod, placeName, placeNames],
   );
 
   const pickPlaces = useCallback(
@@ -347,6 +355,8 @@ export function usePlanCoach() {
         reminderTimes: goal.reminderTimes,
         finalCheck: false,
         coverageTarget: goal.target,
+        // All words (P4b): the coach's default; 90% and 95% are milestones on the way.
+        allWords: goal.target === 1,
       };
       if (goal.deadline) {
         save({
@@ -376,6 +386,9 @@ export function usePlanCoach() {
     state,
     engine,
     plan: currentPlan(state),
+    /** The daily time being worked out while a plan is pending (null: none yet). */
+    workingMinutes: state.pending ? working : null,
+    formatPeriod,
     send,
     sendText,
     typing: step,

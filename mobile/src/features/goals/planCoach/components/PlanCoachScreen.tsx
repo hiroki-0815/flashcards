@@ -32,8 +32,10 @@ import { DEADLINE_PRESETS } from '../../goalChoices';
 import { addDays, type DayKey } from '../../goalPlan';
 import { MAX_GOAL_DAYS } from '../../feasibility';
 import type { Ask, Entry, ProposalOption, typingStep } from '../planConversation';
+import { messageParts } from '../messageParts';
 import { lineText, saidText } from '../planText';
 import { usePlanCoach } from '../usePlanCoach';
+import { CoachDatesCard } from './CoachDatesCard';
 import { PlanCoachCard } from './PlanCoachCard';
 
 const PLACEHOLDER = {
@@ -49,7 +51,7 @@ export function PlanCoachScreen() {
   const formatDay = useFormatDay();
   const coach = usePlanCoach();
   const headerHeight = useHeaderHeight();
-  const { state, engine, send } = coach;
+  const { state, engine, send, formatPeriod } = coach;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const viewHeight = useRef(0);
   const lastCoach = [...state.entries].reverse().find((e) => e.from === 'coach');
@@ -64,11 +66,11 @@ export function PlanCoachScreen() {
             : {
                 id: entry.id,
                 from: 'coach' as const,
-                texts: entry.lines.map((line) => lineText(line, t, formatDay)),
+                texts: entry.lines.map((line) => lineText(line, t, formatDay, formatPeriod)),
               },
         ),
       ),
-    [state.entries, t, formatDay],
+    [state.entries, t, formatDay, formatPeriod],
   );
   const reveal = useReveal(steps);
   const wordsName = (state.draft.placeIds ?? [])
@@ -159,9 +161,24 @@ export function PlanCoachScreen() {
                 testID={`plan-time-${option.minutes}`}
                 label={t('planCoach.timeOption', { minutes: option.minutes })}
                 detail={
-                  option.reached
-                    ? t('planCoach.timeWhen', { date: formatDay(option.reached.likely) })
-                    : t('planCoach.timeNoDate')
+                  option.milestones
+                    ? // All words: when most words are memorized, and when all are (by month).
+                      option.milestones.all
+                      ? t(
+                          option.milestones.held90
+                            ? 'planCoach.timeAllWords'
+                            : 'planCoach.timeAllWordsOnly',
+                          {
+                            d90: option.milestones.held90
+                              ? formatDay(option.milestones.held90.likely)
+                              : '',
+                            period: coach.formatPeriod(option.milestones.all),
+                          },
+                        )
+                      : t('planCoach.timeAllNoDate')
+                    : option.reached
+                      ? t('planCoach.timeWhen', { date: formatDay(option.reached.likely) })
+                      : t('planCoach.timeNoDate')
                 }
                 onPress={() => send({ type: 'minutes', minutes: option.minutes })}
               />
@@ -190,7 +207,7 @@ export function PlanCoachScreen() {
             result={coach.plan}
             draft={state.draft}
             wordsName={wordsName}
-            onTarget={(target) => send({ type: 'target', target })}
+            formatPeriod={coach.formatPeriod}
             onChangeTime={() => send({ type: 'changeTime' })}
             onDeadline={() => send({ type: 'askDeadline' })}
             onNoDeadline={() => send({ type: 'noDeadline' })}
@@ -278,16 +295,35 @@ export function PlanCoachScreen() {
       lines.length === entry.lines.length;
     return (
       <View key={entry.id} testID="coach-message" className="gap-1.5">
-        {lines.length > 0 ? (
-          // One message, one bubble: the turn's sentences read as a paragraph.
-          <SlideIn className="max-w-[90%] self-start rounded-2xl bg-surface px-4 py-3">
-            <Text className="text-base leading-6 text-ink">
-              {lines
-                .map((line) => lineText(line, t, formatDay))
-                .join(i18n.language.startsWith('ja') ? '' : ' ')}
-            </Text>
-          </SlideIn>
-        ) : null}
+        {messageParts(lines).map((part) =>
+          // The recommendation, the plan's dates as a card, the notes, then the other option:
+          // each its own bubble (a part's sentences read as a paragraph).
+          part.kind === 'dates' ? (
+            <SlideIn key="dates">
+              <CoachDatesCard card={part.card} formatPeriod={coach.formatPeriod} />
+            </SlideIn>
+          ) : (
+            <SlideIn
+              key={part.kind}
+              className={`max-w-[90%] self-start rounded-2xl px-4 py-3 ${
+                part.kind === 'notes' ? 'border border-line bg-field' : 'bg-surface'
+              }`}
+            >
+              <Text
+                testID={`coach-part-${part.kind}`}
+                className={
+                  part.kind === 'notes'
+                    ? 'text-sm leading-5 text-inkMuted'
+                    : 'text-base leading-6 text-ink'
+                }
+              >
+                {part.lines
+                  .map((line) => lineText(line, t, formatDay, coach.formatPeriod))
+                  .join(i18n.language.startsWith('ja') ? '' : ' ')}
+              </Text>
+            </SlideIn>
+          ),
+        )}
         {active ? (
           <SlideIn className="pt-1.5">
             <View testID={`coach-step-${entry.ask!.kind}`}>{options(entry.ask!)}</View>
@@ -352,6 +388,12 @@ export function PlanCoachScreen() {
               <Text className="px-1 text-sm text-inkMuted">
                 {lineText(state.pending.working, t, formatDay)}
               </Text>
+              {coach.workingMinutes !== null ? (
+                // Which daily time is being worked out: the wait reads as progress.
+                <Text testID="coach-working-step" className="px-1 text-sm text-inkMuted">
+                  {t('planCoach.workingStep', { minutes: coach.workingMinutes })}
+                </Text>
+              ) : null}
             </View>
           ) : null}
           {coach.saveError ? (

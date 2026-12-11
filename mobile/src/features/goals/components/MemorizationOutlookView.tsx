@@ -6,14 +6,16 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
+import { now } from '@/lib/clock';
 import colors from '@/theme/colors';
 
 import type { DeadlineAlternative } from '../deadline';
-import type { DayKey } from '../goalPlan';
+import { toDayKey, type DayKey } from '../goalPlan';
 import { TARGETS, type Target } from '../memorization';
 import type { Outlook } from '../memorizationOutlook';
 import type { OutlookState } from '../useMemorizationOutlook';
 import { useFormatDay } from './useFormatDay';
+import { useFormatPeriod } from './useFormatPeriod';
 
 const percentOf = (outlook: Outlook) => Math.round(outlook.target * 100);
 
@@ -87,18 +89,57 @@ function OutlookBody({
 }) {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
+  const formatPeriod = useFormatPeriod(toDayKey(now()));
   const { period, deadline } = outlook;
+  const all = outlook.allWords;
+  const today = toDayKey(now());
+  /** A milestone's day: "around Jan 22", or reached already. */
+  const milestoneDay = (range: { likely: DayKey } | null) =>
+    !range
+      ? t('outlook.milestoneNone')
+      : range.likely <= today
+        ? t('outlook.milestoneReached')
+        : t('outlook.around', { date: formatDay(range.likely) });
   return (
     <>
       <Text testID="outlook-target" className="text-sm text-inkMuted">
-        {t('outlook.target', {
-          percent: percentOf(outlook),
-          total: outlook.totalWords,
-          count: outlook.targetWords,
-        })}
+        {all
+          ? t('outlook.allTarget', { count: outlook.totalWords })
+          : t('outlook.target', {
+              percent: percentOf(outlook),
+              total: outlook.totalWords,
+              count: outlook.targetWords,
+            })}
       </Text>
 
-      {period.kind === 'range' ? (
+      {all ? (
+        // All words (P4b): when every word is likely memorized (by month), then the milestones.
+        <View className="gap-1">
+          {period.kind === 'range' ? (
+            <Text testID="outlook-all" className="text-lg font-semibold text-ink">
+              {t('outlook.allPeriod', {
+                period: formatPeriod({ likely: period.likely, late: period.late }),
+              })}
+            </Text>
+          ) : (
+            <Text testID="outlook-period" className="text-lg font-semibold text-ink">
+              {period.kind === 'reached'
+                ? t('outlook.allReached')
+                : all.timeLimited
+                  ? t('outlook.allNotWithinYearAtTime', { minutes: all.minutes })
+                  : t('outlook.allNotWithinYear')}
+            </Text>
+          )}
+          <View testID="outlook-milestone-90" className="flex-row justify-between gap-3">
+            <Text className="text-base text-ink">{t('outlook.milestone90')}</Text>
+            <Text className="text-base text-ink">{milestoneDay(all.milestones.held90)}</Text>
+          </View>
+          <View testID="outlook-milestone-95" className="flex-row justify-between gap-3">
+            <Text className="text-base text-ink">{t('outlook.milestone95')}</Text>
+            <Text className="text-base text-ink">{milestoneDay(all.milestones.held95)}</Text>
+          </View>
+        </View>
+      ) : period.kind === 'range' ? (
         <View>
           <Text testID="outlook-likely" className="text-lg font-semibold text-ink">
             {t('outlook.likely', { date: formatDay(period.likely) })}
@@ -180,7 +221,9 @@ function OutlookBody({
               ? 'outlook.noteNewLearner'
               : note === 'highTarget'
                 ? 'outlook.noteHighTarget'
-                : 'outlook.noteWideRange',
+                : note === 'typicalLearner'
+                  ? 'outlook.noteTypicalLearner'
+                  : 'outlook.noteWideRange',
           )}
         </Text>
       ))}
@@ -260,12 +303,30 @@ function Alternative({
 export function OutlookLine({ state }: { state: OutlookState }) {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
+  const formatPeriod = useFormatPeriod(toDayKey(now()));
   const outlook = state.status === 'ready' ? state.outlook : null;
   if (!outlook) return null;
   const percent = percentOf(outlook);
   const { period } = outlook;
-  const text =
-    period.kind === 'range'
+  const today = toDayKey(now());
+  const next90 = outlook.allWords?.milestones.held90;
+  const text = outlook.allWords
+    ? // All words: the next milestone (90%) while it is ahead, and every word by month.
+      period.kind === 'range'
+      ? next90 && next90.likely > today
+        ? t('outlook.lineAllWith90', {
+            d90: formatDay(next90.likely),
+            period: formatPeriod({ likely: period.likely, late: period.late }),
+          })
+        : t('outlook.lineAll', {
+            period: formatPeriod({ likely: period.likely, late: period.late }),
+          })
+      : period.kind === 'reached'
+        ? t('outlook.allReached')
+        : outlook.allWords.timeLimited
+          ? t('outlook.lineAllNotWithinYearAtTime')
+          : t('outlook.lineAllNotWithinYear')
+    : period.kind === 'range'
       ? t('outlook.line', { percent, date: formatDay(period.likely) })
       : period.kind === 'reached'
         ? t('outlook.lineReached', { percent })

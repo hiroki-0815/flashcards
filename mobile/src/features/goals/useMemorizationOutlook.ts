@@ -28,6 +28,8 @@ export type OutlookRequest = {
   target: Target;
   /** A saved deadline goal's rule (Today runs it), or left out: the check chooses one. */
   newWords?: NewWordRule | null;
+  /** An all-word goal (P4b): the same plan as the coach's. */
+  allWords?: boolean;
 };
 
 export type OutlookState =
@@ -110,6 +112,7 @@ export function useMemorizationOutlook(request: OutlookRequest | null): OutlookS
 /** The saved goal's outlook while it is being learned (not paused, ended or without places). */
 export function useSavedGoalOutlook(progress: GoalProgress | null): OutlookState {
   const goal = progress?.goal;
+  // An all-word goal past its deadline keeps going (P4b), and so does its outlook.
   const learning =
     goal &&
     progress &&
@@ -126,6 +129,7 @@ export function useSavedGoalOutlook(progress: GoalProgress | null): OutlookState
           deadline: goal.adaptive ? null : goal.deadline,
           target: goal.coverageTarget,
           newWords: goal.newWords,
+          allWords: goal.allWords,
         }
       : null,
   );

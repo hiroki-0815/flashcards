@@ -7,7 +7,9 @@
 // - less time keeps the words and recalculates the date; a deadline only when asked for;
 // - what is saved is what was shown: a flexible goal at the plan's time (new words as they
 //   fit), or a deadline goal with the spread its check simulated; nothing before "Start".
-import { act, fireEvent, waitFor } from '@testing-library/react-native';
+// - (P4b, 2026-12-10) new goals aim at every word: the plan states the time, 90% and 95% as
+//   milestones and when all words are likely memorized (by month); saved as an all-word goal.
+import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { Stack } from 'expo-router';
 import { renderRouter, screen } from 'expo-router/testing-library';
 import { Text } from 'react-native';
@@ -140,16 +142,9 @@ const planFor = (minutes: number | null, deadline: DayKey | null = null, folderI
       minutesPerDay: minutes,
       deadline,
     },
-    0.9,
+    1,
     { now: T0 },
   );
-
-/** A folder big enough that the recommendation is more than the shortest time. */
-function addTravel() {
-  const travel = createFolder(db, '旅行', T0).id;
-  addCards(150, travel, '旅');
-  return travel;
-}
 
 async function pickStation() {
   await tap(/^駅 · 12$/, 'checkbox');
@@ -168,12 +163,21 @@ test('the default flow: words, the recommended plan, accept, reminders, the card
   const { plan } = await planFor(null);
   const accept = `Use ${plan.minutes} min a day`;
   await waitFor(() => expect(screen.getByRole('button', { name: accept })).toBeOnTheScreen(), WAIT);
-  // The numbers are the plan's own.
-  // Every word is in the plan; 90% of them memorized, on the plan's own date.
-  said(
-    `All 12 words are in your plan. About ${plan.minutes} min a day is enough to memorize 90% of them (11 words).`,
-  );
-  said(`That's likely around ${fmt(plan.reached!.likely)}`);
+  // The numbers are the plan's own: every word is the goal, its milestones on the way.
+  said(`This plan covers all 12 words. I recommend ${plan.minutes} min a day.`);
+  // The dates: a card in the message (not sentences), for the recommended daily time.
+  const { held90 } = plan.allWords!.chosen.milestones;
+  const dates = screen.getAllByTestId('coach-dates').at(-1)!;
+  expect(dates).toHaveTextContent(new RegExp(`^At ${plan.minutes} min a day`));
+  if (held90) {
+    expect(within(dates).getByTestId('coach-dates-90')).toHaveTextContent(
+      `90% memorizedaround ${fmt(held90.likely)}`,
+    );
+  }
+  expect(plan.reached).not.toBeNull();
+  expect(within(dates).getByTestId('coach-dates-all')).toHaveTextContent(/^Every word memorized/);
+  expect(screen.queryByText(/memorized around .* and 95% around/)).toBeNull(); // not said twice
+  expect(screen.queryByText(/100% of them/)).toBeNull();
   // No deadline question unless asked for.
   expect(screen.queryByText('By when do you need them?')).toBeNull();
   expect(screen.getByRole('button', { name: 'I have a deadline' })).toBeOnTheScreen();
@@ -183,9 +187,12 @@ test('the default flow: words, the recommended plan, accept, reminders, the card
   await tap('No reminders');
   said("Here's your plan. Start whenever you're ready.");
   expect(screen.getByTestId('plan-card-minutes')).toHaveTextContent(`${plan.minutes} min a day`);
-  expect(screen.getByTestId('plan-card-likely')).toHaveTextContent(
-    `Likely around ${fmt(plan.reached!.likely)}`,
-  );
+  expect(screen.getByTestId('plan-card-all')).toHaveTextContent(/^Every word memorized/);
+  if (held90) {
+    expect(screen.getByTestId('plan-card-90')).toHaveTextContent(
+      `90% memorizedaround ${fmt(held90.likely)}`,
+    );
+  }
   expect(getGoal(db, 'ja')).toBeNull(); // nothing saved before "Start this plan"
 
   await tap('Start this plan');
@@ -193,7 +200,8 @@ test('the default flow: words, the recommended plan, accept, reminders, the card
     status: 'active',
     adaptive: true,
     minutesPerDay: plan.minutes,
-    coverageTarget: 0.9,
+    coverageTarget: 1,
+    allWords: true,
     words: null,
     newWords: null,
     scopes: [{ kind: 'folder', folderId: station }],
@@ -202,43 +210,54 @@ test('the default flow: words, the recommended plan, accept, reminders, the card
   expect(mockServer.calls).toBe(0);
 });
 
-test('less time: the same words, each time with its own date; the chosen one is saved', async () => {
-  const travel = addTravel();
+test('other daily times: each with its own all-word outlook; the chosen one is saved', async () => {
   await openCoach();
-  await tap(/^旅行 · 150$/, 'checkbox');
-  await tap('Use this folder');
-  const { plan } = await planFor(null, null, travel);
-  expect(plan.minutes).toBeGreaterThan(5);
-  await waitFor(() => screen.getByRole('button', { name: /^Use / }), WAIT);
-
-  await tap('I have less time');
-  const five = (await planFor(5, null, travel)).plan;
-  await waitFor(() => expect(screen.getByTestId('plan-time-5')).toBeOnTheScreen(), WAIT);
-  expect(screen.getByTestId('plan-time-5')).toHaveTextContent(
-    `5 min a day${five.reached ? `Likely around ${fmt(five.reached.likely)}` : 'Not within a year'}`,
+  await pickStation();
+  const { plan } = await planFor(null);
+  await waitFor(() => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }), WAIT);
+  await tap(`Use ${plan.minutes} min a day`);
+  await tap('No reminders');
+  // From the plan card: every other daily time, each from its own plan.
+  await tap('Change daily time');
+  const ten = (await planFor(10)).plan;
+  await waitFor(() => expect(screen.getByTestId('plan-time-10')).toBeOnTheScreen(), WAIT);
+  const ten90 = ten.allWords!.chosen.milestones.held90;
+  expect(screen.getByTestId('plan-time-10')).toHaveTextContent(
+    ten.reached
+      ? new RegExp(
+          `^10 min a day${ten90 ? `90% around ${fmt(ten90.likely)} · ` : ''}all words `,
+          'i',
+        )
+      : /^10 min a dayAll words: not within a year$/,
   );
   expect(screen.queryByTestId(`plan-time-${plan.minutes}`)).toBeNull();
 
-  await fireEvent.press(screen.getByTestId('plan-time-5'));
+  await fireEvent.press(screen.getByTestId('plan-time-10'));
   await act(async () => {});
-  said('Sure, 5 min a day. All 150 words stay in the plan.');
-  await waitFor(() => screen.getByRole('button', { name: 'Use 5 min a day' }), WAIT);
-  await tap('Use 5 min a day');
-  await tap('No reminders');
+  said('Sure, 10 min a day.');
+  await waitFor(() => screen.getByRole('button', { name: 'Start this plan' }), WAIT);
   await tap('Start this plan');
-  expect(getGoal(db, 'ja')).toMatchObject({ minutesPerDay: 5, adaptive: true, words: null });
+  expect(getGoal(db, 'ja')).toMatchObject({
+    minutesPerDay: 10,
+    adaptive: true,
+    words: null,
+    allWords: true,
+  });
 });
 
-test('typed "I have less time" is read on the phone and does the same', async () => {
-  addTravel();
+test('typed "I have less time" is read on the phone: at the shortest plan, it says so', async () => {
   await openCoach();
-  await tap(/^旅行 · 150$/, 'checkbox');
-  await tap('Use this folder');
-  await waitFor(() => screen.getByRole('button', { name: 'I have less time' }), WAIT);
+  await pickStation();
+  const { plan } = await planFor(null);
+  await waitFor(() => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }), WAIT);
   await fireEvent.changeText(screen.getByTestId('coach-input'), "I don't have that much time");
   await fireEvent(screen.getByTestId('coach-input'), 'submitEditing');
   await act(async () => {});
-  await waitFor(() => expect(screen.getByTestId('plan-time-5')).toBeOnTheScreen(), WAIT);
+  if (plan.minutes === 5) {
+    await waitFor(() => said('5 min a day is the shortest plan I make.'), WAIT);
+  } else {
+    await waitFor(() => expect(screen.getByTestId('plan-time-5')).toBeOnTheScreen(), WAIT);
+  }
   expect(mockServer.calls).toBe(0);
 });
 
@@ -258,9 +277,7 @@ test('a deadline when asked for: checked by the engine and saved with the spread
   if (!check.estimable) throw new Error('expected an estimable check');
   await waitFor(() => screen.getByRole('button', { name: 'Use this plan' }), WAIT);
   if (check.likelihood === 'likely') {
-    said(
-      `${fmt(day)} works: with ${plan.minutes} min a day, 11 of your 12 words are likely memorized by then.`,
-    );
+    said(`You should have every word memorized by ${fmt(day)} at ${plan.minutes} min a day.`);
   }
   await tap('Use this plan');
   await tap('No reminders');
@@ -270,5 +287,6 @@ test('a deadline when asked for: checked by the engine and saved with the spread
     deadline: day,
     minutesPerDay: checked.minutes,
     newWords: check.newWords,
+    allWords: true,
   });
 });

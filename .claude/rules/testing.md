@@ -24,6 +24,6 @@ Tests exist to find bugs and protect behavior, not to be green. A passing test t
 
 ## Mechanics
 
-- Jest with the `jest-expo` preset. `testTimeout` is 15 s: screen tests take up to ~2 s alone but hit 5 s when the machine is busy (`pnpm check`, Metro, the editor). A test that is slow on its own is a performance bug to fix, not a reason to raise it further. Run `pnpm test` in `mobile/` (`pnpm check` includes it, so the Stop hook runs it too).
+- Jest with the `jest-expo` preset. `testTimeout` is 15 s: screen tests take up to ~2 s alone but hit 5 s when the machine is busy (`pnpm check`, Metro, the editor). A test that is slow on its own is a performance bug to fix, not a reason to raise it further. `maxWorkers` is 50%: with every core busy, the heavy forecast tests (journey service, about 30–45 s each) starve the screen tests past 15 s (2026-12-11). Run `pnpm test` in `mobile/` (`pnpm check` includes it, so the Stop hook runs it too).
 - Put tests next to the code as `name.test.ts`. **Never inside `src/app/`**: Expo Router would treat them as screens.
 - Navigation tests (`*.test.tsx` outside `src/app/`) use `renderRouter` from `expo-router/testing-library`; `await` it and `fireEvent.*` (SDK 58 / RNTL v14 are async).

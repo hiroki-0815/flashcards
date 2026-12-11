@@ -28,7 +28,11 @@ export type PlanCoachEngine = {
   /** All cards in the library. */
   cards: number;
   selection: (placeIds: string[]) => Selection;
-  plan: (request: PlanRequest, signal?: AbortSignal) => Promise<PlanResult>;
+  plan: (
+    request: PlanRequest,
+    signal?: AbortSignal,
+    onStep?: (minutes: number | null) => void,
+  ) => Promise<PlanResult>;
   explain: (request: PlanRequest, signal?: AbortSignal) => Promise<PlanExplanation>;
 };
 
@@ -72,8 +76,12 @@ export function createPlanCoachEngine(
         notStarted: counts.notStarted,
       };
     },
-    plan: (request, signal) =>
-      memorizationPlanResult(db, language, goalOf(request), request.target, { now, signal }),
+    plan: (request, signal, onStep) =>
+      memorizationPlanResult(db, language, goalOf(request), request.target, {
+        now,
+        signal,
+        onStep,
+      }),
     explain: (request, signal) =>
       explainMemorizationPlan(db, language, goalOf(request), request.target, { now, signal }),
   };

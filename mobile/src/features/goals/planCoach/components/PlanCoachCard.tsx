@@ -4,19 +4,18 @@
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
-import { Chip } from '@/components/ui/Chip';
-
 import { useFormatDay } from '../../components/useFormatDay';
+import type { PeriodRange } from '../../components/useFormatPeriod';
 import { ActionButton } from '../../coach/components/CoachOptions';
-import type { Target } from '../../memorization';
+import type { MemorizationPlan } from '../../memorizationPlan';
 import { wordsForTarget } from '../../memorizationOutlook';
-import { targetChoices, type Draft, type PlanResult } from '../planConversation';
+import type { Draft, PlanResult } from '../planConversation';
 
 export function PlanCoachCard({
   result,
   draft,
   wordsName,
-  onTarget,
+  formatPeriod,
   onChangeTime,
   onDeadline,
   onNoDeadline,
@@ -27,7 +26,7 @@ export function PlanCoachCard({
   draft: Draft;
   /** The chosen places' names. */
   wordsName: string;
-  onTarget: (target: Target) => void;
+  formatPeriod: (range: PeriodRange) => string;
   onChangeTime: () => void;
   onDeadline: () => void;
   onNoDeadline: () => void;
@@ -47,44 +46,52 @@ export function PlanCoachCard({
         {t('planCoach.cardWords', { count: words, name: wordsName })}
       </Text>
 
-      <View className="gap-1">
-        <Text className="text-base font-semibold text-ink">
-          {t('planCoach.cardOutlook', {
-            targetWords: wordsForTarget(plan.target, words),
-            words,
-            percent: Math.round(plan.target * 100),
-          })}
-        </Text>
-        {plan.recommendation === 'usualLearner' ? (
-          plan.typical?.reached && plan.minutes === plan.typical.minutes ? (
-            <Text testID="plan-card-usual" className="text-base text-ink">
-              {t('planCoach.cardUsual', { date: formatDay(plan.typical.reached.likely) })}
-            </Text>
+      {plan.allWords ? (
+        <AllWordOutlook
+          plan={plan}
+          provisional={confidence === 'provisional'}
+          formatPeriod={formatPeriod}
+        />
+      ) : (
+        <View className="gap-1">
+          <Text className="text-base font-semibold text-ink">
+            {t('planCoach.cardOutlook', {
+              targetWords: wordsForTarget(plan.target, words),
+              words,
+              percent: Math.round(plan.target * 100),
+            })}
+          </Text>
+          {plan.recommendation === 'usualLearner' ? (
+            plan.typical?.reached && plan.minutes === plan.typical.minutes ? (
+              <Text testID="plan-card-usual" className="text-base text-ink">
+                {t('planCoach.cardUsual', { date: formatDay(plan.typical.reached.likely) })}
+              </Text>
+            ) : (
+              <Text className="text-base text-ink">{t('planCoach.cardNoDate')}</Text>
+            )
+          ) : plan.reached ? (
+            <>
+              <Text testID="plan-card-likely" className="text-base text-ink">
+                {t('planCoach.cardLikely', { date: formatDay(plan.reached.likely) })}
+              </Text>
+              {plan.reached.late !== plan.reached.likely ? (
+                <Text className="text-sm text-inkMuted">
+                  {plan.reached.late
+                    ? t('planCoach.cardLate', { date: formatDay(plan.reached.late) })
+                    : t('planCoach.cardLateOpen')}
+                </Text>
+              ) : null}
+            </>
           ) : (
             <Text className="text-base text-ink">{t('planCoach.cardNoDate')}</Text>
-          )
-        ) : plan.reached ? (
-          <>
-            <Text testID="plan-card-likely" className="text-base text-ink">
-              {t('planCoach.cardLikely', { date: formatDay(plan.reached.likely) })}
-            </Text>
-            {plan.reached.late !== plan.reached.likely ? (
-              <Text className="text-sm text-inkMuted">
-                {plan.reached.late
-                  ? t('planCoach.cardLate', { date: formatDay(plan.reached.late) })
-                  : t('planCoach.cardLateOpen')}
-              </Text>
-            ) : null}
-          </>
-        ) : (
-          <Text className="text-base text-ink">{t('planCoach.cardNoDate')}</Text>
-        )}
-        {plan.recommendation === 'usualLearner' ? (
-          <Text className="text-sm text-inkMuted">{t('planCoach.cardUsualNote')}</Text>
-        ) : confidence === 'provisional' ? (
-          <Text className="text-sm text-inkMuted">{t('planCoach.cardProvisional')}</Text>
-        ) : null}
-      </View>
+          )}
+          {plan.recommendation === 'usualLearner' ? (
+            <Text className="text-sm text-inkMuted">{t('planCoach.cardUsualNote')}</Text>
+          ) : confidence === 'provisional' ? (
+            <Text className="text-sm text-inkMuted">{t('planCoach.cardProvisional')}</Text>
+          ) : null}
+        </View>
+      )}
 
       <View className="gap-1">
         <Text testID="plan-card-minutes" className="text-base text-ink">
@@ -99,10 +106,12 @@ export function PlanCoachCard({
 
       {plan.reviews.goalDueToday + plan.reviews.otherAnswersToday > 0 ? (
         <Text testID="plan-card-reviews" className="text-sm text-inkMuted">
-          {t('planCoach.cardReviewsToday', {
-            goal: plan.reviews.goalDueToday,
-            other: plan.reviews.otherAnswersToday,
-          })}
+          {plan.reviews.otherAnswersToday > 0
+            ? t('planCoach.cardReviewsToday', {
+                goal: plan.reviews.goalDueToday,
+                other: plan.reviews.otherAnswersToday,
+              })
+            : t('planCoach.cardReviewsTodayGoalOnly', { goal: plan.reviews.goalDueToday })}
         </Text>
       ) : null}
 
@@ -130,21 +139,6 @@ export function PlanCoachCard({
             })
           : t('planCoach.cardNoReminders')}
       </Text>
-
-      <View className="gap-2">
-        <Text className="text-sm text-inkMuted">{t('planCoach.cardTarget')}</Text>
-        <View className="flex-row flex-wrap gap-2">
-          {targetChoices(words).map((target) => (
-            <Chip
-              key={target}
-              testID={`plan-target-${Math.round(target * 100)}`}
-              label={t('planCoach.cardTargetOption', { percent: Math.round(target * 100) })}
-              selected={draft.target === target}
-              onPress={() => draft.target !== target && onTarget(target)}
-            />
-          ))}
-        </View>
-      </View>
 
       <View className="gap-2 pt-1">
         <ActionButton
@@ -178,6 +172,80 @@ export function PlanCoachCard({
           onPress={onReminders}
         />
       </View>
+    </View>
+  );
+}
+
+/**
+ * An all-word plan's outlook (P4b): each milestone at the plan's time, all words by month, and
+ * whose pace the dates are (provisional: a typical learner's, or a short record).
+ */
+function AllWordOutlook({
+  plan,
+  provisional,
+  formatPeriod,
+}: {
+  plan: MemorizationPlan;
+  provisional: boolean;
+  formatPeriod: (range: PeriodRange) => string;
+}) {
+  const { t } = useTranslation();
+  const formatDay = useFormatDay();
+  const details = plan.allWords!;
+  const { firstLearning, held90, held95, all } = details.chosen.milestones;
+  const row = (testID: string, label: string, value: string) => (
+    <View testID={testID} className="flex-row justify-between gap-3">
+      <Text className="flex-1 text-base text-ink">{label}</Text>
+      <Text className="text-base text-ink">{value}</Text>
+    </View>
+  );
+  return (
+    <View className="gap-1">
+      <Text className="text-base font-semibold text-ink">
+        {t('planCoach.cardAllOutlook', { count: plan.totalWords })}
+      </Text>
+      {firstLearning
+        ? row(
+            'plan-card-first',
+            t('planCoach.cardFirstLearning'),
+            t('planCoach.cardAround', { date: formatDay(firstLearning.likely) }),
+          )
+        : null}
+      {held90
+        ? row(
+            'plan-card-90',
+            t('planCoach.card90'),
+            t('planCoach.cardAround', { date: formatDay(held90.likely) }),
+          )
+        : null}
+      {held95
+        ? row(
+            'plan-card-95',
+            t('planCoach.card95'),
+            t('planCoach.cardAround', { date: formatDay(held95.likely) }),
+          )
+        : null}
+      {all ? (
+        <View testID="plan-card-all" className="flex-row justify-between gap-3">
+          <Text className="flex-1 text-base font-semibold text-ink">{t('planCoach.cardAll')}</Text>
+          <Text className="text-base font-semibold text-ink">
+            {t('planCoach.cardPeriod', { period: formatPeriod(all) })}
+          </Text>
+        </View>
+      ) : (
+        <Text testID="plan-card-all-none" className="text-base text-ink">
+          {plan.recommendation === 'routine'
+            ? t('planCoach.cardAllRoutine')
+            : t('planCoach.cardAllNoDate', { minutes: plan.minutes })}
+        </Text>
+      )}
+      {details.basis === 'typical' ? (
+        <Text testID="plan-card-typical" className="text-sm text-inkMuted">
+          {t('planCoach.cardTypical')}
+        </Text>
+      ) : provisional ? (
+        <Text className="text-sm text-inkMuted">{t('planCoach.cardProvisional')}</Text>
+      ) : null}
     </View>
   );
 }

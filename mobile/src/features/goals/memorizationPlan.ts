@@ -110,6 +110,41 @@ export type MemorizationPlan = {
    * it at `minutes`, why not and what would work. Nothing about deadlines is worked out without.
    */
   deadline: (DeadlineCheck & { beforeEarliest: boolean }) | null;
+  /**
+   * An all-word plan (P4b, target 1): its milestones at the plan's time, the efficient and the
+   * faster-progress paces. `reached` is then when all words are likely complete.
+   */
+  allWords?: AllWordDetails;
+};
+
+/** When each milestone is likely reached at a daily time (null: not within the year). */
+export type Milestones = {
+  /** Every word studied once. */
+  firstLearning: DayRange | null;
+  /** 90% and 95% memorized and held (not a brief touch). */
+  held90: DayRange | null;
+  held95: DayRange | null;
+  /** Every word memorized once and at least 95% now: the goal's completion. */
+  all: DayRange | null;
+};
+
+export type Pace = { minutes: number; milestones: Milestones };
+
+export type AllWordDetails = {
+  /**
+   * 'typical': a short record that looks worse than usual: every date is a typical learner's
+   * (provisional), at every daily time alike.
+   */
+  basis: 'own' | 'typical';
+  /** The shortest daily time that completes all words in about the same period; null: none in a year. */
+  efficient: Pace | null;
+  /** The plan's own time. */
+  chosen: Pace;
+  /**
+   * A longer time, only when it reliably brings 90% or 95% meaningfully sooner than the
+   * efficient plan (all words take about as long either way).
+   */
+  faster: Pace | null;
 };
 
 /** Why the plan takes as long as it does (worked out after the plan, on request). */
@@ -128,6 +163,9 @@ export type PlanExplanation = {
    */
   reviewSooner: AlternativePlan | null;
 };
+
+/** The rest of the library's reviews count as a cause when they take this share of the day. */
+export const WORKLOAD_SHARE = 0.3;
 
 export type ReviewLoad = {
   /** The goal's words due by the end of today. */
@@ -416,7 +454,7 @@ function routineMinutes(unlimited: MemorizationForecast): number {
 }
 
 /** Today's reviews: the goal's due words, the rest of the library's answers and their share. */
-function reviewLoad(base: MemorizationInput, minutes: number): ReviewLoad {
+export function reviewLoad(base: MemorizationInput, minutes: number): ReviewLoad {
   const end = new Date(base.now);
   end.setHours(24, 0, 0, 0);
   const goalDueToday = base.goalStarted.filter((p) => p.due.getTime() < end.getTime()).length;

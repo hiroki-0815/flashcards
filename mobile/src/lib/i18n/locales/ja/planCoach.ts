@@ -80,7 +80,7 @@ export const planCoach: JapaneseTranslation['planCoach'] = {
   ackNoDeadline: '期限はなしですね。自分のペースで進めましょう。',
   ackTarget: '目標を{{percent}}%（{{words}}語のうち{{targetWords}}語）にしますね。',
   ackRecommended: 'わかりました、おすすめのプランに戻しますね。',
-  ackMinutes: 'わかりました、1日{{minutes}}分にしますね。{{words}}語はすべてそのままです。',
+  ackMinutes: 'わかりました、1日{{minutes}}分にしますね。',
   alreadySo: 'すでにそのプランになっています。',
   ackReminders: '学習する単語がある日は、{{times}}にお知らせします。',
   ackNoReminders: 'リマインダーはなしですね。あとからオンにできます。',
@@ -209,4 +209,47 @@ export const planCoach: JapaneseTranslation['planCoach'] = {
     'このプラン以外の単語の復習にも、毎日の時間の一部を使っています（今日は約{{count}}回）。',
   cardUsualNote: 'まだあなた自身の見込みではありません。復習の記録がたまると切り替わります。',
   cardReviewsToday: '今日の復習：このプランの単語{{goal}}語、ほかの単語 約{{other}}回',
+  // すべての単語（P4b）：目標はすべての単語、90%と95%は途中の目安。
+  workingStep: '1日{{minutes}}分の場合を計算しています…',
+  allLead: '{{words}}語すべてを覚えるプランです。おすすめは1日{{minutes}}分です。',
+  allLeadChosen: '1日{{minutes}}分で、{{words}}語すべてを覚えるプランです。',
+  allLeadWords: '{{words}}語すべてを覚えるプランです。',
+  allMilestones: '{{d90}}ごろに90%、{{d95}}ごろに95%の単語を覚えられる見込みです。',
+  allMilestone90: '{{d90}}ごろに90%の単語を覚えられる見込みです。',
+  allWhen: 'すべての単語を覚え終えるのは、{{period}}ごろの見込みです。',
+  allWhenNone:
+    '1日{{minutes}}分だと、新しい単語と復習の時間が足りず、すべての単語を1年以内に覚え終えるのは難しそうです。',
+  allRoutine:
+    '1日1時間でも、{{words}}語すべてを1年以内に覚え終えるのは難しそうです。まずは毎日{{minutes}}分を続けて、復習の様子がわかってきたらプランを見直しましょう。',
+  allTypical:
+    'まだ復習の記録が少ないので、一般的な学習者のペースをもとにした仮の目安です。復習を続けると、あなたに合わせて見直します。',
+  allFaster:
+    '1日{{minutes}}分にすると、多くの単語を早めに覚えられます（90%は{{d90}}ごろ、95%は{{d95}}ごろ）。ただ、すべての単語を覚え終えるのは{{period}}ごろで、あまり変わりません。',
+  allFaster90:
+    '1日{{minutes}}分にすると、多くの単語を早めに覚えられます（90%は{{d90}}ごろ）。ただ、すべての単語を覚え終える時期はあまり変わりません。',
+  allOtherReviews:
+    '今日はほかの単語の復習も約{{count}}回あります。復習を先にするので、1日{{minutes}}分だと、はじめは新しい単語が少し待つことになります。上の見込みには、この分も含めています。',
+  allOtherReviewsFill:
+    '今日はほかの単語の復習が約{{count}}回あり、1日{{minutes}}分では終わりません。復習を先にするので、新しい単語はそれが片づいてから始まります。上の見込みには、この分も含めています。',
+  datesAt: '1日{{minutes}}分の場合',
+  datesProvisional: '仮の目安',
+  datesAllNone: '1年以内は難しい見込み',
+  allNotSooner:
+    '時間を増やしても、最後の単語まで覚え終える時期はほとんど変わりません。記憶の定着には、復習の間に日数が必要だからです。',
+  allDeadlineLikely: '1日{{minutes}}分で、{{date}}までにすべての単語を覚えられそうです。',
+  timeAllWords: '90%：{{d90}}ごろ・すべて：{{period}}ごろ',
+  timeAllWordsOnly: 'すべて：{{period}}ごろ',
+  timeAllNoDate: 'すべて覚えるのは1年以内は難しい',
+  cardAllOutlook_other: '{{count}}語すべてを覚える',
+  cardFirstLearning: 'すべての単語をひと通り学習',
+  card90: '90%を覚える',
+  card95: '95%を覚える',
+  cardAll: 'すべての単語を覚える',
+  cardAround: '{{date}}ごろ',
+  cardPeriod: '{{period}}ごろ',
+  cardAllNoDate: '1日{{minutes}}分では、1年以内は難しい見込み',
+  cardAllRoutine: '1日1時間でも1年以内は難しい見込みです。復習が進んだら見直します',
+  cardTypical: '仮の目安：記録が十分にたまるまでは、一般的な学習者のペースです。',
+  cardReviewsTodayGoalOnly:
+    '今日の復習：このプランの単語{{goal}}語（ほかの単語の復習はありません）',
 };

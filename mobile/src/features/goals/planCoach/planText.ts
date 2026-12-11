@@ -3,15 +3,31 @@
 import type { TFunction } from 'i18next';
 
 import type { DayKey } from '../goalPlan';
-import { DATE_PARAMS, type Line, type Said } from './planConversation';
+import type { PeriodRange } from '../components/useFormatPeriod';
+import { DATE_PARAMS, PERIOD_PARAMS, type Line, type Said } from './planConversation';
 
-/** A coach line as text: dates in the app's format. */
-export function lineText(line: Line, t: TFunction, formatDay: (day: DayKey) => string): string {
+/** A period line value (`likely/late`, see PERIOD_PARAMS) as a range. */
+export function parsePeriod(value: string): PeriodRange {
+  const [likely, late] = value.split('/');
+  return { likely, late: late || null };
+}
+
+/** A coach line as text: dates in the app's format, periods by month. */
+export function lineText(
+  line: Line,
+  t: TFunction,
+  formatDay: (day: DayKey) => string,
+  formatPeriod: (range: PeriodRange) => string = (range) => formatDay(range.likely),
+): string {
   if (line.key === 'aiReply') return String(line.params?.text ?? '');
   const values: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(line.params ?? {})) {
-    values[name] =
-      DATE_PARAMS.includes(name) && typeof value === 'string' ? formatDay(value) : value;
+    if (typeof value === 'string' && PERIOD_PARAMS.includes(name) && value) {
+      values[name] = formatPeriod(parsePeriod(value));
+    } else {
+      values[name] =
+        DATE_PARAMS.includes(name) && typeof value === 'string' && value ? formatDay(value) : value;
+    }
   }
   // Keys are checked by the coach tests (every key renders in both languages).
   return t(`planCoach.${line.key}` as never, values);

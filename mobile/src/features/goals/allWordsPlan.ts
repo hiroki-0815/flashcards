@@ -88,10 +88,13 @@ export class AllWordsPlanner {
   readonly work: Work = { forecasts: 0, runsSimulated: 0, daysSimulated: 0 };
 
   private lastPause = Date.now();
+  /** Told which daily time is being worked out (for "calculating 15 min a day…"). */
+  onStep?: (minutes: number | null) => void;
 
   constructor(
     private readonly base: MemorizationInput,
-    private readonly signal?: AbortSignal,
+    /** Cancels the work under way; replaceable, so one planner serves a whole conversation. */
+    public signal?: AbortSignal,
     /** How to let the UI draw (tests can count or skip pauses). */
     private readonly pause: () => Promise<void> = () =>
       new Promise((resolve) => setTimeout(resolve, 0)),
@@ -157,6 +160,7 @@ export class AllWordsPlanner {
     minDays = 0,
   ): Promise<DeckAnswer> {
     const { key, session } = this.session(minutes, newWords);
+    this.onStep?.(minutes);
     let answer = await this.grow(key, session, Math.max(FIRST_RUNS, session.runCount), minDays);
     while (!preciseEnough(answer) && answer.runs < MAX_RUNS) {
       answer = await this.grow(key, session, answer.runs * 2, minDays);

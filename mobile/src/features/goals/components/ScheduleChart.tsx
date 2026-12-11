@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
+import { daysBetween } from '../goalPlan';
 import type { DayForecast } from '../workload';
 import { useFormatDay } from './useFormatDay';
 
@@ -46,6 +47,8 @@ export function ScheduleChart({
 }) {
   const { t } = useTranslation();
   const formatDay = useFormatDay();
+  // Ends a year or more apart get their years (else 「12月10日」 and 「12月9日」 look a day apart).
+  const yearApart = days.length > 1 && daysBetween(days[0].day, days[days.length - 1].day) >= 365;
   if (days.length === 0) return null;
   const bars = barsOf(days, overdueMinutes);
   const max = Math.max(1, ...bars.map((b) => b.minutes));
@@ -68,8 +71,12 @@ export function ScheduleChart({
         ))}
       </View>
       <View className="flex-row justify-between">
-        <Text className="text-xs text-inkMuted">{formatDay(days[0].day)}</Text>
-        <Text className="text-xs text-inkMuted">{formatDay(days[days.length - 1].day)}</Text>
+        <Text testID="chart-start" className="text-xs text-inkMuted">
+          {formatDay(days[0].day, yearApart)}
+        </Text>
+        <Text testID="chart-end" className="text-xs text-inkMuted">
+          {formatDay(days[days.length - 1].day, yearApart)}
+        </Text>
       </View>
       <View className="flex-row flex-wrap items-center gap-x-4 gap-y-1">
         <View className="flex-row items-center gap-1.5">

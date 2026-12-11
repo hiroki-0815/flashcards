@@ -3,6 +3,7 @@
 // count and minute here comes from the memorization forecast or the deadline check.
 import type { DeadlineAlternative, DeadlineCheck, Likelihood, ShortfallReason } from './deadline';
 import { daysBetween, type DayKey } from './goalPlan';
+import type { MemorizationPlan, Milestones } from './memorizationPlan';
 import {
   firstLearningRange,
   maintenanceMinutes,
@@ -20,7 +21,9 @@ export type OutlookNote =
   /** 95% or 100%: the last few hard words decide it and can take much longer. */
   | 'highTarget'
   /** The runs disagree a lot about when (or some don't get there within a year). */
-  | 'wideRange';
+  | 'wideRange'
+  /** All-word goals: a short record that looks worse than usual: a typical learner's dates. */
+  | 'typicalLearner';
 
 export type OutlookPeriod =
   /** Already at the target today. */
@@ -56,6 +59,16 @@ export type Outlook = {
   maintenanceMinutes: number | null;
   deadline: DeadlineOutlook | null;
   notes: OutlookNote[];
+  /**
+   * An all-word goal (P4b): its milestones at its daily time, from the same plan as the coach's
+   * (`period` is then when every word is likely memorized).
+   */
+  allWords?: {
+    milestones: Milestones;
+    minutes: number;
+    /** No date for every word, but another daily time has one: this daily time is the limit. */
+    timeLimited: boolean;
+  };
 };
 
 /** The fewest words that make the target (90% of 47 words: 43). */
@@ -118,7 +131,7 @@ function isWide(today: DayKey, likely: DayKey, late: DayKey | null): boolean {
   return spread > 14 && spread > daysBetween(today, likely) / 2;
 }
 
-function deadlineOutlook(check: DeadlineCheck): DeadlineOutlook {
+export function deadlineOutlook(check: DeadlineCheck): DeadlineOutlook {
   if (!check.estimable) return { day: check.deadline, estimable: false };
   return {
     day: check.deadline,
@@ -127,5 +140,41 @@ function deadlineOutlook(check: DeadlineCheck): DeadlineOutlook {
     reason: check.reason,
     realisticWords: check.realistic.words,
     alternatives: check.alternatives,
+  };
+}
+
+/**
+ * An all-word goal's outlook (P4b), read from its plan (the coach's planning result for the
+ * goal's words, daily time and deadline), so the goal's screens say what the coach said.
+ */
+export function allWordOutlook(
+  plan: MemorizationPlan,
+  confidence: Calibration['confidence'],
+  today: DayKey,
+): Outlook {
+  const details = plan.allWords!;
+  const all = details.chosen.milestones.all;
+  const period: OutlookPeriod = !all
+    ? { kind: 'notWithinYear' }
+    : all.likely === today && all.late === today
+      ? { kind: 'reached' }
+      : { kind: 'range', likely: all.likely, late: all.late };
+  const notes: OutlookNote[] = [];
+  if (details.basis === 'typical') notes.push('typicalLearner');
+  else if (confidence === 'provisional') notes.push('newLearner');
+  return {
+    target: 1,
+    totalWords: plan.totalWords,
+    targetWords: plan.totalWords,
+    period,
+    firstLearning: details.chosen.milestones.firstLearning,
+    maintenanceMinutes: null,
+    deadline: plan.deadline ? deadlineOutlook(plan.deadline) : null,
+    notes,
+    allWords: {
+      milestones: details.chosen.milestones,
+      minutes: plan.minutes,
+      timeLimited: !all && details.efficient !== null,
+    },
   };
 }

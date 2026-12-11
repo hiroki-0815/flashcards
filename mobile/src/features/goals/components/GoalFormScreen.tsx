@@ -76,7 +76,11 @@ export function GoalFormScreen() {
    */
   const [ownPace, setOwnPace] = useState(() => !!saved?.adaptive);
   const [finalCheck, setFinalCheck] = useState(() => saved?.finalCheck ?? false);
-  const [target, setTarget] = useState<Target>(() => saved?.coverageTarget ?? DEFAULT_TARGET);
+  // New goals aim at every word (P4b); a goal saved before keeps its target until edited here.
+  const allWords = saved ? saved.allWords : true;
+  const [target, setTarget] = useState<Target>(() =>
+    allWords ? 1 : (saved?.coverageTarget ?? DEFAULT_TARGET),
+  );
   const [times, setTimes] = useState<string[]>(() => saved?.reminderTimes ?? []);
   const notifications = useNotificationPermission();
   const timeChoices = [...new Set([...TIME_CHOICES, ...times])].sort();
@@ -105,7 +109,14 @@ export function GoalFormScreen() {
   const days = daysBetween(today, deadline) + 1;
   const outlook = useMemorizationOutlook(
     scopes.length > 0
-      ? { scopes, words, minutesPerDay: minutes, deadline: adaptive ? null : deadline, target }
+      ? {
+          scopes,
+          words,
+          minutesPerDay: minutes,
+          deadline: adaptive ? null : deadline,
+          target,
+          allWords,
+        }
       : null,
   );
 
@@ -164,6 +175,7 @@ export function GoalFormScreen() {
         finalCheck: adaptive ? false : finalCheck,
         reminderTimes: times,
         coverageTarget: target,
+        allWords,
       });
       showToast(t('goals.saved'));
       goBackOr('/');
@@ -356,7 +368,10 @@ export function GoalFormScreen() {
             onApplyDay={adaptive ? undefined : (day) => change(() => setDeadline(day))}
             showFirstLearning={!adaptive}
           />
-          <TargetChoice target={target} onChange={(next) => change(() => setTarget(next))} />
+          {/* An all-word goal has no target to choose: 90% and 95% are its milestones. */}
+          {allWords ? null : (
+            <TargetChoice target={target} onChange={(next) => change(() => setTarget(next))} />
+          )}
         </View>
 
         <View className="gap-3">

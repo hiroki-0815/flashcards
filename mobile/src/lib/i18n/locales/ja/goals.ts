@@ -102,4 +102,6 @@ export const goals: JapaneseTranslation['goals'] = {
   continued: '1日{{minutes}}分で学習を続けます。',
   change: '目標を変更',
   changeHint: 'フォルダ・期限・時間の変更や、一時停止・終了ができます',
+  periodOpen: '{{month}}以降',
+  pastDeadline: '期限（{{date}}）は過ぎましたが、すべての単語を覚えるまで続けます',
 };

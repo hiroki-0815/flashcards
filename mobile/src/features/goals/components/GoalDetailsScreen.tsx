@@ -74,15 +74,18 @@ export function GoalDetailsScreen() {
       ? t('goals.paused')
       : ended
         ? t('goals.result', { learned: counts.established, total: counts.total })
-        : adaptive
-          ? plan.status === 'all-started'
-            ? t('goals.adaptiveAllStarted')
-            : null
-          : plan.status === 'all-started' && goal.deadline
-            ? t('goals.allStarted', { date: formatDay(goal.deadline) })
-            : plan.status === 'behind'
-              ? t('goals.behind', { count: plan.dailyNew })
-              : t('goals.onTrack');
+        : plan.status === 'past-deadline' && goal.deadline
+          ? // An all-word goal keeps going after a missed deadline (P4b).
+            t('goals.pastDeadline', { date: formatDay(goal.deadline) })
+          : adaptive
+            ? plan.status === 'all-started'
+              ? t('goals.adaptiveAllStarted')
+              : null
+            : plan.status === 'all-started' && goal.deadline
+              ? t('goals.allStarted', { date: formatDay(goal.deadline) })
+              : plan.status === 'behind'
+                ? t('goals.behind', { count: plan.dailyNew })
+                : t('goals.onTrack');
 
   return (
     <>
@@ -108,7 +111,7 @@ export function GoalDetailsScreen() {
           ) : null}
           <Text testID="details-deadline" className="text-base text-inkMuted">
             {goal.deadline
-              ? ended
+              ? ended || plan.status === 'past-deadline'
                 ? t('goals.deadline', { date: formatDay(goal.deadline) })
                 : t('goals.deadlineDaysLeft', {
                     date: formatDay(goal.deadline),
@@ -132,7 +135,8 @@ export function GoalDetailsScreen() {
           <View testID="details-outlook" className="gap-2 rounded-2xl bg-surface p-4">
             <MemorizationOutlookView state={outlook} showFirstLearning={!adaptive} />
             {/* Changed in the goal form, like the rest of the goal. */}
-            <TargetChoice target={goal.coverageTarget} />
+            {/* An all-word goal has no target to choose: 90% and 95% are its milestones. */}
+            {goal.allWords ? null : <TargetChoice target={goal.coverageTarget} />}
           </View>
         ) : null}
 

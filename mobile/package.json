@@ -70,6 +70,7 @@
   "jest": {
     "preset": "jest-expo",
     "testTimeout": 15000,
+    "maxWorkers": "50%",
     "setupFiles": [
       "./jest.setup.ts"
     ],

@@ -37,4 +37,24 @@ export const outlook = {
   line: 'Memory established ({{percent}}%): likely around {{date}}',
   lineReached: 'Memory established ({{percent}}%): reached',
   lineNotWithinYear: 'Memory established ({{percent}}%): not within a year at this pace',
+  // All-word goals (P4b).
+  allTarget_one: 'Goal: memorize {{count}} word',
+  allTarget_other: 'Goal: memorize all {{count}} words',
+  allPeriod: 'Every word: likely {{period}}',
+  allReached: 'Every word memorized',
+  allNotWithinYearAtTime:
+    'At {{minutes}} min a day, every word is unlikely to be memorized within a year: the daily time is too short for new words and reviews.',
+  allNotWithinYear:
+    'Not within a year even at an hour a day. The plan is reassessed as your reviews show how your memory develops.',
+  milestone90: '90% memorized',
+  milestone95: '95% memorized',
+  milestoneReached: 'reached',
+  milestoneNone: 'not within a year',
+  around: 'around {{date}}',
+  noteTypicalLearner:
+    "Provisional: these dates are a typical learner's pace until your review history is long enough. They adjust as you review.",
+  lineAllWith90: '90% around {{d90}} · every word {{period}}',
+  lineAll: 'Every word memorized: likely {{period}}',
+  lineAllNotWithinYearAtTime: 'Every word: not within a year at this daily time',
+  lineAllNotWithinYear: 'Every word: not within a year yet',
 };

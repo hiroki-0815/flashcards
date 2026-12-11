@@ -115,4 +115,8 @@ export const goals = {
   continued: 'Continuing at {{minutes}} min a day.',
   change: 'Change goal',
   changeHint: 'Change the folders, deadline or minutes, or pause or end the goal',
+  /** A period with no late end: "from Aug 2027". */
+  periodOpen: 'from {{month}}',
+  pastDeadline:
+    'The deadline ({{date}}) has passed: the goal keeps going until every word is memorized',
 };

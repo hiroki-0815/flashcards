@@ -35,4 +35,23 @@ export const outlook: JapaneseTranslation['outlook'] = {
   line: '記憶の定着（{{percent}}%）：{{date}}ごろの見込み',
   lineReached: '記憶の定着（{{percent}}%）：達成',
   lineNotWithinYear: '記憶の定着（{{percent}}%）：このペースでは1年以内は難しい見込み',
+  // すべての単語の目標（P4b）。
+  allTarget_other: '目標：{{count}}語すべてを覚える',
+  allPeriod: 'すべての単語：{{period}}ごろの見込み',
+  allReached: 'すべての単語を覚えました',
+  allNotWithinYearAtTime:
+    '1日{{minutes}}分では、新しい単語と復習の時間が足りず、すべての単語を1年以内に覚え終えるのは難しい見込みです。',
+  allNotWithinYear:
+    '1日1時間でも1年以内は難しい見込みです。復習が進んで記憶の様子がわかってきたら、プランを見直します。',
+  milestone90: '90%を覚える',
+  milestone95: '95%を覚える',
+  milestoneReached: '達成',
+  milestoneNone: '1年以内は難しい',
+  around: '{{date}}ごろ',
+  noteTypicalLearner:
+    '仮の目安：復習の記録が十分にたまるまでは、一般的な学習者のペースで見積もっています。復習を続けると見直されます。',
+  lineAllWith90: '90%：{{d90}}ごろ・すべて：{{period}}ごろ',
+  lineAll: 'すべての単語：{{period}}ごろの見込み',
+  lineAllNotWithinYearAtTime: 'すべての単語：この学習時間では1年以内は難しい見込み',
+  lineAllNotWithinYear: 'すべての単語：まだ1年以内の見込みは出せません',
 };

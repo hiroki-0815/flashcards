@@ -113,7 +113,11 @@ const record = (state: ConversationState) => {
   return state;
 };
 
-const start = () => converse(initialState(TODAY, 90), { type: 'start', cards: 120 });
+/**
+ * The 90% path (before P4b): a plan without all-word details. New goals aim at every word (see
+ * "all words" below); this path stays until P6 removes it, and keeps its tests until then.
+ */
+const start = () => converse(initialState(TODAY, 90, 0.9), { type: 'start', cards: 120 });
 const pick = (state: ConversationState) =>
   converse(state, { type: 'places', placeIds: ['f1'], selection: SELECTION });
 
@@ -242,7 +246,7 @@ describe('less time: the same words, a later date', () => {
     ).toEqual([
       null,
       [
-        'Sure, 10 min a day. All 100 words stay in the plan.',
+        'Sure, 10 min a day.',
         `That's likely around ${day(60)}, and around ${day(70)} at the latest.`,
         "That's about 20 days later.",
       ],
@@ -262,7 +266,7 @@ describe('less time: the same words, a later date', () => {
     const { settle } = engine(plans);
     const s = run(settle(pick(start())), [{ type: 'minutes', minutes: 5 }], settle);
     expect(lastSaid(s)).toEqual([
-      'Sure, 5 min a day. All 100 words stay in the plan.',
+      'Sure, 5 min a day.',
       "With 5 min a day, 90% of your 100 words wouldn't be memorized within a year.",
     ]);
   });
@@ -445,7 +449,7 @@ describe('a deadline, only when asked for', () => {
     // More time: likely; saved with the spread its check simulated (what Today runs).
     s = run(s, [{ type: 'minutes', minutes: 45 }], settle);
     expect(lastSaid(s)).toEqual([
-      'Sure, 45 min a day. All 100 words stay in the plan.',
+      'Sure, 45 min a day.',
       `${day(30)} works: with 45 min a day, 90 of your 100 words are likely memorized by then.`,
     ]);
     expect(goalToSave(s)?.deadline).toEqual({

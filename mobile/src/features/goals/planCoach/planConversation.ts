@@ -11,11 +11,14 @@
 import type { CoachTopic, NotReadReason, Preference } from '../coach/coachState';
 import { isSendFailure } from '../coach/coachState';
 import { daysBetween, type DayKey } from '../goalPlan';
-import { DEFAULT_MAX_WORDS, DEFAULT_TARGET, type DayRange, type Target } from '../memorization';
+import { meaningfullyFaster } from '../allWordPlan';
+import { type DayRange, type Target } from '../memorization';
 import {
   NEAR_SHARE,
   PLAN_MINUTES,
+  WORKLOAD_SHARE,
   type MemorizationPlan,
+  type Milestones,
   type PlanExplanation,
 } from '../memorizationPlan';
 import { wordsForTarget } from '../memorizationOutlook';
@@ -55,10 +58,22 @@ export type Draft = {
 /** A line the coach says: a template (planCoach.*) and its values; dates are day keys. */
 export type Line = { key: string; params?: Record<string, string | number> };
 /** Values that are days (shown in the app's date format). */
-export const DATE_PARAMS = ['date', 'late', 'earliest', 'day'];
+export const DATE_PARAMS = ['date', 'late', 'earliest', 'day', 'd90', 'd95'];
+/** Values that are periods, `likely/late` day keys (shown by month: "Aug–Sep"). */
+export const PERIOD_PARAMS = ['period'];
+/** A period as a line's value (see PERIOD_PARAMS). */
+export const periodParam = (range: DayRange) => `${range.likely}/${range.late ?? ''}`;
+
+/** New goals aim at every word (P4b); 90% and 95% are milestones on the way. */
+export const ALL_WORDS: Target = 1;
 
 /** A daily time with what it means for the same words (each from its own plan). */
-export type TimeOption = { minutes: number; reached: DayRange | null };
+export type TimeOption = {
+  minutes: number;
+  reached: DayRange | null;
+  /** An all-word plan's milestones at this time. */
+  milestones?: Milestones;
+};
 
 /** What the coach offers after the plan. */
 export type ProposalOption =
@@ -214,7 +229,12 @@ export type Event =
 /** The AI's reply opens the coach's next message; `remember` is kept. */
 export type Notes = { reply?: string | null; remember?: Preference[] };
 
-export function initialState(today: DayKey, retention: number): ConversationState {
+export function initialState(
+  today: DayKey,
+  retention: number,
+  /** All words (the default); 90% or 95% only for the legacy path's tests (removed in P6). */
+  target: Target = ALL_WORDS,
+): ConversationState {
   return {
     today,
     retention,
@@ -223,7 +243,7 @@ export function initialState(today: DayKey, retention: number): ConversationStat
       minutes: null,
       deadline: null,
       reminderTimes: null,
-      target: DEFAULT_TARGET,
+      target,
     },
     selection: null,
     stage: 'choosing',
@@ -319,6 +339,7 @@ function whenLines(reached: DayRange): Line[] {
 /** The plan in words, for the draft it was worked out for. */
 function planLines(state: ConversationState, result: PlanResult, chosen: boolean): Line[] {
   const { plan } = result;
+  if (plan.allWords) return allWordLines(plan, chosen);
   const words = plan.totalWords;
   const params = {
     minutes: plan.minutes,
@@ -368,6 +389,63 @@ function planLines(state: ConversationState, result: PlanResult, chosen: boolean
   return lines;
 }
 
+/** When the 90% and 95% milestones are likely (days). */
+function milestoneLines(milestones: Milestones): Line[] {
+  const { held90, held95 } = milestones;
+  if (held90 && held95) {
+    return [{ key: 'allMilestones', params: { d90: held90.likely, d95: held95.likely } }];
+  }
+  return held90 ? [{ key: 'allMilestone90', params: { d90: held90.likely } }] : [];
+}
+
+/**
+ * An all-word plan in words (P4b): the daily time, the milestones, when all words are likely
+ * complete (by month), and the faster-progress pace only when it meaningfully helps.
+ */
+function allWordLines(plan: MemorizationPlan, chosen: boolean): Line[] {
+  const details = plan.allWords!;
+  const params = { minutes: plan.minutes, words: plan.totalWords };
+  const lines: Line[] = [];
+  if (details.basis === 'typical') lines.push({ key: 'allTypical' });
+  if (plan.recommendation === 'routine' && plan.minutes === plan.recommendedMinutes) {
+    // No daily time completes all words within a year: a routine, worked out again later.
+    return [...lines, { key: 'allRoutine', params }, ...milestoneLines(details.chosen.milestones)];
+  }
+  lines.push({
+    key: chosen && plan.minutes !== plan.recommendedMinutes ? 'allLeadChosen' : 'allLead',
+    params,
+  });
+  lines.push(...milestoneLines(details.chosen.milestones));
+  const all = details.chosen.milestones.all;
+  lines.push(
+    all ? { key: 'allWhen', params: { period: periodParam(all) } } : { key: 'allWhenNone', params },
+  );
+  // Other words' reviews take a large part of today's time: say so (the dates include them).
+  const others = plan.reviews.otherAnswersToday;
+  if (others > 0 && plan.reviews.otherShareToday >= WORKLOAD_SHARE) {
+    lines.push({
+      key: plan.reviews.otherShareToday >= 1 ? 'allOtherReviewsFill' : 'allOtherReviews',
+      params: { count: others, minutes: plan.minutes },
+    });
+  }
+  const { faster, efficient } = details;
+  if (faster && plan.minutes < faster.minutes) {
+    const m = faster.milestones;
+    lines.push({
+      key: m.held95 && m.all ? 'allFaster' : 'allFaster90',
+      params: {
+        minutes: faster.minutes,
+        d90: m.held90?.likely ?? '',
+        d95: m.held95?.likely ?? '',
+        period: m.all ? periodParam(m.all) : '',
+      },
+    });
+  } else if (!faster && efficient && plan.minutes <= efficient.minutes && all) {
+    lines.push({ key: 'allNotSooner' });
+  }
+  return lines;
+}
+
 /** A deadline's check in words, with its reasons. */
 function deadlineLines(result: PlanResult): Line[] {
   const { plan } = result;
@@ -375,6 +453,9 @@ function deadlineLines(result: PlanResult): Line[] {
   if (!check) return [];
   const day = check.deadline;
   if (!check.estimable) return [{ key: 'deadlineCannot', params: { date: day } }];
+  if (plan.allWords && check.likelihood === 'likely') {
+    return [{ key: 'allDeadlineLikely', params: { date: day, minutes: plan.minutes } }];
+  }
   const params = {
     date: day,
     minutes: plan.minutes,
@@ -421,8 +502,14 @@ function proposalOptions(result: PlanResult, draft: Draft): ProposalOption[] {
     options.push({ kind: 'recommended', minutes: plan.recommendedMinutes });
   }
   if (plan.minutes > SHORTEST) options.push({ kind: 'lessTime' });
-  // Sooner only when more time meaningfully helps and a time offered gets there.
-  if (plan.recommendation === 'efficient' && plan.moreTimeHelps && plan.minutes < LONGEST) {
+  const faster = plan.allWords?.faster;
+  if (plan.allWords) {
+    // The faster-progress pace, only when the plan has one (most words sooner).
+    if (faster && plan.minutes < faster.minutes) {
+      options.push({ kind: 'moreMinutes', minutes: faster.minutes });
+    }
+  } else if (plan.recommendation === 'efficient' && plan.moreTimeHelps && plan.minutes < LONGEST) {
+    // Sooner only when more time meaningfully helps and a time offered gets there.
     options.push({ kind: 'sooner' });
   }
   options.push({ kind: 'deadline' });
@@ -537,12 +624,21 @@ function resolve(state: ConversationState, pending: Pending): ConversationState 
       let lines: Line[];
       if (state.draft.deadline) {
         lines = deadlineLines(plan);
-      } else if (then.change === 'minutes' && then.previous?.plan.reached && plan.plan.reached) {
+      } else if (
+        then.change === 'minutes' &&
+        !plan.plan.allWords &&
+        then.previous?.plan.reached &&
+        plan.plan.reached
+      ) {
         // Less (or more) time, the same words: how far the date moves.
         lines = [...whenLines(plan.plan.reached), ...moveLines(then.previous, plan)];
       } else lines = planLines(state, plan, chosen);
       let next = state;
-      if (plan.confidence === 'provisional' && plan.plan.recommendation !== 'usualLearner') {
+      if (
+        plan.confidence === 'provisional' &&
+        plan.plan.recommendation !== 'usualLearner' &&
+        plan.plan.allWords?.basis !== 'typical'
+      ) {
         const [after, note] = once(state, 'provisional', { key: 'provisional' });
         next = after;
         lines = [...lines, ...note];
@@ -552,8 +648,13 @@ function resolve(state: ConversationState, pending: Pending): ConversationState 
     case 'times': {
       const plan = result!;
       const mine = plan.plan.reached;
+      const mineAll = plan.plan.allWords?.chosen.milestones;
       const options = timeOptions(state, then.direction).filter(
-        (o) => then.direction !== 'more' || meaningfullySooner(state.today, o.reached, mine),
+        (o) =>
+          then.direction !== 'more' ||
+          (mineAll && o.milestones
+            ? meaningfullyFaster(state.today, mineAll, o.milestones)
+            : meaningfullySooner(state.today, o.reached, mine)),
       );
       if (options.length === 0) {
         const key = then.direction === 'less' ? 'lessNone' : 'notSooner';
@@ -589,18 +690,20 @@ function resolve(state: ConversationState, pending: Pending): ConversationState 
       const plan = result!;
       const lines = plan.plan.deadline
         ? deadlineLines(plan)
-        : plan.plan.reached
-          ? [
-              {
-                key: 'topicFinish',
-                params: {
-                  minutes: plan.plan.minutes,
-                  targetWords: wordsForTarget(plan.plan.target, plan.plan.totalWords),
+        : plan.plan.allWords
+          ? allWordLines(plan.plan, state.draft.minutes !== null)
+          : plan.plan.reached
+            ? [
+                {
+                  key: 'topicFinish',
+                  params: {
+                    minutes: plan.plan.minutes,
+                    targetWords: wordsForTarget(plan.plan.target, plan.plan.totalWords),
+                  },
                 },
-              },
-              ...whenLines(plan.plan.reached),
-            ]
-          : planLines(state, plan, state.draft.minutes !== null);
+                ...whenLines(plan.plan.reached),
+              ]
+            : planLines(state, plan, state.draft.minutes !== null);
       return say(state, lines, then.resume);
     }
   }
@@ -608,10 +711,14 @@ function resolve(state: ConversationState, pending: Pending): ConversationState 
 
 /** The daily times to compare, each with its date (their plans are known by now). */
 function timeOptions(state: ConversationState, direction: 'less' | 'more' | 'any'): TimeOption[] {
-  return timeRequests(state, direction).map((request) => ({
-    minutes: request.minutes!,
-    reached: state.plans[requestKey(request)].plan.reached,
-  }));
+  return timeRequests(state, direction).map((request) => {
+    const { plan } = state.plans[requestKey(request)];
+    return {
+      minutes: request.minutes!,
+      reached: plan.reached,
+      ...(plan.allWords ? { milestones: plan.allWords.chosen.milestones } : {}),
+    };
+  });
 }
 
 function timeRequests(state: ConversationState, direction: 'less' | 'more' | 'any') {
@@ -1135,9 +1242,5 @@ export function typingStep(
       return null;
   }
 }
-
-/** Target choices on the plan card: every word only when the engine can estimate it. */
-export const targetChoices = (words: number): Target[] =>
-  words <= DEFAULT_MAX_WORDS ? [0.9, 0.95, 1] : [0.9, 0.95];
 
 export { isSendFailure };

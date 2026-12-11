@@ -1,6 +1,8 @@
 // The coach and the goal screen agree (P4 iPhone check, 2026-12-09): right after a plan is
 // saved in the coach, with no new answers and no changed input, the goal's screen shows the same
 // forecast the coach recommended. Real router, database and planning engine.
+// P4b/P5 (2026-12-10): new goals aim at every word, and the goal's screens read the same
+// all-word plan as the coach (milestones by day, every word by month; provisional labelled).
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { Stack } from 'expo-router';
 import { renderRouter, screen } from 'expo-router/testing-library';
@@ -24,6 +26,7 @@ import { listCardsWithProgress } from '@/features/study/studyQueueRepository';
 import { normalizeTerm } from '@/lib/text';
 import { fakeNotifications } from '@/lib/testNotifications';
 
+import { formatPeriod, type PeriodRange } from '../components/useFormatPeriod';
 import { fromDayKey, type DayKey } from '../goalPlan';
 import { memorizationPlanResult } from '../memorizationService';
 
@@ -93,6 +96,7 @@ beforeEach(async () => {
   station = createFolder(db, '駅', T0).id;
 });
 
+const period = (range: PeriodRange) => formatPeriod(range, 'en', 2026, (m) => `from ${m}`);
 const fmt = (day: DayKey) =>
   fromDayKey(day)!.toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' });
 const tap = async (name: string | RegExp, role: 'button' | 'checkbox' = 'button') => {
@@ -117,7 +121,7 @@ async function planAndSaveInCoach() {
   await act(async () => {});
   await fireEvent.press(screen.getByTestId('set-goal'));
   await act(async () => {});
-  await tap(/^駅 · 100$/, 'checkbox');
+  await tap(/^駅 · \d+$/, 'checkbox');
   await tap('Use this folder');
   await waitFor(() => screen.getByRole('button', { name: /^Use \d+ min a day$/ }), WAIT);
   await tap(/^Use \d+ min a day$/);
@@ -143,7 +147,7 @@ async function goalScreenOutlook() {
   await waitFor(
     () =>
       expect(
-        details.queryByTestId('outlook-likely') ?? details.getByTestId('outlook-period'),
+        details.queryByTestId('outlook-all') ?? details.getByTestId('outlook-period'),
       ).toBeOnTheScreen(),
     WAIT,
   );
@@ -157,32 +161,49 @@ const request = () => ({
   deadline: null,
 });
 
-test('an ordinary record: the goal screen shows the date the coach recommended, right after saving', async () => {
+test('an ordinary record: the goal screen and Today show what the coach planned, right after saving', async () => {
   addCards(100, station, '駅', T0);
-  const { plan } = await memorizationPlanResult(db, 'ja', request(), 0.9, { now: T0 });
+  const { plan } = await memorizationPlanResult(db, 'ja', request(), 1, { now: T0 });
   expect(plan.recommendation).toBe('efficient');
-  await planAndSaveInCoach();
-  // Today's goal line says the same date.
+  const { held90, held95, all } = plan.allWords!.chosen.milestones;
+  expect(held90 && held95 && all).toBeTruthy();
+  const cardText = await planAndSaveInCoach();
+  expect(cardText).toContain(`around ${fmt(held90!.likely)}`);
+  expect(cardText).toContain(period(all!));
+  // Today's goal line: the next milestone and every word, as the coach said.
   expect(await screen.findByTestId('goal-outlook', {}, WAIT)).toHaveTextContent(
-    `Memory established (90%): likely around ${fmt(plan.reached!.likely)}`,
+    `90% around ${fmt(held90!.likely)} · every word ${period(all!)}`,
   );
   const details = await goalScreenOutlook();
-  expect(details.getByTestId('outlook-likely')).toHaveTextContent(
-    `Likely around ${fmt(plan.reached!.likely)}`,
+  expect(details.getByTestId('outlook-all')).toHaveTextContent(
+    `Every word: likely ${period(all!)}`,
+  );
+  expect(details.getByTestId('outlook-milestone-90')).toHaveTextContent(
+    `90% memorizedaround ${fmt(held90!.likely)}`,
+  );
+  expect(details.getByTestId('outlook-milestone-95')).toHaveTextContent(
+    `95% memorizedaround ${fmt(held95!.likely)}`,
   );
 });
 
 /**
  * Found on the iPhone (2026-12-09): a short record in which many reviewed words were forgotten.
- * The coach gives a typical learner's plan, labelled provisional; the goal screen, simulating the
+ * The coach gave a typical learner's plan, labelled provisional; the goal screen, simulating the
  * learner's raw record, gave a much later date or "not within a year" with nothing changed.
- * A mandatory P5 acceptance criterion: `test.failing` keeps the bug visible and fails the moment
- * P5 fixes it, so it is then turned into a plain `test`.
+ * A mandatory P5 acceptance criterion (was \`test.failing\` until the shared plan fixed it).
+ *
+ * 30 s instead of 15: about 4 s alone, but planning such a record simulates the whole year at
+ * 64 runs (some runs keep forgetting a word, so the planner can't stop early: the deck model's
+ * known slow-tail limit, left as is for now, 2026-12-11). Under \`pnpm check\`, next to the
+ * journey tests' 30–45 s synchronous forecasts (older than P4b), it passed 15 s.
  */
-test.failing(
-  "a short, forgetful record: the goal screen shows the coach's provisional date, labelled provisional (P5)",
+const FORGETFUL_TIMEOUT = 30_000;
+test(
+  "a short, forgetful record: the goal screen shows the coach's provisional dates, labelled provisional",
   async () => {
-    addCards(100, station, '駅', new Date(2026, 10, 1));
+    // 40 words, all studied and often forgotten (small: planning such a record simulates
+    // the whole year, since some runs keep forgetting a word; the same case).
+    addCards(40, station, '駅', new Date(2026, 10, 1));
     const words = listCardsWithProgress(db, 'ja', undefined)
       .map((r) => r.card.id)
       .slice(0, 40);
@@ -193,19 +214,21 @@ test.failing(
         gradeCard(db, id, 'easy', new Date(2026, 11, day, 10, k));
       });
     }
-    const { plan, confidence } = await memorizationPlanResult(db, 'ja', request(), 0.9, {
-      now: T0,
-    });
+    const { plan, confidence } = await memorizationPlanResult(db, 'ja', request(), 1, { now: T0 });
     // The case itself (if these fail, the data no longer builds it: fix the data, not the check).
     expect(confidence).toBe('provisional');
-    expect(plan.recommendation).toBe('usualLearner');
-    const date = fmt(plan.typical!.reached!.likely);
+    expect(plan.allWords!.basis).toBe('typical');
+    const held90 = plan.allWords!.chosen.milestones.held90!;
+    const date = fmt(held90.likely);
 
     const cardText = await planAndSaveInCoach();
     expect(cardText).toContain(date);
     const details = await goalScreenOutlook();
     expect(details.queryByTestId('outlook-period')).toBeNull(); // no "not within a year"
-    expect(details.getByTestId('outlook-likely')).toHaveTextContent(date);
-    expect(details.getByTestId('outlook-note-provisional')).toBeOnTheScreen();
+    expect(details.getByTestId('outlook-milestone-90')).toHaveTextContent(
+      `90% memorizedaround ${date}`,
+    );
+    expect(details.getByTestId('outlook-note-typicalLearner')).toBeOnTheScreen();
   },
+  FORGETFUL_TIMEOUT,
 );

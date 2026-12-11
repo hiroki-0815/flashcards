@@ -128,15 +128,18 @@ export function GoalCard({ learned, total }: { learned: number; total: number })
       ? t('goals.paused')
       : ended
         ? t('goals.result', { learned: counts.established, total: counts.total })
-        : adaptive
-          ? plan.status === 'all-started'
-            ? t('goals.adaptiveAllStarted')
-            : null
-          : plan.status === 'all-started' && goal.deadline
-            ? t('goals.allStarted', { date: formatDay(goal.deadline) })
-            : behind
-              ? t('goals.behindShort')
-              : t('goals.onTrack');
+        : plan.status === 'past-deadline' && goal.deadline
+          ? // An all-word goal keeps going after a missed deadline (P4b).
+            t('goals.pastDeadline', { date: formatDay(goal.deadline) })
+          : adaptive
+            ? plan.status === 'all-started'
+              ? t('goals.adaptiveAllStarted')
+              : null
+            : plan.status === 'all-started' && goal.deadline
+              ? t('goals.allStarted', { date: formatDay(goal.deadline) })
+              : behind
+                ? t('goals.behindShort')
+                : t('goals.onTrack');
   // Only what can't wait for the goal's screen: a deleted place, a pause, a deadline passed
   // without the goal achieved (keep going with the same words and daily time, or a new goal).
   const actions = placesGone

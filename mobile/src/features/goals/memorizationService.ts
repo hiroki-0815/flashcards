@@ -8,9 +8,11 @@ import { getDesiredRetention } from '@/features/settings/settingsService';
 import { startOfLocalDay } from '@/features/study/queue';
 import type { Progress } from '@/features/study/scheduler';
 
+import { allWordPlanner, planAllWords } from './allWordPlan';
+import type { AllWordsPlanner } from './allWordsPlan';
 import { checkDeadline, type DeadlineCheck } from './deadline';
 import { MAX_GOAL_DAYS } from './feasibility';
-import { createForecastCache, progressKey, type ForecastCache } from './forecastCache';
+import { createForecastCache, forecastKey, progressKey, type ForecastCache } from './forecastCache';
 import { toDayKey, type DayKey } from './goalPlan';
 import {
   listAnswersSince,
@@ -20,9 +22,10 @@ import {
 } from './goalRepository';
 import { goalCards, type GoalCards } from './goalService';
 import { memorizedOnce } from './memorizedOnce';
-import { buildOutlook, type Outlook } from './memorizationOutlook';
+import { allWordOutlook, buildOutlook, type Outlook } from './memorizationOutlook';
 import {
   explainPlan,
+  WORKLOAD_SHARE,
   planMemorization,
   type MemorizationPlan,
   type PlanExplanation,
@@ -126,6 +129,8 @@ export type ForecastOptions = {
   now?: Date;
   /** Cancels the simulation (throws `ForecastCancelled`). */
   signal?: AbortSignal;
+  /** All-word plans: told which daily time is being worked out (calculation feedback). */
+  onStep?: (minutes: number | null) => void;
   /** Defaults to the app-wide cache. */
   cache?: ForecastCache;
 };
@@ -166,11 +171,33 @@ export function checkGoalDeadline(
 export async function goalOutlook(
   db: Db,
   language: LearningLanguage,
-  goal: MemorizationGoal & { deadline: DayKey | null; newWords?: NewWordRule | null },
+  goal: MemorizationGoal & {
+    deadline: DayKey | null;
+    newWords?: NewWordRule | null;
+    /** An all-word goal (P4b): read from the same plan as the coach's. */
+    allWords?: boolean;
+  },
   target: Target,
   options: ForecastOptions = {},
 ): Promise<Outlook> {
   const { now = new Date(), signal, cache = sharedCache } = options;
+  if (goal.allWords) {
+    const today = toDayKey(now);
+    const { plan, confidence } = await memorizationPlanResult(
+      db,
+      language,
+      {
+        scopes: goal.scopes,
+        words: goal.words,
+        minutesPerDay: goal.minutesPerDay,
+        // A deadline already past is not judged again (the goal keeps going: P4b).
+        deadline: goal.deadline && goal.deadline >= today ? goal.deadline : null,
+      },
+      1,
+      { now, signal },
+    );
+    return allWordOutlook(plan, confidence, today);
+  }
   const { input, calibration } = gather(db, language, goal, now, {
     kind: 'ownPace',
   });
@@ -231,6 +258,24 @@ function planInputOf(
   };
 }
 
+/**
+ * All-word planners, by input (the same words, library and moment): what one simulated is
+ * reused by the next request (another daily time, a deadline, the goal screen after saving).
+ */
+const planners = new Map<string, { planner: AllWordsPlanner; basis: 'own' | 'typical' }>();
+const KEPT_PLANNERS = 4;
+
+function plannerFor(input: MemorizationInput, confidence: Calibration['confidence']) {
+  // The daily time and new-word rule are the planner's own choices, not part of its identity.
+  const key = `${confidence}:${forecastKey({ ...input, minutesPerDay: null })}`;
+  let found = planners.get(key);
+  if (found) planners.delete(key);
+  else found = allWordPlanner(input, confidence);
+  planners.set(key, found); // most recent last
+  while (planners.size > KEPT_PLANNERS) planners.delete(planners.keys().next().value!);
+  return found;
+}
+
 /** The plan, and how far its forecast is the learner's own (provisional until enough history). */
 export async function memorizationPlanResult(
   db: Db,
@@ -240,6 +285,18 @@ export async function memorizationPlanResult(
   options: ForecastOptions = {},
 ): Promise<{ plan: MemorizationPlan; confidence: Calibration['confidence'] }> {
   const { now = new Date(), signal, cache = sharedCache } = options;
+  if (target === 1) {
+    // All words (P4b): the all-word planner, the one source for every screen.
+    const { input, calibration } = gather(db, language, request, now, { kind: 'ownPace' });
+    const { planner, basis } = plannerFor(input, calibration.confidence);
+    planner.signal = signal;
+    planner.onStep = options.onStep;
+    const plan = await planAllWords(planner, basis, input, {
+      minutes: request.minutesPerDay,
+      deadline: request.deadline ?? null,
+    });
+    return { plan, confidence: calibration.confidence };
+  }
   const input = planInputOf(db, language, request, target, now);
   const plan = await planMemorization(input, (i) => cache.forecast(i, signal));
   return { plan, confidence: input.confidence };
@@ -257,7 +314,27 @@ export function explainMemorizationPlan(
   options: ForecastOptions = {},
 ): Promise<PlanExplanation> {
   const { now = new Date(), signal, cache = sharedCache } = options;
+  if (target === 1) return explainAllWords(db, language, request, options);
   return explainPlan(planInputOf(db, language, request, target, now), (i) =>
     cache.forecast(i, signal),
   );
+}
+
+/**
+ * Why an all-word plan takes as long as it does: more time when the faster-progress plan helps,
+ * the rest of the library when its reviews take much of the day, else memory needs elapsed days.
+ */
+async function explainAllWords(
+  db: Db,
+  language: LearningLanguage,
+  request: PlanRequest,
+  options: ForecastOptions,
+): Promise<PlanExplanation> {
+  const { plan } = await memorizationPlanResult(db, language, request, 1, options);
+  const limits: PlanExplanation['limits'] = [];
+  if (plan.moreTimeHelps) limits.push('time');
+  if (plan.reviews.otherShareToday >= WORKLOAD_SHARE) limits.push('workload');
+  if (plan.allWords?.basis === 'typical') limits.push('confidence');
+  if (limits.length === 0) limits.push('consolidation');
+  return { limits, typical: null, reviewSooner: null };
 }

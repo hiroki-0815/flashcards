@@ -86,7 +86,7 @@ export const planCoach = {
   ackNoDeadline: 'No deadline, then: the plan goes at its own pace.',
   ackTarget: 'Aiming for {{percent}}%: {{targetWords}} of your {{words}} words.',
   ackRecommended: 'Back to my recommendation.',
-  ackMinutes: 'Sure, {{minutes}} min a day. All {{words}} words stay in the plan.',
+  ackMinutes: 'Sure, {{minutes}} min a day.',
   alreadySo: "That's already your plan.",
   ackReminders: "I'll remind you at {{times}} on days with words to study.",
   ackNoReminders: 'No reminders. You can turn them on later.',
@@ -224,4 +224,48 @@ export const planCoach = {
   cardUsualNote: "Not your own estimate yet: it will follow once you've reviewed for a while.",
   cardReviewsToday:
     'Today: {{goal}} reviews of these words, about {{other}} of the rest of your library',
+  // All-word plans (P4b): every word is the goal; 90% and 95% are milestones on the way.
+  workingStep: 'Working out {{minutes}} min a day…',
+  allLead: 'This plan covers all {{words}} words. I recommend {{minutes}} min a day.',
+  allLeadChosen: 'At {{minutes}} min a day, this plan covers all {{words}} words.',
+  allLeadWords: 'This plan covers all {{words}} words.',
+  allMilestones: "You'll likely have 90% of them memorized around {{d90}}, and 95% around {{d95}}.",
+  allMilestone90: "You'll likely have 90% of them memorized around {{d90}}.",
+  allWhen: 'Every word should be memorized around {{period}}.',
+  allWhenNone:
+    "At {{minutes}} min a day, memorizing every word within a year looks hard: there isn't enough time for new words and reviews.",
+  allRoutine:
+    "Even at an hour a day, memorizing all {{words}} words within a year looks hard. Start with {{minutes}} min a day, and I'll update the plan as your reviews show how your memory develops.",
+  allTypical:
+    'Your review history is still short, so these are provisional estimates based on a typical learner. They adjust to you as you keep reviewing.',
+  allFaster:
+    'With {{minutes}} min a day you would memorize most words sooner (90% around {{d90}}, 95% around {{d95}}), but every word would still take until about {{period}}.',
+  allFaster90:
+    'With {{minutes}} min a day you would memorize most words sooner (90% around {{d90}}), though every word takes about as long.',
+  allOtherReviews:
+    'Today you also have about {{count}} reviews of other words. Reviews come first, so at {{minutes}} min a day new words will wait a little at first. The dates above include this.',
+  allOtherReviewsFill:
+    "Today you also have about {{count}} reviews of other words: more than {{minutes}} min. Reviews come first, so new words start once they're caught up. The dates above include this.",
+  datesAt: 'At {{minutes}} min a day',
+  datesProvisional: 'Provisional',
+  datesAllNone: 'Not within a year',
+  allNotSooner:
+    "More time a day wouldn't bring the last words much sooner: memories need days between reviews to settle.",
+  allDeadlineLikely: 'You should have every word memorized by {{date}} at {{minutes}} min a day.',
+  timeAllWords: '90% around {{d90}} · all words {{period}}',
+  timeAllWordsOnly: 'All words {{period}}',
+  timeAllNoDate: 'All words: not within a year',
+  cardAllOutlook_one: 'Memorize {{count}} word',
+  cardAllOutlook_other: 'Memorize all {{count}} words',
+  cardFirstLearning: 'Every word studied once',
+  card90: '90% memorized',
+  card95: '95% memorized',
+  cardAll: 'Every word memorized',
+  cardAround: 'around {{date}}',
+  cardPeriod: '{{period}}',
+  cardAllNoDate: 'At {{minutes}} min a day, not within a year',
+  cardAllRoutine: 'Not within a year even at an hour a day; reassessed as you review',
+  cardTypical: "Provisional: a typical learner's pace, until your own record is long enough.",
+  cardReviewsTodayGoalOnly:
+    'Today: {{goal}} reviews of these words, none from the rest of your library',
 };
