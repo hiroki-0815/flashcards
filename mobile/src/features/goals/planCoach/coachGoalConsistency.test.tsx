@@ -27,7 +27,8 @@ import { normalizeTerm } from '@/lib/text';
 import { fakeNotifications } from '@/lib/testNotifications';
 
 import { formatPeriod, type PeriodRange } from '../components/useFormatPeriod';
-import { fromDayKey, type DayKey } from '../goalPlan';
+import { getGoal } from '../goalService';
+import { addDays, fromDayKey, toDayKey, type DayKey } from '../goalPlan';
 import { memorizationPlanResult } from '../memorizationService';
 
 const mockDb: { current?: Db } = {};
@@ -105,7 +106,7 @@ const tap = async (name: string | RegExp, role: 'button' | 'checkbox' = 'button'
 };
 
 /** Today → coach → the 駅 folder → accept the recommendation → no reminders → start → back. */
-async function planAndSaveInCoach() {
+async function planAndSaveInCoach(deadlinePreset: number | null = null) {
   await renderRouter(
     {
       _layout: () => <Stack />,
@@ -124,7 +125,15 @@ async function planAndSaveInCoach() {
   await tap(/^駅 · \d+$/, 'checkbox');
   await tap('Use this folder');
   await waitFor(() => screen.getByRole('button', { name: /^Use \d+ min a day$/ }), WAIT);
-  await tap(/^Use \d+ min a day$/);
+  if (deadlinePreset === null) {
+    await tap(/^Use \d+ min a day$/);
+  } else {
+    await tap('I have a deadline');
+    await fireEvent.press(screen.getByTestId(`deadline-preset-${deadlinePreset}`));
+    await act(async () => {});
+    await waitFor(() => screen.getByRole('button', { name: 'Use this plan' }), WAIT);
+    await tap('Use this plan');
+  }
   await tap('No reminders');
   const card = screen.getByTestId('plan-card');
   const cardText = [card, ...within(card).queryAllByText(/./)]
@@ -183,6 +192,31 @@ test('an ordinary record: the goal screen and Today show what the coach planned,
   );
   expect(details.getByTestId('outlook-milestone-95')).toHaveTextContent(
     `95% memorizedaround ${fmt(held95!.likely)}`,
+  );
+});
+
+test('a deadline goal: the goal screen shows the dates the coach planned for that deadline', async () => {
+  addCards(12, station, '駅', T0);
+  const deadline = addDays(toDayKey(T0), 29); // the one-month preset
+  const { plan } = await memorizationPlanResult(db, 'ja', { ...request(), deadline }, 1, {
+    now: T0,
+  });
+  expect(plan.deadline).not.toBeNull();
+  const { held90, all } = plan.allWords!.chosen.milestones;
+  expect(held90 && all).toBeTruthy();
+  const cardText = await planAndSaveInCoach(30);
+  expect(getGoal(db, 'ja')).toMatchObject({
+    deadline,
+    minutesPerDay: plan.minutes,
+    allWords: true,
+  });
+  expect(cardText).toContain(`around ${fmt(held90!.likely)}`);
+  const details = await goalScreenOutlook();
+  expect(details.getByTestId('outlook-milestone-90')).toHaveTextContent(
+    `90% memorizedaround ${fmt(held90!.likely)}`,
+  );
+  expect(details.getByTestId('outlook-all')).toHaveTextContent(
+    `Every word: likely ${period(all!)}`,
   );
 });
 

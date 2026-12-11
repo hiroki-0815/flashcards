@@ -29,6 +29,10 @@ export type TodayPlan = {
   /** Words left today: reviews and new words. */
   left: number;
   reviewsLeft: number;
+  /** Every review due today, beyond the goal's daily time too (see DailyPlan.reviewsDue). */
+  reviewsDue: number;
+  /** Of those, reviews of the active goal's words (0 without one): told apart on screen. */
+  goalReviewsLeft: number;
   newLeft: number;
   /** About how long the rest takes, at the learner's pace (minutes, rounded up). */
   minutes: number;
@@ -119,13 +123,15 @@ export function getTodayPlan(
     };
   }
 
-  const { queue, reviewsLeft, newLeft } = planDay(input);
+  const { queue, reviewsLeft, reviewsDue, goalReviewsLeft, newLeft } = planDay(input);
   const answers = reviewsLeft + newLeft * pace.answersPerNewCard;
   return {
     queue,
     done: studiedToday.size,
     left: queue.length,
     reviewsLeft,
+    reviewsDue,
+    goalReviewsLeft,
     newLeft,
     minutes: Math.ceil((answers * pace.secondsPerAnswer) / 60),
     goal: active,

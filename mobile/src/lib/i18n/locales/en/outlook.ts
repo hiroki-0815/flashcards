@@ -46,6 +46,8 @@ export const outlook = {
     'At {{minutes}} min a day, every word is unlikely to be memorized within a year: the daily time is too short for new words and reviews.',
   allNotWithinYear:
     'Not within a year even at an hour a day. The plan is reassessed as your reviews show how your memory develops.',
+  allUnsure:
+    'Too little review history yet to estimate when every word will be memorized. It will show once your record grows.',
   milestone90: '90% memorized',
   milestone95: '95% memorized',
   milestoneReached: 'reached',
@@ -56,5 +58,6 @@ export const outlook = {
   lineAllWith90: '90% around {{d90}} · every word {{period}}',
   lineAll: 'Every word memorized: likely {{period}}',
   lineAllNotWithinYearAtTime: 'Every word: not within a year at this daily time',
-  lineAllNotWithinYear: 'Every word: not within a year yet',
+  lineAllNotWithinYear: 'Every word: unlikely within a year',
+  lineAllUnsure: 'Every word: not enough history to estimate yet',
 };

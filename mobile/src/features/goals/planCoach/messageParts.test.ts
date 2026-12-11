@@ -95,3 +95,11 @@ test('a message without plan dates stays one text bubble', () => {
   expect(messageParts(lines)).toEqual([{ kind: 'text', lines }]);
   expect(messageParts([])).toEqual([]);
 });
+
+test('too little history for an all-word date: the card says so, apart from "unlikely"', () => {
+  const parts = messageParts([
+    { key: 'allLeadChosen', params: { minutes: 5, words: 100 } },
+    { key: 'allWhenUnsure' },
+  ]);
+  expect(parts.find((p) => p.kind === 'dates')).toMatchObject({ card: { all: 'unsure' } });
+});

@@ -339,7 +339,7 @@ function whenLines(reached: DayRange): Line[] {
 /** The plan in words, for the draft it was worked out for. */
 function planLines(state: ConversationState, result: PlanResult, chosen: boolean): Line[] {
   const { plan } = result;
-  if (plan.allWords) return allWordLines(plan, chosen);
+  if (plan.allWords) return allWordLines(plan, chosen, result.confidence === 'provisional');
   const words = plan.totalWords;
   const params = {
     minutes: plan.minutes,
@@ -402,7 +402,11 @@ function milestoneLines(milestones: Milestones): Line[] {
  * An all-word plan in words (P4b): the daily time, the milestones, when all words are likely
  * complete (by month), and the faster-progress pace only when it meaningfully helps.
  */
-function allWordLines(plan: MemorizationPlan, chosen: boolean): Line[] {
+/**
+ * `provisional`: the record is too short to rely on, so no date for every word means "not
+ * enough to go on yet", never "unlikely within a year".
+ */
+function allWordLines(plan: MemorizationPlan, chosen: boolean, provisional = false): Line[] {
   const details = plan.allWords!;
   const params = { minutes: plan.minutes, words: plan.totalWords };
   const lines: Line[] = [];
@@ -418,7 +422,11 @@ function allWordLines(plan: MemorizationPlan, chosen: boolean): Line[] {
   lines.push(...milestoneLines(details.chosen.milestones));
   const all = details.chosen.milestones.all;
   lines.push(
-    all ? { key: 'allWhen', params: { period: periodParam(all) } } : { key: 'allWhenNone', params },
+    all
+      ? { key: 'allWhen', params: { period: periodParam(all) } }
+      : provisional
+        ? { key: 'allWhenUnsure' }
+        : { key: 'allWhenNone', params },
   );
   // Other words' reviews take a large part of today's time: say so (the dates include them).
   const others = plan.reviews.otherAnswersToday;
@@ -691,7 +699,7 @@ function resolve(state: ConversationState, pending: Pending): ConversationState 
       const lines = plan.plan.deadline
         ? deadlineLines(plan)
         : plan.plan.allWords
-          ? allWordLines(plan.plan, state.draft.minutes !== null)
+          ? allWordLines(plan.plan, state.draft.minutes !== null, plan.confidence === 'provisional')
           : plan.plan.reached
             ? [
                 {

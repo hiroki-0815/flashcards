@@ -99,6 +99,21 @@ export function TodayScreen() {
             <Text testID="today-minutes" className="text-base text-inkMuted">
               {t('today.minutesLeft', { count: Math.max(1, plan.minutes) })}
             </Text>
+            {plan.reviewsDue > plan.reviewsLeft ? (
+              // Today's list is what fits the daily time; the rest is said, never hidden.
+              <Text testID="today-waiting" className="text-center text-sm text-inkMuted">
+                {t('today.reviewsWaiting', { count: plan.reviewsDue - plan.reviewsLeft })}
+              </Text>
+            ) : null}
+            {plan.goal && plan.reviewsLeft > plan.goalReviewsLeft ? (
+              // The goal's words apart from the rest of the library's reviews.
+              <Text testID="today-split" className="text-center text-sm text-inkMuted">
+                {t('today.leftSplit', {
+                  goal: plan.newLeft + plan.goalReviewsLeft,
+                  count: plan.reviewsLeft - plan.goalReviewsLeft,
+                })}
+              </Text>
+            ) : null}
           </View>
         )}
 

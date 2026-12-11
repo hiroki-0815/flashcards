@@ -36,6 +36,13 @@ export type DailyPlan = {
   /** What's left today, in study order (reviews with new words spread through them). */
   queue: string[];
   reviewsLeft: number;
+  /**
+   * Every review due today, the daily time's cap aside: more than `reviewsLeft` when the time
+   * can't take them all (the rest move to later days). Shown apart, never as today's list.
+   */
+  reviewsDue: number;
+  /** Of those, reviews of the goal's words (the new-word pool); 0 without a goal. */
+  goalReviewsLeft: number;
   newLeft: number;
 };
 
@@ -51,6 +58,7 @@ export function planDay(input: DailyPlanInput): DailyPlan {
   let reviews = open
     .filter((item) => item.state !== 0 && (item.due.getTime() < endOfToday || early.has(item.id)))
     .sort((a, b) => byThen(a.due.getTime(), b.due.getTime(), a.id, b.id));
+  const reviewsDue = reviews.length;
   if (input.reviewBudget != null) reviews = reviews.slice(0, Math.max(0, input.reviewBudget));
 
   const newLeft = Math.max(0, input.newPerDay - input.newStartedToday);
@@ -65,6 +73,8 @@ export function planDay(input: DailyPlanInput): DailyPlan {
       fresh.map((f) => f.id),
     ),
     reviewsLeft: reviews.length,
+    reviewsDue,
+    goalReviewsLeft: input.newPool ? reviews.filter((r) => input.newPool!.has(r.id)).length : 0,
     newLeft: fresh.length,
   };
 }

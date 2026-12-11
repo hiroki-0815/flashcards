@@ -43,6 +43,8 @@ export const outlook: JapaneseTranslation['outlook'] = {
     '1日{{minutes}}分では、新しい単語と復習の時間が足りず、すべての単語を1年以内に覚え終えるのは難しい見込みです。',
   allNotWithinYear:
     '1日1時間でも1年以内は難しい見込みです。復習が進んで記憶の様子がわかってきたら、プランを見直します。',
+  allUnsure:
+    'まだ復習の記録が少ないため、すべての単語を覚え終える時期はまだ予測できません。記録がたまると表示します。',
   milestone90: '90%を覚える',
   milestone95: '95%を覚える',
   milestoneReached: '達成',
@@ -53,5 +55,6 @@ export const outlook: JapaneseTranslation['outlook'] = {
   lineAllWith90: '90%：{{d90}}ごろ・すべて：{{period}}ごろ',
   lineAll: 'すべての単語：{{period}}ごろの見込み',
   lineAllNotWithinYearAtTime: 'すべての単語：この学習時間では1年以内は難しい見込み',
-  lineAllNotWithinYear: 'すべての単語：まだ1年以内の見込みは出せません',
+  lineAllNotWithinYear: 'すべての単語：1年以内は難しい見込み',
+  lineAllUnsure: 'すべての単語：まだ予測できません',
 };

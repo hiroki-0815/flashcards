@@ -231,9 +231,13 @@ export const planCoach: JapaneseTranslation['planCoach'] = {
     '今日はほかの単語の復習も約{{count}}回あります。復習を先にするので、1日{{minutes}}分だと、はじめは新しい単語が少し待つことになります。上の見込みには、この分も含めています。',
   allOtherReviewsFill:
     '今日はほかの単語の復習が約{{count}}回あり、1日{{minutes}}分では終わりません。復習を先にするので、新しい単語はそれが片づいてから始まります。上の見込みには、この分も含めています。',
-  datesAt: '1日{{minutes}}分の場合',
+  datesAt: '1日{{minutes}}分の学習プラン',
   datesProvisional: '仮の目安',
   datesAllNone: '1年以内は難しい見込み',
+  datesAllUnsure: 'まだ予測できません',
+  allWhenUnsure:
+    'まだ復習の記録が少ないため、すべての単語を覚え終える時期はまだ予測できません。復習を続けると表示します。',
+  cardAllUnsure: 'すべての単語：まだ予測できません',
   allNotSooner:
     '時間を増やしても、最後の単語まで覚え終える時期はほとんど変わりません。記憶の定着には、復習の間に日数が必要だからです。',
   allDeadlineLikely: '1日{{minutes}}分で、{{date}}までにすべての単語を覚えられそうです。',

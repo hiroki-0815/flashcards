@@ -10,8 +10,11 @@ export type DatesCard = {
   minutes: number | null;
   d90: string | null;
   d95: string | null;
-  /** Every word: a period (see PERIOD_PARAMS), or 'none' (not within a year at this time). */
-  all: string | 'none' | null;
+  /**
+   * Every word: a period (see PERIOD_PARAMS), 'none' (reliably not within a year at this time)
+   * or 'unsure' (too little history to say).
+   */
+  all: string | 'none' | 'unsure' | null;
   /** The dates are a typical learner's (the message says why in its notes). */
   provisional: boolean;
 };
@@ -22,7 +25,13 @@ export type MessagePart =
   | { kind: 'notes'; lines: Line[] }
   | { kind: 'option'; lines: Line[] };
 
-const DATE_KEYS = new Set(['allMilestones', 'allMilestone90', 'allWhen', 'allWhenNone']);
+const DATE_KEYS = new Set([
+  'allMilestones',
+  'allMilestone90',
+  'allWhen',
+  'allWhenNone',
+  'allWhenUnsure',
+]);
 const NOTE_KEYS = new Set(['allTypical', 'allOtherReviews', 'allOtherReviewsFill']);
 const OPTION_KEYS = new Set(['allFaster', 'allFaster90', 'allNotSooner']);
 const LEAD_KEYS = new Set(['allLead', 'allLeadChosen', 'allRoutine']);
@@ -42,6 +51,7 @@ export function messageParts(lines: readonly Line[]): MessagePart[] {
       if (typeof params.d90 === 'string') card.d90 = params.d90;
       if (typeof params.d95 === 'string') card.d95 = params.d95;
       if (line.key === 'allWhen' && typeof params.period === 'string') card.all = params.period;
+      if (line.key === 'allWhenUnsure') card.all = 'unsure';
       if (line.key === 'allWhenNone') {
         card.all = 'none';
         if (typeof params.minutes === 'number') minutes = params.minutes;

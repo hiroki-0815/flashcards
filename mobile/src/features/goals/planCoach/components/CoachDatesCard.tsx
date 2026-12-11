@@ -58,8 +58,13 @@ export function CoachDatesCard({
             t('planCoach.cardAround', { date: formatDay(card.d95) }),
           )
         : null}
-      {card.all === 'none'
-        ? row('coach-dates-all', t('planCoach.cardAll'), t('planCoach.datesAllNone'), true)
+      {card.all === 'none' || card.all === 'unsure'
+        ? row(
+            'coach-dates-all',
+            t('planCoach.cardAll'),
+            t(card.all === 'none' ? 'planCoach.datesAllNone' : 'planCoach.datesAllUnsure'),
+            true,
+          )
         : card.all
           ? row(
               'coach-dates-all',

@@ -68,6 +68,11 @@ export type Outlook = {
     minutes: number;
     /** No date for every word, but another daily time has one: this daily time is the limit. */
     timeLimited: boolean;
+    /**
+     * No date for every word while the record is provisional: not a reliable "not within a
+     * year", only too little to go on yet (said apart from a reliable one).
+     */
+    unsure: boolean;
   };
 };
 
@@ -174,7 +179,8 @@ export function allWordOutlook(
     allWords: {
       milestones: details.chosen.milestones,
       minutes: plan.minutes,
-      timeLimited: !all && details.efficient !== null,
+      timeLimited: !all && details.efficient !== null && confidence !== 'provisional',
+      unsure: !all && confidence === 'provisional',
     },
   };
 }

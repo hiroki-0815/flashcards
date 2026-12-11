@@ -248,7 +248,11 @@ export const planCoach = {
     "Today you also have about {{count}} reviews of other words: more than {{minutes}} min. Reviews come first, so new words start once they're caught up. The dates above include this.",
   datesAt: 'At {{minutes}} min a day',
   datesProvisional: 'Provisional',
-  datesAllNone: 'Not within a year',
+  datesAllNone: 'Unlikely within a year',
+  datesAllUnsure: 'Not enough history yet',
+  allWhenUnsure:
+    "There isn't enough review history yet to estimate when every word will be memorized. It will show as you keep reviewing.",
+  cardAllUnsure: 'Every word: not enough history to estimate yet',
   allNotSooner:
     "More time a day wouldn't bring the last words much sooner: memories need days between reviews to settle.",
   allDeadlineLikely: 'You should have every word memorized by {{date}} at {{minutes}} min a day.',

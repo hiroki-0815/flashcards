@@ -276,6 +276,17 @@ describe('provisional and unsure plans', () => {
     expect(ask?.kind === 'times' && ask.options.every((o) => o.milestones?.held90)).toBe(true);
   });
 
+  test('no all-word date on a provisional record: too little history, never "unlikely within a year"', () => {
+    const { settle } = engine({ ...TWO_PACES, confidence: 'provisional' });
+    let s = settle(converse(settle(pick(start())), { type: 'lessTime' }));
+    s = settle(converse(s, { type: 'minutes', minutes: 5 }));
+    const said = lastSaid(s).join(' ');
+    expect(said).toContain(
+      "There isn't enough review history yet to estimate when every word will be memorized.",
+    );
+    expect(said).not.toContain('looks hard');
+  });
+
   test('no time completes within a year: a routine, said as such, with the milestones it does reach', () => {
     const { settle } = engine({
       milestones: { 60: milestones(200, null, null), 45: milestones(230, null, null) },

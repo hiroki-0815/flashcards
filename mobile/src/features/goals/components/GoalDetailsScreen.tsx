@@ -199,9 +199,23 @@ export function GoalDetailsScreen() {
             />
             <Row
               icon="repeat-outline"
-              text={t('goals.reviewsToday', { count: today.reviewsLeft })}
+              text={
+                today.reviewsLeft > today.goalReviewsLeft
+                  ? t('goals.reviewsTodaySplit', {
+                      goal: today.goalReviewsLeft,
+                      other: today.reviewsLeft - today.goalReviewsLeft,
+                    })
+                  : t('goals.reviewsToday', { count: today.reviewsLeft })
+              }
               testID="details-reviews"
             />
+            {today.reviewsDue > today.reviewsLeft ? (
+              <Row
+                icon="hourglass-outline"
+                text={t('today.reviewsWaiting', { count: today.reviewsDue - today.reviewsLeft })}
+                testID="details-reviews-waiting"
+              />
+            ) : null}
             <Row
               icon="time-outline"
               text={

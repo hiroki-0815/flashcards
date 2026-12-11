@@ -74,10 +74,11 @@ export function GoalFormScreen() {
    * "At my own pace" (an adaptive goal: no deadline, the plan adjusts within the daily time)
    * or by a deadline. A saved adaptive goal starts at its own pace; the learner can switch.
    */
-  const [ownPace, setOwnPace] = useState(() => !!saved?.adaptive);
-  const [finalCheck, setFinalCheck] = useState(() => saved?.finalCheck ?? false);
   // New goals aim at every word (P4b); a goal saved before keeps its target until edited here.
   const allWords = saved ? saved.allWords : true;
+  // Flexible ("at my own pace") is the default for new goals, as in the coach (P5).
+  const [ownPace, setOwnPace] = useState(() => (saved ? saved.adaptive : true));
+  const [finalCheck, setFinalCheck] = useState(() => saved?.finalCheck ?? false);
   const [target, setTarget] = useState<Target>(() =>
     allWords ? 1 : (saved?.coverageTarget ?? DEFAULT_TARGET),
   );
@@ -104,8 +105,7 @@ export function GoalFormScreen() {
   // A journey (adaptive with a chosen day) keeps its day while its places stay the same.
   // The adaptive forecast for these words and minutes (a journey's fixed words too; it keeps
   // its chosen day while its places stay the same).
-  const estimate = useOwnPaceEstimate(scopes, minutes, words, ownPace);
-  const needsMinutes = ownPace && minutes === null;
+  const estimate = useOwnPaceEstimate(scopes, minutes, words, ownPace && !allWords);
   const days = daysBetween(today, deadline) + 1;
   const outlook = useMemorizationOutlook(
     scopes.length > 0
@@ -124,7 +124,19 @@ export function GoalFormScreen() {
     minutes === null || (MINUTE_CHOICES as readonly (number | null)[]).includes(minutes)
       ? [...MINUTE_CHOICES]
       : [...MINUTE_CHOICES, minutes].sort((a, b) => (a ?? 0) - (b ?? 0))
-  ).filter((choice) => !adaptive || choice !== null);
+  )
+    // An all-word goal: no choice is "recommended" (the plan's time, as in the coach); an older
+    // goal at its own pace needs a daily time.
+    .filter((choice) => allWords || !adaptive || choice !== null);
+  // The daily time an all-word goal is saved with: the learner's, or the plan's recommendation.
+  const planMinutes =
+    outlook.status === 'ready' ? (outlook.outlook.allWords?.minutes ?? null) : null;
+  const savedMinutes = allWords && minutes === null ? planMinutes : minutes;
+  // An all-word goal waits while its plan is worked out (the time it saves comes from it);
+  // anything else (no cards, no places) is the save's own message.
+  const needsMinutes = allWords
+    ? scopes.length > 0 && outlook.status === 'loading'
+    : ownPace && minutes === null;
 
   const places: {
     scope: StudyScope;
@@ -163,6 +175,26 @@ export function GoalFormScreen() {
 
   const submit = () => {
     try {
+      if (allWords) {
+        // As the coach saves (P5): flexible, no deadline, new words as they fit; or by a date,
+        // new words at the plan's own pace (what the all-word deadline check simulated).
+        save({
+          scopes,
+          words,
+          adaptive: ownPace,
+          milestoneOn: null,
+          deadline: ownPace ? null : deadline,
+          minutesPerDay: savedMinutes,
+          finalCheck: ownPace ? false : finalCheck,
+          reminderTimes: times,
+          coverageTarget: 1,
+          allWords: true,
+          ...(ownPace ? {} : { newWords: { kind: 'ownPace' as const } }),
+        });
+        showToast(t('goals.saved'));
+        goBackOr('/');
+        return;
+      }
       save({
         scopes,
         words,
@@ -271,42 +303,70 @@ export function GoalFormScreen() {
         <View className="gap-3">
           <SectionTitle>{t('goals.byWhenLabel')}</SectionTitle>
           {/* "At my own pace" first: a goal without a deadline is as good a choice as one with. */}
-          <Chip
-            label={t('goals.ownPace')}
-            selected={ownPace}
-            onPress={() => change(() => setOwnPace(true))}
-          />
-          <View className="flex-row gap-2">
-            {DEADLINE_PRESETS.map((preset) => {
-              const key = addDays(today, preset.days - 1);
-              return (
-                <View key={preset.days} className="flex-1">
-                  <Chip
-                    label={t(preset.label)}
-                    selected={!ownPace && key === deadline}
-                    onPress={() =>
-                      change(() => {
-                        setDeadline(key);
-                        setOwnPace(false);
-                      })
-                    }
-                  />
-                </View>
-              );
-            })}
-          </View>
+          {allWords ? (
+            // Two modes, as in the coach: flexible (default) or by a date.
+            <View className="flex-row gap-2">
+              <View className="flex-1">
+                <Chip
+                  testID="goal-mode-flexible"
+                  label={t('goals.modeFlexible')}
+                  selected={ownPace}
+                  onPress={() => change(() => setOwnPace(true))}
+                />
+              </View>
+              <View className="flex-1">
+                <Chip
+                  testID="goal-mode-date"
+                  label={t('goals.modeByDate')}
+                  selected={!ownPace}
+                  onPress={() => change(() => setOwnPace(false))}
+                />
+              </View>
+            </View>
+          ) : (
+            <Chip
+              label={t('goals.ownPace')}
+              selected={ownPace}
+              onPress={() => change(() => setOwnPace(true))}
+            />
+          )}
+          {allWords && ownPace ? null : (
+            <View className="flex-row gap-2">
+              {DEADLINE_PRESETS.map((preset) => {
+                const key = addDays(today, preset.days - 1);
+                return (
+                  <View key={preset.days} className="flex-1">
+                    <Chip
+                      label={t(preset.label)}
+                      selected={!ownPace && key === deadline}
+                      onPress={() =>
+                        change(() => {
+                          setDeadline(key);
+                          setOwnPace(false);
+                        })
+                      }
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          )}
           {ownPace ? (
             <View testID="goal-adaptive" className="gap-1 rounded-xl bg-surface p-4">
-              <Text testID="goal-estimate" className="text-base text-ink">
-                {needsMinutes
-                  ? t('goals.ownPaceNeedsMinutes')
-                  : estimate
-                    ? t('goals.estimate', {
-                        date: formatDay(estimate!),
-                      })
-                    : t('goals.estimateLater')}
+              {allWords ? null : (
+                <Text testID="goal-estimate" className="text-base text-ink">
+                  {needsMinutes
+                    ? t('goals.ownPaceNeedsMinutes')
+                    : estimate
+                      ? t('goals.estimate', {
+                          date: formatDay(estimate!),
+                        })
+                      : t('goals.estimateLater')}
+                </Text>
+              )}
+              <Text className="text-sm text-inkMuted">
+                {t(allWords ? 'goals.flexibleHint' : 'goals.adaptiveHint')}
               </Text>
-              <Text className="text-sm text-inkMuted">{t('goals.adaptiveHint')}</Text>
             </View>
           ) : (
             <View className="flex-row items-center gap-3 rounded-xl bg-surface px-3 py-3">
@@ -349,9 +409,13 @@ export function GoalFormScreen() {
               <Chip
                 key={choice ?? 'none'}
                 label={
-                  choice === null
-                    ? t('goals.noLimit')
-                    : t('goals.minutesOption', { minutes: choice })
+                  choice === null && allWords
+                    ? planMinutes !== null
+                      ? t('goals.recommendedMinutes', { minutes: planMinutes })
+                      : t('goals.recommended')
+                    : choice === null
+                      ? t('goals.noLimit')
+                      : t('goals.minutesOption', { minutes: choice })
                 }
                 selected={choice === minutes}
                 onPress={() => change(() => setMinutes(choice))}
@@ -437,7 +501,8 @@ export function GoalFormScreen() {
           </View>
         ) : null}
 
-        {preview.total > 0 && !adaptive ? (
+        {/* Older goals only: an all-word goal's alternatives come from its plan (above). */}
+        {preview.total > 0 && !adaptive && !allWords ? (
           <View testID="goal-preview-box" className="gap-2 rounded-xl bg-surface p-4">
             <Text testID="goal-preview" className="text-base text-ink">
               {preview.dailyNew > 0

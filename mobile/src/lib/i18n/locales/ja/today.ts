@@ -11,6 +11,8 @@ export const today: JapaneseTranslation['today'] = {
   wordsStudied: '学習した単語',
   ringA11y: '今日の{{count}}語のうち{{done}}語を学習しました',
   wordsLeft_other: '今日はあと{{count}}語',
+  leftSplit_other: '目標の単語：{{goal}}語・その他の復習：{{count}}語',
+  reviewsWaiting_other: '明日以降に持ち越す復習：{{count}}語',
   minutesLeft_other: '残り約{{count}}分',
   doneForToday: '今日の学習は完了',
   doneHint: 'また明日。もう少し練習することもできます。',

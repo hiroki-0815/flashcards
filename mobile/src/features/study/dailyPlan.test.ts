@@ -144,7 +144,13 @@ test("a goal's minutes cap the reviews (most overdue kept), never the planned ne
 });
 
 test('nothing to do: an empty list', () => {
-  expect(plan([])).toEqual({ queue: [], reviewsLeft: 0, newLeft: 0 });
+  expect(plan([])).toEqual({
+    queue: [],
+    reviewsLeft: 0,
+    reviewsDue: 0,
+    goalReviewsLeft: 0,
+    newLeft: 0,
+  });
 });
 
 test('extra practice: studied words not studied today, due soonest first; never new words', () => {
@@ -156,4 +162,44 @@ test('extra practice: studied words not studied today, due soonest first; never 
   ];
   expect(extraPractice(items, new Set(['today']))).toEqual(['soon', 'late']);
   expect(extraPractice([fresh('new', at(1))], new Set())).toEqual([]);
+});
+
+describe("the goal's reviews told apart (P5: shown apart from the rest of the library)", () => {
+  test("reviews of the goal's words are counted apart from the rest", () => {
+    const goal = reviews(3, 'g');
+    const other = reviews(5, 'o');
+    const p = plan([...goal, ...other], { newPool: new Set(goal.map((r) => r.id)) });
+    expect(p.reviewsLeft).toBe(8);
+    expect(p.goalReviewsLeft).toBe(3);
+  });
+  test('only what is still left today: a goal word answered today and one not due are not counted', () => {
+    const goal = [...reviews(3, 'g'), review('later', at(9))];
+    const p = plan(goal, {
+      newPool: new Set(goal.map((r) => r.id)),
+      studiedToday: new Set(['g00']),
+    });
+    expect(p.goalReviewsLeft).toBe(2);
+  });
+  test("within the daily time's review cap: only the reviews that fit are counted", () => {
+    // Most overdue first: the two oldest reviews are the rest of the library's.
+    const other = [review('o1', at(1)), review('o2', at(2))];
+    const goal = reviews(3, 'g');
+    const p = plan([...other, ...goal], {
+      newPool: new Set(goal.map((r) => r.id)),
+      reviewBudget: 3,
+    });
+    expect(p.reviewsLeft).toBe(3);
+    expect(p.goalReviewsLeft).toBe(1);
+    // Every review due today stays known apart from today's list: 5, of which 3 fit.
+    expect(p.reviewsDue).toBe(5);
+  });
+  test('without a goal there are no goal reviews', () => {
+    expect(plan(reviews(4)).goalReviewsLeft).toBe(0);
+  });
+});
+
+test('without a cap every due review is on the list (due equals left)', () => {
+  const p = plan([...reviews(4), review('done', at(5))], { studiedToday: new Set(['done']) });
+  expect(p.reviewsLeft).toBe(4);
+  expect(p.reviewsDue).toBe(4);
 });

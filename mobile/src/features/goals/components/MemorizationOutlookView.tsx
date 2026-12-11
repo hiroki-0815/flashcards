@@ -125,9 +125,11 @@ function OutlookBody({
             <Text testID="outlook-period" className="text-lg font-semibold text-ink">
               {period.kind === 'reached'
                 ? t('outlook.allReached')
-                : all.timeLimited
-                  ? t('outlook.allNotWithinYearAtTime', { minutes: all.minutes })
-                  : t('outlook.allNotWithinYear')}
+                : all.unsure
+                  ? t('outlook.allUnsure')
+                  : all.timeLimited
+                    ? t('outlook.allNotWithinYearAtTime', { minutes: all.minutes })
+                    : t('outlook.allNotWithinYear')}
             </Text>
           )}
           <View testID="outlook-milestone-90" className="flex-row justify-between gap-3">
@@ -323,9 +325,11 @@ export function OutlookLine({ state }: { state: OutlookState }) {
           })
       : period.kind === 'reached'
         ? t('outlook.allReached')
-        : outlook.allWords.timeLimited
-          ? t('outlook.lineAllNotWithinYearAtTime')
-          : t('outlook.lineAllNotWithinYear')
+        : outlook.allWords.unsure
+          ? t('outlook.lineAllUnsure')
+          : outlook.allWords.timeLimited
+            ? t('outlook.lineAllNotWithinYearAtTime')
+            : t('outlook.lineAllNotWithinYear')
     : period.kind === 'range'
       ? t('outlook.line', { percent, date: formatDay(period.likely) })
       : period.kind === 'reached'

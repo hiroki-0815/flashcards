@@ -5,7 +5,8 @@
 import type { DeadlineCheck } from './deadline';
 import { addDays, toDayKey } from './goalPlan';
 import type { Calibration, MemorizationForecast, Target } from './memorization';
-import { buildOutlook, wordsForTarget } from './memorizationOutlook';
+import type { MemorizationPlan, Milestones } from './memorizationPlan';
+import { allWordOutlook, buildOutlook, wordsForTarget } from './memorizationOutlook';
 
 const TODAY = toDayKey(new Date(2026, 11, 7, 8, 0));
 
@@ -282,6 +283,42 @@ describe('the deadline', () => {
     ).toEqual({
       day: deadline,
       estimable: false,
+    });
+  });
+});
+
+describe('all-word goals with no date for every word (2026-12-11)', () => {
+  // Too little history to rely on is not a reliable "unlikely within a year": said apart.
+  const none: Milestones = {
+    firstLearning: null,
+    held90: { likely: addDays(TODAY, 200), late: null },
+    held95: null,
+    all: null,
+  };
+  const pace = { minutes: 10, milestones: none };
+  const plan = (efficient: boolean) =>
+    ({
+      target: 1,
+      totalWords: 100,
+      minutes: 10,
+      deadline: null,
+      allWords: { basis: 'own', efficient: efficient ? pace : null, chosen: pace, faster: null },
+    }) as unknown as MemorizationPlan; // only the fields allWordOutlook reads
+
+  test('a provisional record: unsure, not time-limited', () => {
+    expect(allWordOutlook(plan(true), 'provisional', TODAY).allWords).toMatchObject({
+      unsure: true,
+      timeLimited: false,
+    });
+  });
+  test('a reliable record: not unsure; the daily time is the limit when another time has a date', () => {
+    expect(allWordOutlook(plan(true), 'personal', TODAY).allWords).toMatchObject({
+      unsure: false,
+      timeLimited: true,
+    });
+    expect(allWordOutlook(plan(false), 'personal', TODAY).allWords).toMatchObject({
+      unsure: false,
+      timeLimited: false,
     });
   });
 });

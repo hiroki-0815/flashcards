@@ -27,8 +27,7 @@ import { addDays, toDayKey } from './goalPlan';
 import { getGoal, pauseGoal, saveGoal } from './goalService';
 import { planJourney, planOwnPace } from './journeyService';
 import * as memorizationService from './memorizationService';
-import { goalOutlook } from './memorizationService';
-import { checkGoal } from './workloadService';
+import { goalOutlook, memorizationPlanResult } from './memorizationService';
 import { ReminderSync } from './components/ReminderSync';
 import { fakeNotifications } from '@/lib/testNotifications';
 
@@ -103,23 +102,41 @@ test('without a goal, Today offers to set one', async () => {
   expect(screen.queryByTestId('goal-card')).toBeNull();
 });
 
-test('setting a goal: pick a folder, 2 weeks, see the daily number, save', async () => {
+// The goal form follows the coach (P5, approved 2026-12-11): every word; two modes, flexible
+// (default) or by a date; the daily time is the learner's or the plan's recommendation; what
+// the plan says (dates, alternatives) is the outlook's. The old busiest-day preview and its
+// "fits" alternatives are for goals saved before (P6 removes them).
+
+/** Waits until the plan is worked out (Save is enabled once the form knows its daily time). */
+async function savable() {
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled(), {
+    timeout: 10_000,
+  });
+}
+
+test('a new goal is flexible by default: every word, no deadline, the recommended daily time', async () => {
   const station = createFolder(db, '駅', T0);
-  addCards(50, station.id);
-  addCards(3, null);
+  addCards(20, station.id);
   await openToday();
   await openForm();
   await act(async () => {});
-  expect(screen).toHavePathname('/goal');
-
   await fireEvent.press(screen.getByRole('checkbox', { name: '駅' }));
-  await fireEvent.press(screen.getByRole('radio', { name: '2 weeks' }));
-  expect(screen.getByTestId('goal-deadline')).toHaveTextContent('by Thu, Dec 17');
-  expect(screen.getByText('14 days, including today')).toBeOnTheScreen();
-  expect(screen.getByTestId('goal-preview')).toHaveTextContent(
-    'About 5 new cards a day (50 cards).',
+  expect(screen.getByRole('radio', { name: 'At my own pace' })).toBeChecked();
+  expect(screen.queryByTestId('goal-deadline')).toBeNull();
+  await savable();
+  const { plan } = await memorizationPlanResult(
+    db,
+    'ja',
+    {
+      scopes: [{ kind: 'folder', folderId: station.id }],
+      words: null,
+      minutesPerDay: null,
+      deadline: null,
+    },
+    1,
+    { now: T0 },
   );
-
+  expect(screen.getByRole('radio', { name: `Recommended (${plan.minutes} min)` })).toBeChecked();
   await press('Save');
   await databaseChanged('study_plans');
   expect(screen).toHavePathname('/');
@@ -127,32 +144,53 @@ test('setting a goal: pick a folder, 2 weeks, see the daily number, save', async
   expect(getGoal(db, 'ja')).toMatchObject({
     status: 'active',
     scopes: [{ kind: 'folder', folderId: station.id }],
+    adaptive: true,
+    deadline: null,
+    minutesPerDay: plan.minutes,
+    coverageTarget: 1,
+    allWords: true,
+  });
+});
+
+test("by a date: pick a folder, 2 weeks, save; new words at the plan's own pace", async () => {
+  const station = createFolder(db, '駅', T0);
+  addCards(20, station.id);
+  await openToday();
+  await openForm();
+  await act(async () => {});
+  await fireEvent.press(screen.getByRole('checkbox', { name: '駅' }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'By a date' }));
+  await fireEvent.press(screen.getByRole('radio', { name: '2 weeks' }));
+  expect(screen.getByTestId('goal-deadline')).toHaveTextContent('by Thu, Dec 17');
+  expect(screen.getByText('14 days, including today')).toBeOnTheScreen();
+  // The old busiest-day preview is gone: the plan's outlook says what to expect.
+  expect(screen.queryByTestId('goal-preview')).toBeNull();
+  await savable();
+  await press('Save');
+  await databaseChanged('study_plans');
+  expect(getGoal(db, 'ja')).toMatchObject({
+    adaptive: false,
     deadline: addDays(today, 13),
-    startedOn: today,
+    newWords: { kind: 'ownPace' },
+    allWords: true,
   });
   const card = within(screen.getByTestId('goal-card'));
   expect(card.getByTestId('goal-place')).toHaveTextContent('駅');
-  expect(card.getByTestId('goal-learned')).toHaveTextContent('Memory established: 0 of 50');
-  expect(card.getByTestId('goal-status')).toHaveTextContent('On track');
-  // The goal's 5 new words a day are today's list.
-  expect(screen.getByTestId('today-left')).toHaveTextContent('5 words left today');
 });
 
-test('changing the deadline by a day updates the daily number', async () => {
+test('by a date: the date moves a day at a time', async () => {
   addCards(10, null);
   await openToday();
   await openForm();
   await act(async () => {});
+  await fireEvent.press(screen.getByRole('radio', { name: 'By a date' }));
   await fireEvent.press(screen.getByRole('radio', { name: '1 week' }));
-  expect(screen.getByTestId('goal-preview')).toHaveTextContent(
-    'About 2 new cards a day (10 cards).',
-  );
+  expect(screen.getByText('7 days, including today')).toBeOnTheScreen();
   for (let i = 0; i < 4; i++)
     await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
   expect(screen.getByText('3 days, including today')).toBeOnTheScreen();
-  expect(screen.getByTestId('goal-preview')).toHaveTextContent(
-    'About 4 new cards a day (10 cards).',
-  );
+  await fireEvent.press(screen.getByRole('button', { name: 'One day later' }));
+  expect(screen.getByText('4 days, including today')).toBeOnTheScreen();
 });
 
 test('the deadline cannot go before today', async () => {
@@ -160,6 +198,7 @@ test('the deadline cannot go before today', async () => {
   await openToday();
   await openForm();
   await act(async () => {});
+  await fireEvent.press(screen.getByRole('radio', { name: 'By a date' }));
   for (let i = 0; i < 20; i++)
     await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
   expect(screen.getByText('1 day, including today')).toBeOnTheScreen();
@@ -173,6 +212,7 @@ test('a place without cards shows a message and saves nothing', async () => {
   await openForm();
   await act(async () => {});
   await fireEvent.press(screen.getByRole('checkbox', { name: '空' }));
+  await savable(); // a place without cards must not leave Save waiting
   await press('Save');
   expect(screen.getByRole('alert')).toHaveTextContent(/^This place has no cards yet\./);
   expect(getGoal(db, 'ja')).toBeNull();
@@ -317,8 +357,7 @@ describe('goal form v2 (P6)', () => {
     await fireEvent.press(checkbox('駅'));
     expect(checkbox('All cards')).not.toBeChecked();
     await fireEvent.press(checkbox('仕事'));
-    await fireEvent.press(radio('1 week'));
-    expect(screen.getByTestId('goal-preview')).toHaveTextContent(/\(10 cards\)/);
+    await savable();
     await press('Save');
     await databaseChanged('study_plans');
     expect(getGoal(db, 'ja')!.scopes).toEqual([
@@ -344,62 +383,41 @@ describe('goal form v2 (P6)', () => {
     expect(getGoal(db, 'ja')).toBeNull();
   });
 
-  test('a goal that fits the chosen minutes says so; the minutes are saved', async () => {
+  test('a chosen daily time is saved as chosen; the plan is for that time', async () => {
     addCards(10, null);
     await openForm();
-    await fireEvent.press(radio('2 weeks'));
     await fireEvent.press(radio('15 min'));
-    expect(screen.getByTestId('goal-fit')).toHaveTextContent('Fits in 15 min a day.');
-    expect(screen.getByTestId('goal-busiest')).toHaveTextContent(/^Busiest day: about \d+ min\.$/);
+    await savable();
     await press('Save');
     await databaseChanged('study_plans');
     expect(getGoal(db, 'ja')!.minutesPerDay).toBe(15);
   });
 
-  test('a goal that does not fit offers alternatives, and each one makes it fit', async () => {
+  test("by a date that isn't likely: the plan's later day is offered, and applying it moves the date", async () => {
     addCards(80, null);
     await openForm();
+    await fireEvent.press(radio('By a date'));
     await fireEvent.press(radio('1 week'));
     await fireEvent.press(radio('5 min'));
     const deadline = addDays(today, 6);
-    const check = checkGoal(
+    const { plan } = await memorizationPlanResult(
       db,
       'ja',
-      { scopes: [{ kind: 'library' }], deadline, minutesPerDay: 5 },
-      T0,
+      { scopes: [{ kind: 'library' }], words: null, minutesPerDay: 5, deadline },
+      1,
+      { now: T0 },
     );
-    if (check.fits) throw new Error('should not fit');
-    expect(screen.getByTestId('goal-fit')).toHaveTextContent(
-      `Needs about ${check.minutesNeeded} min on the busiest day: more than 5 min.`,
-    );
-    expect(screen.getByTestId('goal-cards-fit')).toHaveTextContent(
-      `Or about ${check.cardsThatFit} new cards fit by then.`,
-    );
-
-    await press(`Use ${check.minutesNeeded} min a day`);
-    expect(radio(`${check.minutesNeeded} min`)).toBeChecked();
-    expect(screen.getByTestId('goal-fit')).toHaveTextContent(
-      `Fits in ${check.minutesNeeded} min a day.`,
-    );
-
-    await fireEvent.press(radio('5 min'));
-    await press(/^Move the date to /);
-    expect(screen.getByTestId('goal-fit')).toHaveTextContent('Fits in 5 min a day.');
+    const check = plan.deadline!;
+    if (!check.estimable) throw new Error('expected an estimable check');
+    expect(check.likelihood).not.toBe('likely');
+    const later = check.alternatives.find((a) => a.kind === 'laterDay');
+    if (!later || later.kind !== 'laterDay') throw new Error('expected a later day');
+    await waitFor(() => screen.getByTestId('outlook-alt-laterDay'), { timeout: 10_000 });
+    await press(/^Until /);
+    await savable();
     await press('Save');
     await databaseChanged('study_plans');
-    expect(getGoal(db, 'ja')).toMatchObject({ deadline: check.earliestDeadline, minutesPerDay: 5 });
-  });
-
-  test('overdue reviews are shown as a catch-up and do not stop a goal from fitting', async () => {
-    const cards = addCards(30, null);
-    for (const c of cards) gradeCard(db, c.id, 'good', new Date(2026, 10, 1, 9));
-    await openForm();
-    await fireEvent.press(radio('2 weeks'));
-    await fireEvent.press(radio('5 min'));
-    expect(screen.getByTestId('goal-overdue')).toHaveTextContent(
-      /^Plus 30 overdue reviews to catch up first/,
-    );
-    expect(screen.getByTestId('goal-fit')).toHaveTextContent('Fits in 5 min a day.');
+    expect(getGoal(db, 'ja')!.deadline).toBe(later.day);
   });
 
   test('pausing and resuming from the form', async () => {
@@ -462,10 +480,13 @@ describe('final check (P7)', () => {
     await openToday();
     await openForm();
     await act(async () => {});
+    await fireEvent.press(screen.getByRole('radio', { name: 'By a date' }));
+    await fireEvent.press(screen.getByRole('radio', { name: '2 weeks' }));
     for (let i = 0; i < 11; i++)
       await fireEvent.press(screen.getByRole('button', { name: 'One day earlier' }));
     expect(screen.getByText('3 days, including today')).toBeOnTheScreen();
     await fireEvent(screen.getByLabelText('Final check on the last day'), 'valueChange', true);
+    await savable();
     await press('Save');
     await databaseChanged('study_plans');
     expect(getGoal(db, 'ja')!.finalCheck).toBe(true);
@@ -568,6 +589,7 @@ describe('reminders (P8)', () => {
     await act(async () => {});
     expect(fakeNotifications.timesAsked).toBe(1);
 
+    await savable();
     await press('Save');
     await databaseChanged('study_plans');
     await act(async () => {});
@@ -704,8 +726,11 @@ describe('goal details (unified study, U4)', () => {
     );
     gradeCard(db, cards[0].id, 'good', T0); // 1 of today's 3 new words started
     await openToday();
-    // Today: 2 new words and 1 review left.
+    // Today: 2 new words and 1 review left; the review is of a word outside the goal.
     expect(screen.getByTestId('today-left')).toHaveTextContent('3 words left today');
+    expect(screen.getByTestId('today-split')).toHaveTextContent(
+      '2 from your goal · 1 review of other words',
+    );
 
     await fireEvent.press(screen.getByTestId('goal-place'));
     await act(async () => {});
@@ -713,7 +738,10 @@ describe('goal details (unified study, U4)', () => {
     expect(screen.getByTestId('details-deadline')).toHaveTextContent('by Tue, Dec 8 · 5 days left');
     expect(screen.getByTestId('details-status')).toHaveTextContent('On track');
     expect(screen.getByTestId('details-new')).toHaveTextContent('New words: 1 of 3');
-    expect(screen.getByTestId('details-reviews')).toHaveTextContent('1 review left');
+    // The goal's reviews apart from the rest of the library's (P5).
+    expect(screen.getByTestId('details-reviews')).toHaveTextContent(
+      "Reviews left: 0 of this goal's words, 1 of other words",
+    );
     expect(screen.getByTestId('details-minutes')).toHaveTextContent(
       /^About \d+ minutes? remaining$/,
     );
@@ -721,6 +749,53 @@ describe('goal details (unified study, U4)', () => {
     expect(screen.getByTestId('details-started')).toHaveTextContent('First studied: 1 of 10');
     // One bar a day from today to the deadline.
     expect(screen.getAllByTestId('schedule-bar', { includeHiddenElements: true })).toHaveLength(5);
+  });
+
+  test("only the goal's words today: no split line, the plain review count", async () => {
+    const station = createFolder(db, '駅', T0);
+    const cards = addCards(10, station.id);
+    gradeCard(db, cards[0].id, 'good', new Date(T0.getTime() - 2 * DAY)); // a goal review due
+    saveGoal(
+      db,
+      'ja',
+      { scopes: [{ kind: 'folder', folderId: station.id }], deadline: addDays(today, 4) },
+      T0,
+    );
+    await openToday();
+    expect(screen.queryByTestId('today-split')).toBeNull();
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    expect(screen.getByTestId('details-reviews')).toHaveTextContent('1 review left');
+  });
+
+  test("more reviews due than the daily time takes: today's list and what waits are told apart", async () => {
+    const station = createFolder(db, '駅', T0);
+    addCards(10, station.id);
+    // 80 reviews of other words due today: far more than 5 min a day can take.
+    for (let i = 0; i < 80; i++) {
+      const old = createCard(db, { term: `前${i}` }, new Date(T0.getTime() - 3 * DAY));
+      gradeCard(db, old.id, 'good', new Date(T0.getTime() - 2 * DAY));
+    }
+    saveGoal(
+      db,
+      'ja',
+      {
+        scopes: [{ kind: 'folder', folderId: station.id }],
+        deadline: addDays(today, 30),
+        minutesPerDay: 5,
+      },
+      T0,
+    );
+    await openToday();
+    const left = Number(/\d+/.exec(String(screen.getByTestId('today-left').props.children))![0]);
+    expect(left).toBeLessThan(80);
+    // The rest is said as waiting, never hidden or counted as today's list.
+    expect(screen.getByTestId('today-waiting')).toHaveTextContent(
+      /^Beyond today's study time: \d+ more reviews \(moved to later days\)$/,
+    );
+    await fireEvent.press(screen.getByTestId('goal-place'));
+    await act(async () => {});
+    expect(screen.getByTestId('details-reviews-waiting')).toBeOnTheScreen();
   });
 
   test('falling behind: the details give the new daily number', async () => {

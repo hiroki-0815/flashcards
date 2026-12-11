@@ -234,9 +234,11 @@ function AllWordOutlook({
         </View>
       ) : (
         <Text testID="plan-card-all-none" className="text-base text-ink">
-          {plan.recommendation === 'routine'
-            ? t('planCoach.cardAllRoutine')
-            : t('planCoach.cardAllNoDate', { minutes: plan.minutes })}
+          {provisional
+            ? t('planCoach.cardAllUnsure')
+            : plan.recommendation === 'routine'
+              ? t('planCoach.cardAllRoutine')
+              : t('planCoach.cardAllNoDate', { minutes: plan.minutes })}
         </Text>
       )}
       {details.basis === 'typical' ? (
