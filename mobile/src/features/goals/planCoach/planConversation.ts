@@ -22,6 +22,16 @@ import {
   type PlanExplanation,
 } from '../memorizationPlan';
 import { wordsForTarget } from '../memorizationOutlook';
+import {
+  applyMoves,
+  emptyLedger,
+  isOpen,
+  previewValues,
+  valuesOf,
+  type Ledger,
+  type Move,
+  type Values,
+} from './ledger';
 
 const LONGEST = PLAN_MINUTES[PLAN_MINUTES.length - 1];
 const SHORTEST = PLAN_MINUTES[0];
@@ -163,6 +173,9 @@ export type ConversationState = {
   today: DayKey;
   /** The learner's FSRS desired recall (Settings), in percent: for questions about reviews. */
   retention: number;
+  /** Every decision with its origin and confirmation (M4.1); the draft is its values. */
+  ledger: Ledger;
+  /** The values in effect: always `valuesOf(ledger)`, set only by `decide`. */
   draft: Draft;
   selection: Selection | null;
   /** choosing: words not picked yet; proposing: the plan offered; reviewing: accepted. */
@@ -176,10 +189,8 @@ export type ConversationState = {
   failed: string[];
   /** One-off notes already said (not repeated). */
   told: string[];
-  /** Kept from the AI for the whole conversation. */
-  preferences: Preference[];
-  /** Earlier drafts, for "go back". */
-  past: Draft[];
+  /** Earlier ledgers, for "go back". */
+  past: Ledger[];
   nextId: number;
 };
 
@@ -228,7 +239,7 @@ export type Event =
   | { type: 'notUnderstood'; text: string | null; reason: NotReadReason }
   | { type: 'confirmed'; today: { newWords: number; reviews: number; minutes: number } };
 
-/** The AI's reply opens the coach's next message; `remember` is kept. */
+/** The AI's reply opens the coach's next message; `remember` is kept (as inferred preferences). */
 export type Notes = { reply?: string | null; remember?: Preference[] };
 
 export function initialState(
@@ -237,16 +248,12 @@ export function initialState(
   /** All words (the default); 90% or 95% only for the legacy path's tests (removed in P6). */
   target: Target = ALL_WORDS,
 ): ConversationState {
+  const ledger = emptyLedger(target);
   return {
     today,
     retention,
-    draft: {
-      placeIds: null,
-      minutes: null,
-      deadline: null,
-      reminderTimes: null,
-      target,
-    },
+    ledger,
+    draft: valuesOf(ledger),
     selection: null,
     stage: 'choosing',
     entries: [],
@@ -255,7 +262,6 @@ export function initialState(
     explanations: {},
     failed: [],
     told: [],
-    preferences: [],
     past: [],
     nextId: 1,
   };
@@ -578,6 +584,32 @@ function heard(state: ConversationState, said: Said): ConversationState {
   };
 }
 
+/** The learner's entry just heard: the turn a message's moves came from. */
+function lastTurn(state: ConversationState): number | null {
+  const last = state.entries[state.entries.length - 1];
+  return last?.from === 'learner' ? last.id : null;
+}
+
+/** A message's moves applied to the ledger (M4.1); the draft follows it. */
+function decide(state: ConversationState, moves: readonly Move[]): ConversationState {
+  const ledger = applyMoves(state.ledger, moves, lastTurn(state));
+  return { ...state, ledger, draft: valuesOf(ledger) };
+}
+
+/** A learner's values (typed or tapped) as moves; undefined: not given. */
+function learnerSets(values: Partial<Values>, certainty: 'firm' | 'hedged' = 'firm'): Move[] {
+  const moves: Move[] = [];
+  const base = { kind: 'set', certainty, origin: 'learner' } as const;
+  if (values.minutes !== undefined) moves.push({ ...base, slot: 'minutes', value: values.minutes });
+  if (values.deadline !== undefined) {
+    moves.push({ ...base, slot: 'deadline', value: values.deadline });
+  }
+  if (values.reminders !== undefined) {
+    moves.push({ ...base, slot: 'reminders', value: values.reminders });
+  }
+  return moves;
+}
+
 const typedOr = (text: string | undefined, said: Said): Said =>
   text ? { kind: 'text', text } : said;
 
@@ -787,16 +819,13 @@ function whyLines(explanation: PlanExplanation, result: PlanResult): Line[] {
 /** Changes the draft and works out its plan; the coach answers once it is known. */
 function change(
   state: ConversationState,
-  draft: Draft,
+  decided: ConversationState,
   kind: Change,
   ack: Line[],
 ): ConversationState {
   const previous = currentPlan(state);
-  const moved: ConversationState = {
-    ...state,
-    draft,
-    past: [...state.past, state.draft],
-  };
+  const { draft } = decided;
+  const moved: ConversationState = { ...decided, past: [...state.past, state.ledger] };
   const acknowledged = say(moved, ack, null);
   const request = requestOf(draft)!;
   const working: Line =
@@ -809,18 +838,6 @@ function change(
 }
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
-
-/** The draft with typed or tapped values (a deadline null: none; minutes null: recommended). */
-function withValues(
-  draft: Draft,
-  values: { minutes?: number | null; deadline?: DayKey | null },
-): Draft {
-  return {
-    ...draft,
-    ...(values.minutes !== undefined ? { minutes: values.minutes } : {}),
-    ...(values.deadline !== undefined ? { deadline: values.deadline } : {}),
-  };
-}
 
 /** What the coach says on a change, before the plan is worked out (the learner knows it heard). */
 function ackOf(state: ConversationState, draft: Draft): { kind: Change; lines: Line[] } {
@@ -838,18 +855,26 @@ function ackOf(state: ConversationState, draft: Draft): { kind: Change; lines: L
   };
 }
 
-/** A change from a tap or typed values: acknowledged, then its plan. */
-function applyDraft(state: ConversationState, draft: Draft, notes: Notes = {}): ConversationState {
-  if (sameDraft(draft, state.draft)) {
-    return say(state, [...replyLines(notes), { key: 'alreadySo' }], currentAsk(state));
+/**
+ * A change from a tap or typed values: acknowledged, then its plan. The moves are kept in the
+ * ledger even when the values stay the same (who decided may have changed).
+ */
+function applyDraft(
+  state: ConversationState,
+  moves: readonly Move[],
+  notes: Notes = {},
+): ConversationState {
+  const decided = decide(state, moves);
+  if (sameDraft(decided.draft, state.draft)) {
+    return say(decided, [...replyLines(notes), { key: 'alreadySo' }], currentAsk(state));
   }
-  const { kind, lines } = ackOf(state, draft);
-  return change(state, draft, kind, [...replyLines(notes), ...lines]);
+  const { kind, lines } = ackOf(state, decided.draft);
+  return change(state, decided, kind, [...replyLines(notes), ...lines]);
 }
 
 /** Reminders: no plan to work out; then the plan card once the plan was accepted. */
 function setReminders(state: ConversationState, times: string[], notes: Notes): ConversationState {
-  const next = { ...state, draft: { ...state.draft, reminderTimes: times } };
+  const next = decide(state, learnerSets({ reminders: times }));
   const ack: Line =
     times.length > 0
       ? { key: 'ackReminders', params: { times: times.join(', ') } }
@@ -879,10 +904,20 @@ export function converse(
   event: Event,
   notes: Notes = {},
 ): ConversationState {
+  // v5's preferences don't say whether the learner stated them: kept as inferred (they shape
+  // what is offered, never a rule), from the message about to be heard.
   const remembered: ConversationState = notes.remember?.length
     ? {
         ...state,
-        preferences: [...new Set([...state.preferences, ...notes.remember])],
+        ledger: applyMoves(
+          state.ledger,
+          notes.remember.map((preference) => ({
+            kind: 'preference',
+            preference,
+            origin: 'inferred',
+          })),
+          state.nextId,
+        ),
       }
     : state;
   return step(remembered, event, notes);
@@ -908,11 +943,13 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
               : 'ackWordsMixed',
         params: { name: selection.name, count: selection.words, started },
       };
-      const draft = { ...state.draft, placeIds: event.placeIds };
-      const next = say({ ...listened, selection, draft, stage: 'proposing' }, [ack], null);
+      const decided = decide({ ...listened, selection, stage: 'proposing' }, [
+        { kind: 'places', placeIds: event.placeIds },
+      ]);
+      const next = say(decided, [ack], null);
       return workOut(
         next,
-        [requestOf(draft)!],
+        [requestOf(decided.draft)!],
         null,
         { kind: 'plan', change: 'first', previous: null },
         { key: 'workingPlan' },
@@ -927,14 +964,15 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
         minutes: plan.plan.minutes,
         deadline: state.draft.deadline,
       });
-      const accepted = { ...said, stage: 'reviewing' as const };
+      const accepted = decide({ ...said, stage: 'reviewing' as const }, [{ kind: 'acceptPlan' }]);
       const ack: Line = state.draft.deadline
         ? {
             key: 'acceptedDeadline',
             params: { minutes: plan.plan.minutes, date: state.draft.deadline },
           }
         : { key: 'accepted', params: { minutes: plan.plan.minutes } };
-      if (state.draft.reminderTimes === null) {
+      // Reminders are asked once, only when nobody decided them yet.
+      if (isOpen(accepted.ledger, 'reminders')) {
         return say(accepted, [ack, { key: 'askReminders' }], { kind: 'reminders' });
       }
       return say(accepted, [ack, { key: 'cardReady' }], { kind: 'card' });
@@ -942,47 +980,55 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
 
     case 'recommended': {
       const said = heard(state, typedOr(event.text, { kind: 'choice', choice: 'recommended' }));
-      return applyDraft(said, { ...state.draft, minutes: null }, notes);
+      // Typed ("you decide"): delegated; tapped ("Your recommendation"): the coach's, taken.
+      const move: Move = event.text
+        ? { kind: 'delegate', slots: ['minutes'] }
+        : { kind: 'takeRecommendation', slot: 'minutes' };
+      return applyDraft(said, [move], notes);
     }
 
     case 'minutes': {
       const said = heard(state, typedOr(event.text, { kind: 'minutes', minutes: event.minutes }));
       // The plan's own time, tapped: the recommendation (as if never changed).
       const plan = currentPlan(state);
-      const minutes =
+      // The recommended time tapped while following the recommendation: still the coach's.
+      const move: Move =
         state.draft.minutes === null && plan?.plan.recommendedMinutes === event.minutes
-          ? null
-          : event.minutes;
-      return applyDraft(said, { ...state.draft, minutes }, notes);
+          ? { kind: 'takeRecommendation', slot: 'minutes' }
+          : learnerSets({ minutes: event.minutes })[0];
+      return applyDraft(said, [move], notes);
     }
 
     case 'deadline': {
       const said = heard(state, typedOr(event.text, { kind: 'deadline', day: event.day }));
-      return applyDraft(said, { ...state.draft, deadline: event.day }, notes);
+      return applyDraft(said, learnerSets({ deadline: event.day }), notes);
     }
 
     case 'noDeadline': {
       const said = heard(state, typedOr(event.text, { kind: 'choice', choice: 'noDeadline' }));
+      const moves = learnerSets({ deadline: null });
       if (state.draft.deadline === null) {
-        return say(said, [...replyLines(notes), { key: 'noDeadlineAlready' }], resumeAsk(state));
+        return say(
+          decide(said, moves),
+          [...replyLines(notes), { key: 'noDeadlineAlready' }],
+          resumeAsk(state),
+        );
       }
-      return applyDraft(said, { ...state.draft, deadline: null }, notes);
+      return applyDraft(said, moves, notes);
     }
 
     case 'values': {
       const said = heard(state, { kind: 'text', text: event.text });
       // "No limit" (minutes null): the plan's own recommendation (the coach always plans with
       // a daily time, so the plan knows how much fits a day).
-      const draft = withValues(state.draft, event);
-      if (sameDraft(draft, state.draft) && event.reminderTimes !== undefined) {
-        return setReminders(said, event.reminderTimes, notes);
+      const values = learnerSets({ minutes: event.minutes, deadline: event.deadline });
+      const decided = decide(said, values);
+      if (sameDraft(decided.draft, said.draft) && event.reminderTimes !== undefined) {
+        return setReminders(decided, event.reminderTimes, notes);
       }
       // Reminder times typed with other values: kept, said with the plan's change.
-      const times =
-        event.reminderTimes !== undefined
-          ? { ...said, draft: { ...said.draft, reminderTimes: event.reminderTimes } }
-          : said;
-      return applyDraft(times, { ...draft, reminderTimes: times.draft.reminderTimes }, notes);
+      const times = decide(said, learnerSets({ reminders: event.reminderTimes }));
+      return applyDraft(times, values, notes);
     }
 
     case 'lessTime':
@@ -1063,13 +1109,19 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
 
     case 'whatIf': {
       const said = heard(state, { kind: 'text', text: event.text });
-      const draft = withValues(state.draft, event);
+      // The values asked about wait as suggestions (replacing any earlier ones): previewed,
+      // applied only with "Change it".
+      const suggested = decide(said, [
+        { kind: 'reject' },
+        ...learnerSets({ minutes: event.minutes, deadline: event.deadline }, 'hedged'),
+      ]);
+      const draft = previewValues(suggested.ledger);
       const resume = resumeAsk(state);
       if (!resume || !draft.placeIds) return say(said, [{ key: 'notUnderstood' }], resume);
       if (sameDraft(draft, state.draft)) {
         return say(said, [...replyLines(notes), { key: 'whatIfSame' }], resume);
       }
-      const withReply = notes.reply ? say(said, replyLines(notes), null) : said;
+      const withReply = notes.reply ? say(suggested, replyLines(notes), null) : suggested;
       return workOut(
         withReply,
         [requestOf(draft)!],
@@ -1087,14 +1139,14 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
       const ask = currentAsk(state);
       if (ask?.kind !== 'whatIf') return state;
       const said = heard(state, { kind: 'choice', choice: 'whatIfYes' });
-      return applyDraft(said, ask.draft);
+      return applyDraft(said, [{ kind: 'confirm' }]);
     }
 
     case 'whatIfNo': {
       const ask = currentAsk(state);
       if (ask?.kind !== 'whatIf') return state;
       const said = heard(state, { kind: 'choice', choice: 'whatIfNo' });
-      return say(said, [{ key: 'whatIfKept' }], ask.resume);
+      return say(decide(said, [{ kind: 'reject' }]), [{ key: 'whatIfKept' }], ask.resume);
     }
 
     case 'question': {
@@ -1118,16 +1170,16 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
     case 'back': {
       const said = heard(state, { kind: 'text', text: event.text });
       const previous = state.past[state.past.length - 1];
-      if (!previous?.placeIds) {
+      if (!previous?.places.value) {
         return say(said, [...replyLines(notes), { key: 'backNothing' }], resumeAsk(state));
       }
       const past = state.past.slice(0, -1);
       const back = { ...said, past };
-      const moved = { ...back, draft: previous, past };
+      const moved = { ...back, ledger: previous, draft: valuesOf(previous), past };
       const acknowledged = say(moved, [...replyLines(notes), { key: 'ackBack' }], null);
       return workOut(
         acknowledged,
-        [requestOf(previous)!],
+        [requestOf(moved.draft)!],
         null,
         { kind: 'plan', change: 'back', previous: currentPlan(state) },
         { key: 'workingPlan' },

@@ -36,6 +36,7 @@ import {
   type Event,
   type Notes,
 } from './planConversation';
+import { preferenceKinds } from './ledger';
 import { createPlanCoachEngine } from './planCoachEngine';
 import { readPlanIntent } from './planIntent';
 import { lineText, saidText } from './planText';
@@ -226,7 +227,7 @@ export function usePlanCoach() {
           },
           facts,
           options: [],
-          preferences: state.preferences,
+          preferences: preferenceKinds(state.ledger),
           history: state.entries
             .slice(-MAX_HISTORY)
             .map((entry) => ({ from: entry.from, text: renderForAi(entry) }))

@@ -29,6 +29,7 @@ import {
   type PlanRequest,
   type PlanResult,
 } from './planConversation';
+import { valuesOf } from './ledger';
 import { lineText } from './planText';
 
 const TODAY: DayKey = '2026-12-09';
@@ -520,6 +521,118 @@ describe('typed messages', () => {
     s = converse(s, { type: 'values', text: 'no deadline', deadline: null });
     expect(lastSaid(s)).toEqual(["That's already your plan."]);
     expect(nextWork(s)).toBeNull();
+  });
+});
+
+// M4.1 (approved 2026-12-11): the conversation keeps a ledger of who decided each value; the
+// draft the plan is worked out for is always the ledger's values (no visible change).
+describe('the ledger behind the conversation', () => {
+  const inSync = (s: ConversationState) => expect(s.draft).toEqual(valuesOf(s.ledger));
+  const learnerEntry = (s: ConversationState) =>
+    [...s.entries].reverse().find((e) => e.from === 'learner')!.id;
+
+  test('who decided the time: the learner (tapped), delegated (typed), the coach (tapped)', () => {
+    const { settle } = engine({ 10: {}, 20: {} });
+    let s = settle(pick(start()));
+    inSync(s);
+    expect(s.ledger.places).toMatchObject({ value: ['f1'], origin: 'learner', confirmed: true });
+    expect(s.ledger.minutes.origin).toBe('default');
+    s = settle(converse(s, { type: 'minutes', minutes: 10 }));
+    inSync(s);
+    expect(s.ledger.minutes).toEqual({
+      value: 10,
+      origin: 'learner',
+      confirmed: true,
+      turn: learnerEntry(s),
+    });
+    s = settle(converse(s, { type: 'recommended', text: 'you decide' }));
+    inSync(s);
+    expect(s.ledger.minutes).toMatchObject({ value: null, origin: 'delegated' });
+    s = settle(converse(s, { type: 'minutes', minutes: 10 }));
+    s = settle(converse(s, { type: 'recommended' }));
+    expect(s.ledger.minutes).toMatchObject({ value: null, origin: 'coach', confirmed: true });
+  });
+
+  test("accepting: the coach's time becomes confirmed as the coach's; reminders asked once", () => {
+    const { settle } = engine({ 20: {}, 10: {} });
+    let s = settle(pick(start()));
+    s = converse(s, { type: 'accept' });
+    expect(s.ledger.minutes).toMatchObject({ value: null, origin: 'coach', confirmed: true });
+    expect(currentAsk(s)?.kind).toBe('reminders');
+    s = converse(s, { type: 'reminders', times: [] });
+    inSync(s);
+    expect(s.ledger.reminders).toMatchObject({ value: [], origin: 'learner' });
+    // Decided: changing the time and accepting again doesn't ask about reminders again.
+    s = settle(converse(s, { type: 'minutes', minutes: 10 }));
+    s = converse(s, { type: 'accept' });
+    expect(keysOf(s).filter((k) => k === 'askReminders')).toHaveLength(1);
+  });
+
+  test('a what-if\'s values wait as suggestions; "Change it" makes them the learner\'s', () => {
+    const { settle } = engine({ 20: {}, 10: {} });
+    let s = settle(pick(start()));
+    s = settle(converse(s, { type: 'whatIf', text: '10分なら？', minutes: 10, clarify: false }));
+    inSync(s);
+    expect(s.draft.minutes).toBeNull(); // not applied
+    expect(s.ledger.suggestions.minutes).toMatchObject({ value: 10, confirmed: false });
+    s = settle(converse(s, { type: 'whatIfYes' }));
+    inSync(s);
+    expect(s.ledger.minutes).toMatchObject({ value: 10, origin: 'learner', confirmed: true });
+    expect(s.ledger.suggestions).toEqual({});
+  });
+
+  test('"Keep my plan" after a what-if drops the suggestion', () => {
+    const { settle } = engine({ 20: {}, 10: {} });
+    let s = settle(pick(start()));
+    s = settle(
+      converse(s, { type: 'whatIf', text: 'what about 10?', minutes: 10, clarify: false }),
+    );
+    s = converse(s, { type: 'whatIfNo' });
+    expect(s.ledger.suggestions).toEqual({});
+    expect(s.ledger.minutes.origin).toBe('default');
+  });
+
+  test('going back restores the earlier decisions with their origins', () => {
+    const { settle } = engine({ 20: {}, 10: {}, 30: {} });
+    let s = settle(pick(start()));
+    s = settle(converse(s, { type: 'minutes', minutes: 10 }));
+    const before = s.ledger;
+    s = settle(converse(s, { type: 'minutes', minutes: 30 }));
+    s = settle(converse(s, { type: 'back', text: 'go back' }));
+    inSync(s);
+    expect(s.ledger).toEqual(before);
+  });
+
+  test("values typed together are all recorded as the learner's", () => {
+    const { settle } = engine({ 20: {}, 15: {} });
+    let s = settle(pick(start()));
+    s = settle(
+      converse(s, {
+        type: 'values',
+        text: '15分、3月1日まで、朝7時に',
+        minutes: 15,
+        deadline: '2027-03-01',
+        reminderTimes: ['07:00'],
+      }),
+    );
+    inSync(s);
+    for (const slot of ['minutes', 'deadline', 'reminders'] as const) {
+      expect(s.ledger[slot]).toMatchObject({ origin: 'learner', confirmed: true });
+    }
+  });
+
+  test('preferences the AI remembers are kept as inferred, from the message they came with', () => {
+    const { settle } = engine({ 20: {} });
+    let s = settle(pick(start()));
+    s = converse(
+      s,
+      { type: 'say', text: 'I get tired quickly' },
+      { reply: 'Got it.', remember: ['prefersShortSessions'] },
+    );
+    expect(s.ledger.preferences).toEqual([
+      { kind: 'prefersShortSessions', origin: 'inferred', turn: learnerEntry(s) },
+    ]);
+    inSync(s);
   });
 });
 
