@@ -11,6 +11,7 @@ import type { Caller } from '../_shared/withAuth.ts';
 import type { ConsumeRateLimit } from '../ping/core.ts';
 import { addDays, isDay, MAX_GOAL_DAYS, MAX_REMINDER_TIMES, TOPICS, type Topic, weekday } from './rules.ts';
 import { buildTurnPrompt, toTurnResult, TURN_SCHEMA, TurnRequestSchema, type TurnResult } from './turn.ts';
+import { buildMovesPrompt, MOVES_SCHEMA, MovesRequestSchema, type MovesResult, toMovesResult } from './moves.ts';
 
 export const MODEL = 'gemini-3.5-flash-lite';
 export const LIMITS = {
@@ -174,18 +175,19 @@ export type InterpretGoalDeps = {
 };
 
 /**
- * v5 (`version: 5`): a coach turn (turn.ts). Anything else is a v4 request, read as before, so
- * apps that send v4 keep working unchanged.
+ * v6 (`version: 6`): the learner's moves (moves.ts, M4.2). v5 (`version: 5`): a coach turn
+ * (turn.ts). Anything else is a v4 request, read as before, so older apps keep working.
  */
 export async function interpretGoal(
   caller: Caller,
   body: unknown,
   deps: InterpretGoalDeps,
-): Promise<Interpretation | TurnResult> {
-  const v5 = typeof body === 'object' && body !== null && (body as { version?: unknown }).version === 5;
-  const turn = v5 ? TurnRequestSchema.safeParse(body) : null;
-  const v4 = v5 ? null : RequestSchema.safeParse(body);
-  if (!(turn?.success || v4?.success)) throw new ApiError('request/invalid');
+): Promise<Interpretation | TurnResult | MovesResult> {
+  const version = typeof body === 'object' && body !== null ? (body as { version?: unknown }).version : undefined;
+  const moves = version === 6 ? MovesRequestSchema.safeParse(body) : null;
+  const turn = version === 5 ? TurnRequestSchema.safeParse(body) : null;
+  const v4 = version === 5 || version === 6 ? null : RequestSchema.safeParse(body);
+  if (!(moves?.success || turn?.success || v4?.success)) throw new ApiError('request/invalid');
 
   for (const limit of [LIMITS.perMinute, LIMITS.perDay]) {
     if (!(await deps.consume(caller, limit.bucket, limit.maxCalls, limit.windowSeconds))) {
@@ -199,16 +201,22 @@ export async function interpretGoal(
     deps.generate({ apiKey: deps.apiKey!, model: MODEL, ...prompt, schema, onUsage: (u) => (usage = u) });
   let answer: unknown;
   try {
-    answer = turn?.success
-      ? await ask(buildTurnPrompt(turn.data), TURN_SCHEMA)
-      : await ask(buildPrompt(v4!.data!), ANSWER_SCHEMA);
+    answer = moves?.success
+      ? await ask(buildMovesPrompt(moves.data), MOVES_SCHEMA)
+      : turn?.success
+        ? await ask(buildTurnPrompt(turn.data), TURN_SCHEMA)
+        : await ask(buildPrompt(v4!.data!), ANSWER_SCHEMA);
   } catch (error) {
     if (error instanceof GeminiError) {
       throw new ApiError(error.kind === 'unavailable' ? 'ai/unavailable' : 'ai/failed');
     }
     throw error;
   }
-  const result = turn?.success ? toTurnResult(answer, turn.data, usage) : toInterpretation(answer, v4!.data!);
+  const result = moves?.success
+    ? toMovesResult(answer, moves.data, usage)
+    : turn?.success
+      ? toTurnResult(answer, turn.data, usage)
+      : toInterpretation(answer, v4!.data!);
   if (!result) throw new ApiError('ai/failed');
   return result;
 }

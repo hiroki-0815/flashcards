@@ -89,6 +89,7 @@ export const planCoach = {
   ackMinutes: 'Sure, {{minutes}} min a day.',
   alreadySo: "That's already your plan.",
   ackReminders: "I'll remind you at {{times}} on days with words to study.",
+  ackDelegated: 'Leave it to me.',
   ackNoReminders: 'No reminders. You can turn them on later.',
   accepted: "Great, let's go with {{minutes}} min a day!",
   acceptedDeadline: "Great, let's go with {{minutes}} min a day until {{date}}!",
@@ -113,6 +114,7 @@ export const planCoach = {
     "I can't read typed answers while you're offline. Send it again once you're back online, or tap an option.",
   notReadBusy: "I can't read typed answers right now. Try again later, or tap an option.",
   notReadTimeout: 'That took too long. Send it again, or tap an option.',
+  noted: 'Got it.',
   notReadFolders: 'Folders are picked by tapping, not typing. To pick other words, start over.',
   notReadRemindersOff:
     "Notifications are off for this app, so I can't remind you. You can turn them on in Settings, or tap an option.",

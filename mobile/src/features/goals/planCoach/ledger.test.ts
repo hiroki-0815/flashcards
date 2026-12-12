@@ -218,7 +218,7 @@ describe('moves that change nothing', () => {
       { kind: 'hypothetical', values: { minutes: 10 } },
       { kind: 'compare', values: [{ minutes: 10 }, { minutes: 20 }] },
       { kind: 'dissatisfied', about: 'time' },
-      { kind: 'question' },
+      { kind: 'question', topic: 'fsrs' },
       { kind: 'chat' },
       { kind: 'unclear' },
     ];

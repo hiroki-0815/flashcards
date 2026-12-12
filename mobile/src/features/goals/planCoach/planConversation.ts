@@ -150,7 +150,7 @@ type Then =
   /** The plan for the draft (after a change: what changed, compared with `previous`). */
   | { kind: 'plan'; change: Change; previous: PlanResult | null }
   /** Daily times shorter or longer than the plan's, each with its date. */
-  | { kind: 'times'; direction: 'less' | 'more' | 'any' }
+  | { kind: 'times'; direction: 'less' | 'more' | 'any'; minutes?: number[] }
   /** Finishing sooner when more time doesn't help: why. */
   | { kind: 'why' }
   /** A typed question with values: what it would mean, then "Change it?". */
@@ -237,7 +237,15 @@ export type Event =
   /** The AI's words only (it asks something back); nothing changes. */
   | { type: 'say'; text: string }
   | { type: 'notUnderstood'; text: string | null; reason: NotReadReason }
-  | { type: 'confirmed'; today: { newWords: number; reviews: number; minutes: number } };
+  | { type: 'confirmed'; today: { newWords: number; reviews: number; minutes: number } }
+  /** A typed message as the AI understood it (v6, M4.2): its moves, in the learner's order. */
+  | { type: 'understood'; text: string; moves: Understood[] };
+
+/**
+ * What a typed message did (interpret-goal v6, checked on the server and again on the phone):
+ * the ledger's moves, plus going back, starting over and asking for other words.
+ */
+export type Understood = Move | { kind: 'changeWords' } | { kind: 'back' } | { kind: 'restart' };
 
 /** The AI's reply opens the coach's next message; `remember` is kept (as inferred preferences). */
 export type Notes = { reply?: string | null; remember?: Preference[] };
@@ -698,7 +706,7 @@ function resolve(state: ConversationState, pending: Pending): ConversationState 
       // the other time's shown dates beat what this time's simulation itself says.
       const chosenPace = plan.plan.allWords?.chosen;
       const mineAll = chosenPace?.simulated ?? chosenPace?.milestones;
-      const options = timeOptions(state, then.direction).filter(
+      const options = timeOptions(state, then.direction, then.minutes).filter(
         (o) =>
           then.direction !== 'more' ||
           (mineAll && o.milestones
@@ -759,8 +767,12 @@ function resolve(state: ConversationState, pending: Pending): ConversationState 
 }
 
 /** The daily times to compare, each with its date (their plans are known by now). */
-function timeOptions(state: ConversationState, direction: 'less' | 'more' | 'any'): TimeOption[] {
-  return timeRequests(state, direction).map((request) => {
+function timeOptions(
+  state: ConversationState,
+  direction: 'less' | 'more' | 'any',
+  chosen?: number[],
+): TimeOption[] {
+  return timeRequests(state, direction, chosen).map((request) => {
     const { plan } = state.plans[requestKey(request)];
     return {
       minutes: request.minutes!,
@@ -770,10 +782,16 @@ function timeOptions(state: ConversationState, direction: 'less' | 'more' | 'any
   });
 }
 
-function timeRequests(state: ConversationState, direction: 'less' | 'more' | 'any') {
+/** The daily times to list: `chosen` (times the learner compared), else the app's own. */
+function timeRequests(
+  state: ConversationState,
+  direction: 'less' | 'more' | 'any',
+  chosen?: number[],
+) {
   const current = currentPlan(state)!.plan.minutes;
-  const minutes = PLAN_MINUTES.filter((m) =>
-    direction === 'less' ? m < current : direction === 'more' ? m > current : m !== current,
+  const minutes = (chosen ? [...new Set(chosen)].sort((a, b) => a - b) : PLAN_MINUTES).filter(
+    (m) =>
+      direction === 'less' ? m < current : direction === 'more' ? m > current : m !== current,
   );
   // The nearest first: they are worked out in this order.
   const ordered = direction === 'less' ? [...minutes].reverse() : minutes;
@@ -874,15 +892,25 @@ function applyDraft(
 
 /** Reminders: no plan to work out; then the plan card once the plan was accepted. */
 function setReminders(state: ConversationState, times: string[], notes: Notes): ConversationState {
-  const next = decide(state, learnerSets({ reminders: times }));
+  return sayReminders(state, decide(state, learnerSets({ reminders: times })), times, notes);
+}
+
+/** Reminder times decided (`next`): said, then the plan card once the plan was accepted. */
+function sayReminders(
+  state: ConversationState,
+  next: ConversationState,
+  times: string[],
+  notes: Notes,
+  lead: Line[] = [],
+): ConversationState {
   const ack: Line =
     times.length > 0
       ? { key: 'ackReminders', params: { times: times.join(', ') } }
       : { key: 'ackNoReminders' };
-  const lines = [...replyLines(notes), ack];
+  const lines = [...replyLines(notes), ...lead, ack];
   if (state.stage === 'reviewing')
     return say(next, [...lines, { key: 'cardReady' }], { kind: 'card' });
-  return say(next, lines, currentAsk(state));
+  return say(next, lines, resumeAsk(state));
 }
 
 /** The latest ask before a detour (a question, a what-if): offered again after it. */
@@ -897,6 +925,255 @@ function resumeAsk(state: ConversationState): Ask | null {
     }
   }
   return null;
+}
+
+/**
+ * The plan accepted as proposed: the coach's choices become confirmed (as the coach's); then
+ * reminders, asked once and only while nobody decided them, or the plan card.
+ */
+function acceptPlan(said: ConversationState, plan: PlanResult): ConversationState {
+  const { deadline } = said.draft;
+  const accepted = decide({ ...said, stage: 'reviewing' as const }, [{ kind: 'acceptPlan' }]);
+  const ack: Line = deadline
+    ? { key: 'acceptedDeadline', params: { minutes: plan.plan.minutes, date: deadline } }
+    : { key: 'accepted', params: { minutes: plan.plan.minutes } };
+  if (isOpen(accepted.ledger, 'reminders')) {
+    return say(accepted, [ack, { key: 'askReminders' }], { kind: 'reminders' });
+  }
+  return say(accepted, [ack, { key: 'cardReady' }], { kind: 'card' });
+}
+
+/** Other daily times, each with its date; sooner when more time doesn't help: why not. */
+function listTimes(
+  said: ConversationState,
+  plan: PlanResult,
+  direction: 'less' | 'more' | 'any',
+  notes: Notes,
+  chosen?: number[],
+): ConversationState {
+  if (
+    direction === 'more' &&
+    !(plan.plan.recommendation === 'efficient' && plan.plan.moreTimeHelps)
+  ) {
+    const request = requestOf(said.draft)!;
+    if (plan.plan.recommendation !== 'efficient') {
+      return offerPlan(said, [...replyLines(notes), { key: 'soonerUnknown' }]);
+    }
+    return workOut(said, [request], request, { kind: 'why' }, { key: 'workingWhy' });
+  }
+  const withReply = notes.reply ? say(said, replyLines(notes), null) : said;
+  return workOut(
+    withReply,
+    [requestOf(said.draft)!, ...timeRequests(said, direction, chosen)],
+    null,
+    { kind: 'times', direction, ...(chosen ? { minutes: chosen } : {}) },
+    { key: 'workingTimes' },
+  );
+}
+
+/**
+ * What values would mean, without deciding: they wait as suggestions (replacing any earlier
+ * ones), previewed by the engine, applied only with "Change it".
+ */
+function preview(
+  said: ConversationState,
+  values: { minutes?: number | null; deadline?: DayKey | null },
+  clarify: boolean,
+  notes: Notes,
+): ConversationState {
+  const suggested = decide(said, [{ kind: 'reject' }, ...learnerSets(values, 'hedged')]);
+  const draft = previewValues(suggested.ledger);
+  const resume = resumeAsk(said);
+  if (!resume || !draft.placeIds) return say(said, [{ key: 'notUnderstood' }], resume);
+  if (sameDraft(draft, said.draft)) {
+    // Nothing to ask about: no suggestion is left waiting for a yes it was never offered.
+    const kept = decide(said, [{ kind: 'reject' }]);
+    return say(kept, [...replyLines(notes), { key: 'whatIfSame' }], resume);
+  }
+  const withReply = notes.reply ? say(suggested, replyLines(notes), null) : suggested;
+  return workOut(
+    withReply,
+    [requestOf(draft)!],
+    null,
+    { kind: 'whatIf', draft, resume, clarify },
+    draft.deadline !== said.draft.deadline && draft.deadline
+      ? { key: 'workingDeadline', params: { date: draft.deadline } }
+      : draft.minutes !== null
+        ? { key: 'workingMinutes', params: { minutes: draft.minutes } }
+        : { key: 'workingPlan' },
+  );
+}
+
+/** A question about learning or the plan: the app's own answer, then what was asked before. */
+function answerTopic(said: ConversationState, topic: CoachTopic, notes: Notes): ConversationState {
+  const resume = resumeAsk(said);
+  const lines = replyLines(notes);
+  const plan = currentPlan(said);
+  if (topic === 'finish' && plan && resume) {
+    // "When will I be done?": the plan's own dates (nothing new to work out).
+    const withReply = lines.length > 0 ? say(said, lines, null) : said;
+    return resolve(withReply, {
+      requests: [],
+      explain: null,
+      then: { kind: 'finish', resume },
+      working: { key: 'workingPlan' },
+    });
+  }
+  return say(said, [...lines, ...topicLines(said, topic, plan)], resume);
+}
+
+/** The previous decisions again (as they were, with who made them). */
+function goBack(said: ConversationState, notes: Notes): ConversationState {
+  const previous = said.past[said.past.length - 1];
+  if (!previous?.places.value) {
+    return say(said, [...replyLines(notes), { key: 'backNothing' }], resumeAsk(said));
+  }
+  const past = said.past.slice(0, -1);
+  const moved = { ...said, ledger: previous, draft: valuesOf(previous), past };
+  const acknowledged = say(moved, [...replyLines(notes), { key: 'ackBack' }], null);
+  return workOut(
+    acknowledged,
+    [requestOf(moved.draft)!],
+    null,
+    { kind: 'plan', change: 'back', previous: currentPlan(said) },
+    { key: 'workingPlan' },
+  );
+}
+
+/** "Start over?", confirmed with a tap. */
+function askRestart(said: ConversationState, notes: Notes): ConversationState {
+  return say(said, [...replyLines(notes), { key: 'restartConfirm' }], {
+    kind: 'restart',
+    resume: resumeAsk(said),
+  });
+}
+
+/** Moves that change the ledger (the rest are answered without changing anything). */
+const CHANGES: ReadonlySet<Understood['kind']> = new Set([
+  'set',
+  'clear',
+  'delegate',
+  'takeRecommendation',
+  'preference',
+]);
+
+/**
+ * A typed message's moves (M4.2), applied coherently: waiting suggestions are confirmed, turned
+ * down, or (anything else) dropped as no longer relevant; every change to the plan is applied
+ * together, in the learner's order (a correction's last value wins), and the plan is worked out
+ * once. When nothing in the plan changed, the first of the other moves decides the answer: a
+ * what-if preview, a comparison of daily times, other times for dissatisfaction, the app's
+ * answer to a question. Nothing here invents a value: the moves carry only what was understood.
+ */
+function understood(
+  said: ConversationState,
+  moves: readonly Understood[],
+  notes: Notes,
+): ConversationState {
+  const waiting = Object.keys(said.ledger.suggestions).length > 0;
+  const confirms = moves.some((m) => m.kind === 'confirm');
+  const base = waiting && !confirms ? decide(said, [{ kind: 'reject' }]) : said;
+  const changes: Move[] = [
+    ...(waiting && confirms ? [{ kind: 'confirm' } as const] : []),
+    ...moves.filter((m): m is Move => CHANGES.has(m.kind)),
+  ];
+  const decided = decide(base, changes);
+  if (
+    decided.draft.minutes !== base.draft.minutes ||
+    decided.draft.deadline !== base.draft.deadline
+  ) {
+    const { kind, lines } = ackOf(base, decided.draft);
+    // A question asked with the change gets the app's own answer too; the plan's own numbers
+    // (the daily time, when the words are memorized) come with the new plan itself.
+    const answers = moves.flatMap((m) =>
+      m.kind === 'question' && m.topic !== 'workload' && m.topic !== 'finish'
+        ? topicLines(base, m.topic, null)
+        : [],
+    );
+    return change(base, decided, kind, [...replyLines(notes), ...lines, ...answers]);
+  }
+  const times = decided.draft.reminderTimes;
+  if (times && JSON.stringify(times) !== JSON.stringify(base.draft.reminderTimes)) {
+    // Left to the coach rather than given: said as such (the coach's choice is none).
+    const given = moves.some(
+      (m) => (m.kind === 'set' || m.kind === 'clear') && m.slot === 'reminders',
+    );
+    return sayReminders(base, decided, times, notes, given ? [] : [{ key: 'ackDelegated' }]);
+  }
+  // A doubtful value ("20ぐらいかな"), with nothing else changed: shown, then asked about.
+  const unsure = decided.ledger.suggestions;
+  if (!confirms && (unsure.minutes || unsure.deadline)) {
+    const values = {
+      ...(unsure.minutes ? { minutes: unsure.minutes.value } : {}),
+      ...(unsure.deadline ? { deadline: unsure.deadline.value } : {}),
+    };
+    return preview(decided, values, true, notes);
+  }
+  const asked = resumeAsk(said);
+  const plan = currentPlan(decided);
+  for (const move of moves) {
+    switch (move.kind) {
+      case 'confirm':
+        if (!waiting && asked?.kind === 'proposal' && plan) return acceptPlan(decided, plan);
+        break;
+      case 'reject':
+        if (waiting) return say(decided, [...replyLines(notes), { key: 'whatIfKept' }], asked);
+        if (asked?.kind === 'proposal' && plan) return listTimes(decided, plan, 'any', notes);
+        break;
+      case 'hypothetical': {
+        const values = Object.assign(
+          {},
+          ...moves.flatMap((m) => (m.kind === 'hypothetical' ? [m.values] : [])),
+        ) as Partial<Values>;
+        return preview(
+          decided,
+          { minutes: values.minutes, deadline: values.deadline },
+          false,
+          notes,
+        );
+      }
+      case 'compare': {
+        const compared = move.values.flatMap((v) =>
+          typeof v.minutes === 'number' ? [v.minutes] : [],
+        );
+        if (plan && compared.some((m) => m !== plan.plan.minutes)) {
+          return listTimes(decided, plan, 'any', notes, compared);
+        }
+        const day = move.values.find((v) => v.deadline !== undefined);
+        if (day) return preview(decided, { deadline: day.deadline }, false, notes);
+        break;
+      }
+      case 'dissatisfied':
+        if (plan) {
+          const direction = move.about === 'time' ? 'less' : move.about === 'date' ? 'more' : 'any';
+          return listTimes(decided, plan, direction, notes);
+        }
+        break;
+      case 'question':
+        return answerTopic(decided, move.topic, notes);
+      case 'changeWords':
+        return say(decided, [...replyLines(notes), { key: 'notReadFolders' }], asked);
+      case 'back':
+        return goBack(decided, notes);
+      case 'restart':
+        return askRestart(decided, notes);
+      default:
+        break;
+    }
+  }
+  if (moves.every((m) => m.kind === 'unclear')) {
+    return say(decided, [{ key: 'notUnderstood' }], asked);
+  }
+  // Only who decided changed (a value the plan already has, a delegation of the coach's own
+  // choice), a preference, or small talk: acknowledged, and the conversation goes on.
+  const restated = changes.some((m) => m.kind !== 'preference');
+  const delegated = changes.some((m) => m.kind === 'delegate');
+  const lines: Line[] = restated
+    ? [...replyLines(notes), { key: delegated ? 'ackDelegated' : 'alreadySo' }]
+    : notes.reply
+      ? replyLines(notes)
+      : [{ key: 'noted' }];
+  return say(decided, lines, asked);
 }
 
 export function converse(
@@ -964,18 +1241,7 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
         minutes: plan.plan.minutes,
         deadline: state.draft.deadline,
       });
-      const accepted = decide({ ...said, stage: 'reviewing' as const }, [{ kind: 'acceptPlan' }]);
-      const ack: Line = state.draft.deadline
-        ? {
-            key: 'acceptedDeadline',
-            params: { minutes: plan.plan.minutes, date: state.draft.deadline },
-          }
-        : { key: 'accepted', params: { minutes: plan.plan.minutes } };
-      // Reminders are asked once, only when nobody decided them yet.
-      if (isOpen(accepted.ledger, 'reminders')) {
-        return say(accepted, [ack, { key: 'askReminders' }], { kind: 'reminders' });
-      }
-      return say(accepted, [ack, { key: 'cardReady' }], { kind: 'card' });
+      return acceptPlan(said, plan);
     }
 
     case 'recommended': {
@@ -1042,25 +1308,7 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
         typedOr('text' in event ? event.text : undefined, { kind: 'choice', choice }),
       );
       const direction = choice === 'lessTime' ? 'less' : choice === 'sooner' ? 'more' : 'any';
-      // Sooner when more time doesn't help: why not (the explanation), not a list of times.
-      if (
-        direction === 'more' &&
-        !(plan.plan.recommendation === 'efficient' && plan.plan.moreTimeHelps)
-      ) {
-        const request = requestOf(state.draft)!;
-        if (plan.plan.recommendation !== 'efficient') {
-          return offerPlan(said, [...replyLines(notes), { key: 'soonerUnknown' }]);
-        }
-        return workOut(said, [request], request, { kind: 'why' }, { key: 'workingWhy' });
-      }
-      const withReply = notes.reply ? say(said, replyLines(notes), null) : said;
-      return workOut(
-        withReply,
-        [requestOf(state.draft)!, ...timeRequests(state, direction)],
-        null,
-        { kind: 'times', direction },
-        { key: 'workingTimes' },
-      );
+      return listTimes(said, plan, direction, notes);
     }
 
     case 'askDeadline': {
@@ -1109,29 +1357,11 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
 
     case 'whatIf': {
       const said = heard(state, { kind: 'text', text: event.text });
-      // The values asked about wait as suggestions (replacing any earlier ones): previewed,
-      // applied only with "Change it".
-      const suggested = decide(said, [
-        { kind: 'reject' },
-        ...learnerSets({ minutes: event.minutes, deadline: event.deadline }, 'hedged'),
-      ]);
-      const draft = previewValues(suggested.ledger);
-      const resume = resumeAsk(state);
-      if (!resume || !draft.placeIds) return say(said, [{ key: 'notUnderstood' }], resume);
-      if (sameDraft(draft, state.draft)) {
-        return say(said, [...replyLines(notes), { key: 'whatIfSame' }], resume);
-      }
-      const withReply = notes.reply ? say(suggested, replyLines(notes), null) : suggested;
-      return workOut(
-        withReply,
-        [requestOf(draft)!],
-        null,
-        { kind: 'whatIf', draft, resume, clarify: event.clarify },
-        draft.deadline !== state.draft.deadline && draft.deadline
-          ? { key: 'workingDeadline', params: { date: draft.deadline } }
-          : draft.minutes !== null
-            ? { key: 'workingMinutes', params: { minutes: draft.minutes } }
-            : { key: 'workingPlan' },
+      return preview(
+        said,
+        { minutes: event.minutes, deadline: event.deadline },
+        event.clarify,
+        notes,
       );
     }
 
@@ -1149,50 +1379,17 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
       return say(decide(said, [{ kind: 'reject' }]), [{ key: 'whatIfKept' }], ask.resume);
     }
 
-    case 'question': {
-      const said = heard(state, { kind: 'text', text: event.text });
-      const resume = resumeAsk(state);
-      const lines = replyLines(notes);
-      const plan = currentPlan(state);
-      if (event.topic === 'finish' && plan && resume) {
-        // "When will I be done?": the plan's own dates (nothing new to work out).
-        const withReply = lines.length > 0 ? say(said, lines, null) : said;
-        return resolve(withReply, {
-          requests: [],
-          explain: null,
-          then: { kind: 'finish', resume },
-          working: { key: 'workingPlan' },
-        });
-      }
-      return say(said, [...lines, ...topicLines(state, event.topic, plan)], resume);
-    }
+    case 'question':
+      return answerTopic(heard(state, { kind: 'text', text: event.text }), event.topic, notes);
 
-    case 'back': {
-      const said = heard(state, { kind: 'text', text: event.text });
-      const previous = state.past[state.past.length - 1];
-      if (!previous?.places.value) {
-        return say(said, [...replyLines(notes), { key: 'backNothing' }], resumeAsk(state));
-      }
-      const past = state.past.slice(0, -1);
-      const back = { ...said, past };
-      const moved = { ...back, ledger: previous, draft: valuesOf(previous), past };
-      const acknowledged = say(moved, [...replyLines(notes), { key: 'ackBack' }], null);
-      return workOut(
-        acknowledged,
-        [requestOf(moved.draft)!],
-        null,
-        { kind: 'plan', change: 'back', previous: currentPlan(state) },
-        { key: 'workingPlan' },
+    case 'back':
+      return goBack(heard(state, { kind: 'text', text: event.text }), notes);
+
+    case 'restartAsk':
+      return askRestart(
+        event.text ? heard(state, { kind: 'text', text: event.text }) : state,
+        notes,
       );
-    }
-
-    case 'restartAsk': {
-      const said = event.text ? heard(state, { kind: 'text', text: event.text }) : state;
-      return say(said, [...replyLines(notes), { key: 'restartConfirm' }], {
-        kind: 'restart',
-        resume: resumeAsk(state),
-      });
-    }
 
     case 'restart': {
       const fresh = initialState(state.today, state.retention);
@@ -1224,6 +1421,9 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
       return say(said, [{ key: NOT_READ[event.reason] }], resumeAsk(state));
     }
 
+    case 'understood':
+      return understood(heard(state, { kind: 'text', text: event.text }), event.moves, notes);
+
     case 'confirmed': {
       const { newWords, reviews, minutes } = event.today;
       const said = heard(state, { kind: 'choice', choice: 'start' });
@@ -1242,7 +1442,6 @@ const NOT_READ: Record<NotReadReason, string> = {
   busy: 'notReadBusy',
   timeout: 'notReadTimeout',
   remindersOff: 'notReadRemindersOff',
-  folders: 'notReadFolders',
 };
 
 /** Answers about planning and memory, with the plan's own numbers when they are known. */
@@ -1267,6 +1466,17 @@ function topicLines(state: ConversationState, topic: CoachTopic, plan: PlanResul
     case 'other':
       return [{ key: 'topicOther' }];
   }
+}
+
+/**
+ * Whether the learner did something between `before` (when a typed message was sent to the
+ * AI) and `after` (when its answer came): its moves were read against an older conversation
+ * and must not overwrite newer decisions. Plans being worked out meanwhile don't count.
+ */
+export function outdated(before: ConversationState, after: ConversationState): boolean {
+  const lastLearner = (s: ConversationState) =>
+    s.entries.filter((e) => e.from === 'learner').at(-1)?.id ?? null;
+  return before.ledger !== after.ledger || lastLearner(before) !== lastLearner(after);
 }
 
 /** Whether typed text is taken now (not while the plan is worked out, nor for folders). */

@@ -15,13 +15,9 @@ import { supabase } from '@/lib/supabase';
 import { useFormatDay } from '../components/useFormatDay';
 import { useFormatPeriod } from '../components/useFormatPeriod';
 import { draftScopes } from '../coach/coachPlaces';
-import { OWN_PACE } from '../coach/coachState';
-import { fillReply, MAX_HISTORY, type TurnFact } from '../coach/coachTurn';
-import { mentionsFolders, readTyped, type TurnContext } from '../coach/interpretTyped';
 import { useNotificationPermission } from '../useReminders';
 import { useGoalActions } from '../useGoals';
 import { ForecastCancelled } from '../memorization';
-import { wordsForTarget } from '../memorizationOutlook';
 import {
   converse,
   currentAsk,
@@ -30,62 +26,16 @@ import {
   initialState,
   isSendFailure,
   nextWork,
+  outdated,
   typingStep,
-  type ConversationState,
   type Entry,
   type Event,
   type Notes,
 } from './planConversation';
-import { preferenceKinds } from './ledger';
+import { interpretMessage, shownOptions } from './interpretMessage';
+import { readOffline, type OfflineValues } from './offlineValues';
 import { createPlanCoachEngine } from './planCoachEngine';
-import { readPlanIntent } from './planIntent';
 import { lineText, saidText } from './planText';
-
-/** Folder names never go to the AI: in the history they read as this. */
-export const FOLDERS_HIDDEN = '[chosen folders]';
-
-/** The plan's numbers the AI may point at (only daily times are filled into its words). */
-export function planFacts(state: ConversationState): TurnFact[] {
-  const facts: TurnFact[] = [];
-  const result = currentPlan(state);
-  if (state.selection) {
-    facts.push({ id: 'selection.words', kind: 'words', value: state.selection.words });
-  }
-  if (result) {
-    const { plan } = result;
-    facts.push(
-      { id: 'plan.minutes', kind: 'minutes', value: plan.minutes },
-      { id: 'plan.recommendedMinutes', kind: 'minutes', value: plan.recommendedMinutes },
-      { id: 'plan.target', kind: 'percent', value: Math.round(plan.target * 100) },
-      {
-        id: 'plan.targetWords',
-        kind: 'words',
-        value: wordsForTarget(plan.target, plan.totalWords),
-      },
-    );
-    if (plan.reached) {
-      facts.push({ id: 'plan.likely', kind: 'date', value: plan.reached.likely });
-      if (plan.reached.late)
-        facts.push({ id: 'plan.late', kind: 'date', value: plan.reached.late });
-    }
-  }
-  if (state.draft.deadline)
-    facts.push({ id: 'deadline', kind: 'date', value: state.draft.deadline });
-  const ask = currentAsk(state);
-  if (ask?.kind === 'times') {
-    for (const option of ask.options) {
-      facts.push({ id: `time-${option.minutes}.minutes`, kind: 'minutes', value: option.minutes });
-      if (option.reached) {
-        facts.push({
-          id: `time-${option.minutes}.likely`,
-          kind: 'date',
-          value: option.reached.likely,
-        });
-      }
-    }
-  }
-  return facts;
-}
 
 export function usePlanCoach() {
   const language = useLearningLanguage();
@@ -152,28 +102,16 @@ export function usePlanCoach() {
     [engine],
   );
 
-  /** An entry as the AI sees it: folder names left out. */
+  /**
+   * An entry as the learner saw it; folder names are replaced with references before anything
+   * is sent (interpretMessage.ts), in every turn.
+   */
   const renderForAi = useCallback(
-    (entry: Entry): string | null => {
-      if (entry.from === 'coach') {
-        return entry.lines
-          .map((line) =>
-            lineText(
-              line.params?.name !== undefined
-                ? { ...line, params: { ...line.params, name: FOLDERS_HIDDEN } }
-                : line,
-              t,
-              formatDay,
-              formatPeriod,
-            ),
-          )
-          .join(' ');
-      }
-      if (entry.said.kind === 'places') return FOLDERS_HIDDEN;
-      const text = saidText(entry.said, t, formatDay, placeName);
-      return entry.said.kind === 'text' && mentionsFolders(text, placeNames) ? null : text;
-    },
-    [t, formatDay, formatPeriod, placeName, placeNames],
+    (entry: Entry): string =>
+      entry.from === 'coach'
+        ? entry.lines.map((line) => lineText(line, t, formatDay, formatPeriod)).join(' ')
+        : saidText(entry.said, t, formatDay, placeName),
+    [t, formatDay, formatPeriod, placeName],
   );
 
   const pickPlaces = useCallback(
@@ -198,129 +136,75 @@ export function usePlanCoach() {
 
   const step = typingStep(state);
 
+  /** A simply formatted value typed offline: the learner's own, applied as given. */
+  const applyOffline = useCallback(
+    async (values: OfflineValues, typed: string): Promise<'done'> => {
+      if (values.reminders) {
+        await chooseTimes(values.reminders, typed);
+      } else {
+        send({ type: 'values', text: typed, minutes: values.minutes, deadline: values.deadline });
+      }
+      return 'done';
+    },
+    [chooseTimes, send],
+  );
+
+  /** The conversation now (an AI answer arriving later checks it is still current). */
+  const latest = useRef(state);
+  useEffect(() => {
+    latest.current = state;
+  }, [state]);
+
   /**
-   * A typed message: read on the phone if it can be, else by the AI, whose facts are the plan's
-   * own numbers. 'retry': it never got through (offline, too slow): the box gets it back.
+   * A typed message (M4.2): online, always read by the AI, whose moves the conversation
+   * applies; offline, only a simply formatted value ("15分", "12/20", "7:30"). Returns
+   * 'retry' when the text should go back to the box: it never got through, or the learner
+   * changed something while it was being read (an answer for an older state never applies).
    */
   const sendText = useCallback(
     async (text: string): Promise<'done' | 'retry' | 'ignored'> => {
       const typed = text.trim();
       if (!step || readingNow.current || !typed) return 'ignored';
-      // "I have less time", "sooner", "I have an exam": the coach's own options.
-      const intent = readPlanIntent(typed);
-      if (intent) {
-        send({ type: intent, text: typed });
-        return 'done';
-      }
       readingNow.current = true;
       setReading(true);
+      const sent = state;
       try {
-        const facts = planFacts(state);
-        const plan = currentPlan(state);
-        const context: TurnContext = {
-          step: step === 'whatIf' ? 'whatIf' : step,
-          draft: {
-            foldersChosen: true,
-            ...(state.draft.deadline ? { deadline: state.draft.deadline } : {}),
-            ...(plan ? { minutes: plan.plan.minutes } : {}),
-            ...(state.draft.reminderTimes ? { reminderTimes: state.draft.reminderTimes } : {}),
-          },
-          facts,
-          options: [],
-          preferences: preferenceKinds(state.ledger),
-          history: state.entries
-            .slice(-MAX_HISTORY)
-            .map((entry) => ({ from: entry.from, text: renderForAi(entry) }))
-            .filter((h): h is { from: 'coach' | 'learner'; text: string } => !!h.text)
-            .map((h) => ({ ...h, text: h.text.slice(0, 400) })),
-        };
-        const result = await readTyped(supabase, {
+        const ask = currentAsk(state);
+        const result = await interpretMessage(supabase, {
           language,
           replyLanguage: i18n.language.startsWith('ja') ? 'ja' : 'en',
           today: engine.today,
-          asking: step === 'whatIf' ? 'plan' : step,
+          open: step,
+          ledger: state.ledger,
+          shown: shownOptions(ask?.kind === 'times' ? ask.options.map((o) => o.minutes) : []),
+          history: state.entries
+            .map((entry) => ({ from: entry.from, text: renderForAi(entry) }))
+            .filter((h) => h.text !== ''),
           text: typed,
-          placeNames,
-          context,
+          folderNames: placeNames,
         });
-        const notes: Notes = {
-          reply: result.reply
-            ? fillReply(result.reply, facts, {
-                day: formatDay,
-                minutes: (count) => t('coach.factMinutes', { count }),
-                words: (count) => t('coach.factWords', { count }),
-                percent: (value) => t('coach.factPercent', { value }),
-                times: (times) => times.join(t('planCoach.listSeparator')),
-              })
-            : null,
-          remember: result.remember ?? [],
-        };
-        if ('command' in result) {
-          const type =
-            result.command === 'back'
-              ? 'back'
-              : result.command === 'restart'
-                ? 'restartAsk'
-                : 'recommended';
-          send({ type, text: typed }, notes);
-        } else if ('question' in result) {
-          send({ type: 'question', topic: result.question, text: typed }, notes);
-        } else if ('whatIf' in result) {
-          const { minutes, deadline, reminderTimes } = result.whatIf;
-          if (minutes === undefined && deadline === undefined && reminderTimes) {
-            send({ type: 'askReminders', text: typed }, notes);
-          } else {
-            send(
-              {
-                type: 'whatIf',
-                text: typed,
-                minutes,
-                deadline: deadline === OWN_PACE ? null : deadline,
-                clarify: result.clarify,
-              },
-              notes,
-            );
+        // Something the learner did meanwhile is newer than this answer.
+        if (outdated(sent, latest.current)) return 'retry';
+        if ('notRead' in result) {
+          if (result.notRead === 'offline') {
+            const values = readOffline(typed, step, engine.today);
+            if (values) return await applyOffline(values, typed);
           }
-        } else if ('offer' in result) {
-          send({ type: 'recommended', text: typed }, notes);
-        } else if ('ask' in result) {
-          const type =
-            result.ask === 'minutes'
-              ? 'changeTime'
-              : result.ask === 'deadline'
-                ? 'askDeadline'
-                : 'askReminders';
-          send({ type, text: typed }, notes);
-        } else if ('say' in result) {
-          if (notes.reply) send({ type: 'say', text: typed }, notes);
-          else send({ type: 'notUnderstood', text: typed, reason: 'unclear' });
-        } else if ('notRead' in result) {
           const failed = isSendFailure(result.notRead);
           send({ type: 'notUnderstood', text: failed ? null : typed, reason: result.notRead });
           return failed ? 'retry' : 'done';
-        } else {
-          const { minutes, deadline, reminderTimes } = result.change;
-          if (minutes === undefined && deadline === undefined && reminderTimes) {
-            await chooseTimes(reminderTimes, typed);
-          } else {
-            if (reminderTimes?.length && notifications.permission !== 'granted') {
-              if ((await notifications.ask()) !== 'granted') {
-                send({ type: 'notUnderstood', text: typed, reason: 'remindersOff' });
-                return 'done';
-              }
-            }
-            send(
-              {
-                type: 'values',
-                text: typed,
-                minutes,
-                deadline: deadline === OWN_PACE ? null : deadline,
-                reminderTimes,
-              },
-              notes,
-            );
+        }
+        // Reminder times need notifications: asked before anything is applied.
+        const times = result.moves.some(
+          (m) => m.kind === 'set' && m.slot === 'reminders' && (m.value as string[]).length > 0,
+        );
+        if (times && notifications.permission !== 'granted') {
+          if ((await notifications.ask()) !== 'granted') {
+            send({ type: 'notUnderstood', text: typed, reason: 'remindersOff' });
+            return 'done';
           }
         }
+        send({ type: 'understood', text: typed, moves: result.moves }, { reply: result.reply });
         return 'done';
       } finally {
         readingNow.current = false;
@@ -335,11 +219,9 @@ export function usePlanCoach() {
       engine,
       placeNames,
       renderForAi,
-      formatDay,
-      t,
       send,
-      chooseTimes,
       notifications,
+      applyOffline,
     ],
   );
 

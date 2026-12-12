@@ -51,7 +51,12 @@ jest.mock('../coach/coachPacing', () => {
       actual.revealSteps(entries).map((step) => ({ ...step, delayMs: 0 })),
   };
 });
-const mockServer = { calls: 0 };
+/** The AI as the app sees it: `answer` for each call (v6), or no connection. */
+const mockServer: {
+  calls: number;
+  bodies: Record<string, unknown>[];
+  answer: ((body: Record<string, unknown>) => unknown) | 'offline' | null;
+} = { calls: 0, bodies: [], answer: null };
 jest.mock('@/lib/supabase', () => ({
   supabase: {
     auth: {
@@ -59,9 +64,11 @@ jest.mock('@/lib/supabase', () => ({
       signInAnonymously: async () => ({ data: { session: null }, error: new Error('unused') }),
     },
     functions: {
-      invoke: async () => {
+      invoke: async (_name: string, request?: { body?: Record<string, unknown> }) => {
         mockServer.calls++;
-        return { data: null, error: null };
+        mockServer.bodies.push(request?.body ?? {});
+        if (mockServer.answer === 'offline') throw new Error('network');
+        return { data: mockServer.answer?.(request?.body ?? {}) ?? null, error: null };
       },
     },
   },
@@ -97,6 +104,8 @@ beforeEach(async () => {
   setLearningLanguage(db, 'ja');
   fakeNotifications.reset();
   mockServer.calls = 0;
+  mockServer.bodies = [];
+  mockServer.answer = null;
   station = createFolder(db, '駅', T0).id;
   addCards(12, station, '駅');
   addCards(20, createFolder(db, '食べ物', T0).id, '食');
@@ -260,20 +269,79 @@ test('other daily times: each with its own all-word outlook; the chosen one is s
   });
 });
 
-test('typed "I have less time" is read on the phone: at the shortest plan, it says so', async () => {
+// M4.2 (approved 2026-12-11): every typed message goes to the AI when online (no phrases are
+// read on the phone); its moves are applied by the conversation. Before M4.2 this test required
+// "I don't have that much time" to be read on the phone without a call (a keyword list).
+const v6 =
+  (moves: unknown[], reply: string | null = null) =>
+  () => ({ version: 6, moves, reply });
+const typeAndSend = async (text: string) => {
+  await fireEvent.changeText(screen.getByTestId('coach-input'), text);
+  await fireEvent(screen.getByTestId('coach-input'), 'submitEditing');
+  await act(async () => {});
+};
+
+test('typed "I don\'t have that much time" goes to the AI; its reading (dissatisfied with the time) offers shorter times', async () => {
   await openCoach();
   await pickStation();
   const { plan } = await planFor(null);
   await waitFor(() => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }), WAIT);
-  await fireEvent.changeText(screen.getByTestId('coach-input'), "I don't have that much time");
-  await fireEvent(screen.getByTestId('coach-input'), 'submitEditing');
-  await act(async () => {});
+  mockServer.answer = v6([{ type: 'dissatisfied', about: 'time' }]);
+  await typeAndSend("I don't have that much time");
+  expect(mockServer.calls).toBe(1);
+  // What was sent: the ledger and the message, never a folder name.
+  const body = mockServer.bodies[0];
+  expect(body).toMatchObject({ version: 6, open: 'plan', text: "I don't have that much time" });
+  expect(JSON.stringify(body)).not.toContain('駅');
   if (plan.minutes === 5) {
     await waitFor(() => said('5 min a day is the shortest plan I make.'), WAIT);
   } else {
     await waitFor(() => expect(screen.getByTestId('plan-time-5')).toBeOnTheScreen(), WAIT);
   }
-  expect(mockServer.calls).toBe(0);
+});
+
+test('even a simple "10 min" goes to the AI when online; the plan changes only by its moves', async () => {
+  await openCoach();
+  await pickStation();
+  const { plan } = await planFor(null);
+  await waitFor(() => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }), WAIT);
+  // The AI read it as a question about 10 min, not a change: nothing applied, a preview.
+  mockServer.answer = v6([{ type: 'hypothetical', values: { minutes: 10 } }]);
+  await typeAndSend('10 min?');
+  expect(mockServer.calls).toBe(1);
+  await waitFor(
+    () => expect(screen.getByRole('button', { name: 'Change it' })).toBeOnTheScreen(),
+    WAIT,
+  );
+});
+
+test('offline: a simply formatted value is still read; words need a connection', async () => {
+  await openCoach();
+  await pickStation();
+  const { plan } = await planFor(null);
+  await waitFor(() => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }), WAIT);
+  mockServer.answer = 'offline';
+  const other = plan.minutes === 10 ? 15 : 10;
+  await typeAndSend(`${other}分`);
+  await waitFor(() => said(`Sure, ${other} min a day.`), WAIT);
+  await typeAndSend('ちょっと短めで');
+  await waitFor(
+    () => expect(screen.getByTestId('coach-input')).toHaveDisplayValue('ちょっと短めで'),
+    WAIT,
+  );
+});
+
+test('an unusable AI answer changes nothing', async () => {
+  await openCoach();
+  await pickStation();
+  const { plan } = await planFor(null);
+  await waitFor(() => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }), WAIT);
+  mockServer.answer = () => ({ version: 6, moves: [{ type: 'set', slot: 'minutes', value: 999 }] });
+  await typeAndSend('999分');
+  await waitFor(() => said("Sorry, I didn't quite get that."), WAIT);
+  await fireEvent.press(screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }));
+  await act(async () => {});
+  said(`Great, let's go with ${plan.minutes} min a day!`);
 });
 
 test('a deadline when asked for: checked by the engine and saved with the spread it simulated', async () => {

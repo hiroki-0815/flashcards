@@ -83,6 +83,7 @@ export const planCoach: JapaneseTranslation['planCoach'] = {
   ackMinutes: 'わかりました、1日{{minutes}}分にしますね。',
   alreadySo: 'すでにそのプランになっています。',
   ackReminders: '学習する単語がある日は、{{times}}にお知らせします。',
+  ackDelegated: 'おまかせください。',
   ackNoReminders: 'リマインダーはなしですね。あとからオンにできます。',
   accepted: 'いいですね！1日{{minutes}}分でいきましょう。',
   acceptedDeadline: 'いいですね！{{date}}まで、1日{{minutes}}分でいきましょう。',
@@ -105,6 +106,7 @@ export const planCoach: JapaneseTranslation['planCoach'] = {
     'オフラインのため読み取れませんでした。接続後に送り直すか、選択肢から選んでください。',
   notReadBusy: 'いまは読み取れませんでした。少し待って送り直すか、選択肢から選んでください。',
   notReadTimeout: '時間内に読み取れませんでした。送り直すか、選択肢から選んでください。',
+  noted: 'わかりました。',
   notReadFolders:
     'フォルダは入力ではなくタップで選びます。別の単語にするときは、最初からやり直してください。',
   notReadRemindersOff:

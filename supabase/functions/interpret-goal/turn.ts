@@ -256,7 +256,10 @@ const LINKS = /https?:|www\.|<|>/iu;
  * The reply if it keeps the rules, else null: no numbers of its own (in figures or words),
  * placeholders only for facts the app sent, no promises, in the learner's language.
  */
-export function checkReply(reply: string, input: TurnRequest): string | null {
+export function checkReply(
+  reply: string,
+  input: Pick<TurnRequest, 'facts' | 'replyLanguage'>,
+): string | null {
   let text = reply.normalize('NFKC').replace(/\s+/g, ' ').trim();
   if (!text || text.length > MAX_REPLY) return null;
   // Only daily times may be named: dates and word counts are estimates, which the app shows

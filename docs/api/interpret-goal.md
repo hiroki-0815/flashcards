@@ -10,6 +10,10 @@ planning engine (FSRS, workload forecast, fit check), never from the AI. The app
 when it can't read the text itself (simple answers like "15", "12/20" or "7時半" are read on
 the phone). Uses Gemini; the key is a server secret.
 
+Version 6 (2026-12-11, "moves", M4.2; see [below](#version-6-moves)): the app sends **every**
+typed message while online, with the conversation's ledger (each value with who decided it);
+Gemini returns what the learner did as a list of moves, which the app applies. The phone no
+longer reads phrases itself. Versions 4 and 5 still work for older apps.
 Version 5 (2026-12-07, "coach turn"; see [below](#version-5-coach-turn)): a request with
 `"version": 5` gets the conversation's context and lets Gemini choose the coach's next move and
 write a short reply. Requests without `version` are read as version 4, unchanged, so older apps
@@ -184,3 +188,107 @@ dropped and the checked action still comes back; the app then uses its own words
 
 Rate limits, errors and the 15-second app timeout are as in version 4.
 
+## Version 6: moves
+
+Sent by the app from M4.2 for **every** typed message while online; offline, the phone reads
+only a message that is wholly a simply formatted value ("15", "15分", "15 min", "12/20",
+"12月20日", "2026-12-20", "7:30, 21:00"), and anything else waits for a connection. Gemini reads
+the message's meaning in the whole conversation and returns what the learner did as **moves**,
+in the learner's order, so one message can carry several ("15分で。いや、やっぱり20分で" is two
+`set`s; the last wins). It decides nothing and calculates nothing: the app's ledger applies the
+moves, and the planning engine works out the plan.
+
+### Request
+
+```json
+{
+  "version": 6,
+  "language": "ja",
+  "replyLanguage": "ja",
+  "today": "2026-12-09",
+  "open": "plan",
+  "ledger": {
+    "foldersChosen": true,
+    "minutes": { "value": 15, "by": "learner", "confirmed": true },
+    "deadline": { "value": null, "by": "default", "confirmed": false },
+    "reminders": { "value": [], "by": "delegated", "confirmed": true },
+    "suggestions": { "deadline": "2027-01-10" },
+    "preferences": [{ "kind": "prefersOwnPace", "by": "learner" }]
+  },
+  "shown": [{ "id": "time-1", "minutes": 10 }, { "id": "time-2", "minutes": 15 }],
+  "history": [{ "from": "coach", "text": "[folder 1]の100語ですね。" }],
+  "text": "やっぱり20分で"
+}
+```
+
+- `open`: what the coach's latest message waits for: `plan` (the proposal), `minutes`,
+  `deadline`, `reminders`, `whatIf` (a preview waiting for "Change it"), `card` or `other`.
+- `ledger`: each value with `by` (`learner`, `delegated`, `inferred`, `coach`, `default`) and
+  whether it was confirmed; `suggestions` wait for a yes; `preferences` with `by` (`learner`:
+  said so; `inferred`). No ids and no folder names: `foldersChosen` only.
+- `shown`: the daily times listed on screen as options, in order, with the app's ids (at most 8).
+- `history`: at most 12 recent turns, 600 characters each; `text`: 1–500 characters.
+- The request is strict: unknown fields are rejected (`request/invalid`).
+
+### Response `200`
+
+```json
+{
+  "version": 6,
+  "moves": [
+    { "type": "set", "slot": "minutes", "value": 20, "certainty": "firm" }
+  ],
+  "reply": null,
+  "usage": { "inputTokens": 1400, "outputTokens": 90, "thinkingTokens": 0 }
+}
+```
+
+At most 6 moves; none valid → `[{ "type": "unclear" }]`. **Only the learner's last word on each
+value counts:** within one message a later `set`, `pick`, `clear` or delegation of a slot
+replaces earlier ones ("15分で。いや、20分で" comes back as one `set` of 20), and when that last
+word is invalid nothing about the slot comes back, so a value the learner already took back is
+never applied in its place. Checked on the server, and again in
+the app (unknown types, malformed moves and values out of range are dropped; an answer with no
+usable move changes nothing).
+
+| `type` | Meaning |
+|---|---|
+| `set` | `slot` (`minutes` 1–240, `deadline` a day from today to a year ahead or `null` for none, `reminders` up to 3 `HH:MM` times, sorted, each once) and `value`. `certainty: "firm"` only when the learner gave the value plainly **and** Gemini's evidence (the learner's own words) is found in the learner's messages (this one or earlier; not the coach's), and for a daily time or reminder times the number they wrote **is** the value: the minutes, or whole or half hours ("1時間半" = 90); each reminder's hour on a 12- or 24-hour clock ("夜9時" = 21:00). Otherwise `hedged`: number words and kanji numerals can't be checked until M4.6, so such values are only suggested. A hedged value is never applied: the app previews it and asks. The evidence itself is never returned. |
+| `pick` | `option`: the id of one of the `shown` options ("the shortest one", "二つ目"); an id that wasn't sent is dropped. The app takes the value from its own option, as the learner's. |
+| `clear` | The learner takes a value back. |
+| `delegate` | `slots`: a list, or `"open"` (every slot nobody decided). Delegating what is open keeps the learner's own values. |
+| `preference` | `preference` from the known list; `by: "learner"` only with evidence in the learner's words, else `inferred` (never replaces a stated one). |
+| `hypothetical` | `values` (`minutes` and/or `deadline`): what if; previewed, never applied. |
+| `compare` | `options`: 2–3 sets of values compared; nothing changes. |
+| `dissatisfied` | `about`: `time`, `date` or `plan`; the app offers other times. Nothing changes. |
+| `question` | `topic` as in v4 (unknown → `other`): answered with the app's templates. |
+| `confirm`, `reject` | Yes or no to a waiting suggestion, else to the plan on screen. |
+| `changeWords`, `back`, `restart` | Other words (picked by tapping), going back, starting over (still confirmed). |
+| `chat`, `unclear` | Small talk; nothing understood. |
+
+A number in a message is not a change by itself: "10分で足りる？", "is 15 too little?" and "10 or
+20?" are `hypothetical` or `compare`, never `set`. In the app, any message that neither confirms
+nor rejects drops a waiting suggestion (it never applies later by surprise).
+
+`reply`: a short acknowledgement in `replyLanguage`, opening the coach's message. `null` when any
+move changes or decides something, says yes, asks what if, compares or asks a question
+(`set`, `pick`, `clear`, `delegate`, `confirm`, `hypothetical`, `compare`, `question`: the
+app speaks there in its own words, since a reply written before anything is worked out judged
+or described results in the live check), for `unclear`, or when it breaks a rule:
+at most 300 characters, **no numbers at all** (v6 sends no facts), no links, no promises or
+guarantees (as in v5).
+
+### Privacy
+
+Folder names never leave the phone. Each distinct folder name (each part of a path, ignoring
+width and case; one-character ASCII names excepted) is replaced with its own reference
+(`[folder 1]`, `[folder 2]`) in the message and in every turn of the history before sending, so
+the AI can tell them apart without seeing them. No folder or card ids are sent.
+
+### Staleness
+
+The app reads one message at a time; if the learner taps or sends something else before the
+answer arrives, the answer is dropped and the text goes back to the box.
+
+Rate limits, errors and the 15-second app timeout are as in version 4; one typed message is one
+call.

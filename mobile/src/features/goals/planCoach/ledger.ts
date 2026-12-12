@@ -14,7 +14,7 @@
 // - hypothetical questions, comparisons, dissatisfaction, questions and chat change nothing:
 //   a number in a message is not a change by itself.
 // Pure: no React, no engine.
-import type { Preference } from '../coach/coachState';
+import type { CoachTopic, Preference } from '../coach/coachState';
 import type { DayKey } from '../goalPlan';
 import type { Target } from '../memorization';
 
@@ -94,7 +94,7 @@ export type Move =
   | { kind: 'hypothetical'; values: Partial<Values> }
   | { kind: 'compare'; values: Partial<Values>[] }
   | { kind: 'dissatisfied'; about: 'time' | 'date' | 'plan' }
-  | { kind: 'question' }
+  | { kind: 'question'; topic: CoachTopic }
   | { kind: 'chat' }
   | { kind: 'unclear' };
 
