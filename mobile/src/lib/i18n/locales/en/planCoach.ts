@@ -89,6 +89,18 @@ export const planCoach = {
   ackMinutes: 'Sure, {{minutes}} min a day.',
   alreadySo: "That's already your plan.",
   ackReminders: "I'll remind you at {{times}} on days with words to study.",
+  ackLimit: 'Up to {{limit}} min a day, then.',
+  ackNoLimit: 'No daily limit, then.',
+  limitOverMinutes: "{{minutes}} min is more than that, so I'll choose a time within it.",
+  limitDropped: "That's more than your {{limit}}-minute limit, so I've removed the limit.",
+  paceFaster:
+    "You'd like to finish sooner, so this plan uses the faster pace: {{minutes}} min a day instead of the recommended {{recommended}}.",
+  paceFasterWithinLimit:
+    'The faster pace takes {{faster}} min a day, more than your {{limit}}-minute limit. Within it, {{limit}} min a day gets most words memorized sooner.',
+  paceNotFasterWithinLimit:
+    "The faster pace takes {{faster}} min a day, more than your {{limit}}-minute limit. Within it, more time wouldn't make it meaningfully sooner, so I kept the recommended {{recommended}} min.",
+  paceLimit:
+    "I'd recommend {{recommended}} min a day, but you can do up to {{limit}}, so this plan uses {{limit}} min a day.",
   ackDelegated: 'Leave it to me.',
   ackNoReminders: 'No reminders. You can turn them on later.',
   accepted: "Great, let's go with {{minutes}} min a day!",

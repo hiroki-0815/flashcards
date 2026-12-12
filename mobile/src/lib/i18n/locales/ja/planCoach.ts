@@ -83,6 +83,18 @@ export const planCoach: JapaneseTranslation['planCoach'] = {
   ackMinutes: 'わかりました、1日{{minutes}}分にしますね。',
   alreadySo: 'すでにそのプランになっています。',
   ackReminders: '学習する単語がある日は、{{times}}にお知らせします。',
+  ackLimit: '1日{{limit}}分までですね。',
+  ackNoLimit: '1日の上限はなしですね。',
+  limitOverMinutes: '{{minutes}}分はそれを超えるので、上限の中で時間を決めますね。',
+  limitDropped: '上限の{{limit}}分を超えるので、上限は外しますね。',
+  paceFaster:
+    '早めに進めたいとのことなので、おすすめの{{recommended}}分ではなく、早く進む1日{{minutes}}分のプランにしました。',
+  paceFasterWithinLimit:
+    '早く進むペースは1日{{faster}}分で、上限の{{limit}}分を超えます。上限の中では、1日{{limit}}分にすると多くの単語を早めに覚えられます。',
+  paceNotFasterWithinLimit:
+    '早く進むペースは1日{{faster}}分で、上限の{{limit}}分を超えます。上限の中では時間を増やしても大きくは早まらないので、おすすめの{{recommended}}分のままにしました。',
+  paceLimit:
+    'おすすめは1日{{recommended}}分ですが、上限が{{limit}}分なので、1日{{limit}}分のプランにしました。',
   ackDelegated: 'おまかせください。',
   ackNoReminders: 'リマインダーはなしですね。あとからオンにできます。',
   accepted: 'いいですね！1日{{minutes}}分でいきましょう。',

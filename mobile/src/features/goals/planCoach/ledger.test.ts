@@ -46,9 +46,10 @@ describe('decisions keep their origin apart from their value', () => {
       minutes: null,
       deadline: null,
       reminderTimes: null,
+      limit: null,
       target: 1,
     });
-    for (const slot of ['minutes', 'deadline', 'reminders'] as const) {
+    for (const slot of ['minutes', 'deadline', 'reminders', 'limit'] as const) {
       expect(isOpen(ledger, slot)).toBe(true);
       expect(ledger[slot]).toMatchObject({ origin: 'default', confirmed: false, turn: null });
     }
@@ -293,5 +294,81 @@ describe('preferences', () => {
     const before = fresh();
     const after = applyMoves(before, [pref('wantsToFinishSooner', 'learner')], 2);
     expect(valuesOf(after)).toEqual(valuesOf(before));
+  });
+});
+
+// M4.3 (2026-12-12): an upper limit ("30分まで") is its own decision, apart from an exact time.
+describe('an upper limit on the daily time', () => {
+  const limit = (value: number | null, certainty: 'firm' | 'hedged' = 'firm'): Move => ({
+    kind: 'set',
+    slot: 'limit',
+    value,
+    certainty,
+    origin: 'learner',
+  });
+
+  test('is kept apart from the daily time, with its origin; the time stays open', () => {
+    const ledger = applyMoves(fresh(), [limit(30)], 2);
+    expect(ledger.limit).toEqual({ value: 30, origin: 'learner', confirmed: true, turn: 2 });
+    expect(ledger.minutes.origin).toBe('default');
+    expect(valuesOf(ledger)).toMatchObject({ minutes: null, limit: 30 });
+  });
+
+  test('an exact time within the limit keeps both', () => {
+    const ledger = applyMoves(fresh(), [limit(30), said('minutes', 20)], 2);
+    expect(valuesOf(ledger)).toMatchObject({ minutes: 20, limit: 30 });
+  });
+
+  test('a later exact time above the limit replaces it (the latest word wins)', () => {
+    let ledger = applyMoves(fresh(), [limit(30)], 2);
+    ledger = applyMoves(ledger, [said('minutes', 45)], 3);
+    expect(ledger.minutes).toMatchObject({ value: 45, origin: 'learner' });
+    expect(ledger.limit).toMatchObject({ value: null, origin: 'default' });
+  });
+
+  test('a later limit below the exact time gives the time back to the coach, within the limit', () => {
+    let ledger = applyMoves(fresh(), [said('minutes', 45)], 2);
+    ledger = applyMoves(ledger, [limit(30)], 3);
+    expect(ledger.limit).toMatchObject({ value: 30, origin: 'learner' });
+    expect(ledger.minutes).toMatchObject({ value: null, origin: 'default' });
+  });
+
+  test('a tentative or inferred limit only waits as a suggestion', () => {
+    const hedged = applyMoves(fresh(), [limit(30, 'hedged')], 2);
+    expect(hedged.limit.origin).toBe('default');
+    expect(hedged.suggestions.limit).toMatchObject({ value: 30, confirmed: false });
+    const guessed = applyMoves(
+      fresh(),
+      [{ kind: 'set', slot: 'limit', value: 15, certainty: 'firm', origin: 'inferred' }],
+      2,
+    );
+    expect(guessed.limit.origin).toBe('default');
+  });
+
+  test('leaving everything open to the coach never sets or drops a limit', () => {
+    const none = applyMoves(fresh(), [{ kind: 'delegate', slots: 'open' }], 2);
+    expect(none.limit).toMatchObject({ value: null, origin: 'default' });
+    const kept = applyMoves(fresh(), [limit(30), { kind: 'delegate', slots: 'open' }], 2);
+    expect(kept.limit).toMatchObject({ value: 30, origin: 'learner' });
+    expect(kept.minutes.origin).toBe('delegated');
+  });
+
+  test('clearing the limit: no limit, nobody decided', () => {
+    const ledger = applyMoves(fresh(), [limit(30), { kind: 'clear', slot: 'limit' }], 2);
+    expect(ledger.limit).toMatchObject({ value: null, origin: 'default' });
+  });
+});
+
+describe('changing preferences', () => {
+  test('"no rush" after "finish sooner" (both said): the later one wins', () => {
+    const ledger = applyMoves(
+      fresh(),
+      [
+        { kind: 'preference', preference: 'wantsToFinishSooner', origin: 'learner' },
+        { kind: 'preference', preference: 'prefersOwnPace', origin: 'learner' },
+      ],
+      2,
+    );
+    expect(preferenceKinds(ledger)).toEqual(['prefersOwnPace']);
   });
 });

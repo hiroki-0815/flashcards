@@ -12,6 +12,7 @@ import type { CoachTopic, NotReadReason, Preference } from '../coach/coachState'
 import { isSendFailure } from '../coach/coachState';
 import { daysBetween, type DayKey } from '../goalPlan';
 import { meaningfullyFaster } from '../allWordPlan';
+import { choosePace, saidSooner, type Pace } from './pace';
 import { type DayRange, type Target } from '../memorization';
 import {
   NEAR_SHARE,
@@ -62,6 +63,8 @@ export type Draft = {
   deadline: DayKey | null;
   /** null: not asked yet; []: none. */
   reminderTimes: string[] | null;
+  /** The most minutes a day (M4.3); null: no limit. Not part of the engine's request. */
+  limit: number | null;
   target: Target;
 };
 
@@ -157,7 +160,7 @@ type Then =
   | { kind: 'whatIf'; draft: Draft; resume: Ask; clarify: boolean }
   /** A question about when: the plan's dates again. */
   | { kind: 'finish'; resume: Ask };
-type Change = 'first' | 'minutes' | 'deadline' | 'noDeadline' | 'recommended' | 'back';
+type Change = 'first' | 'minutes' | 'deadline' | 'noDeadline' | 'recommended' | 'back' | 'pace';
 
 export type Pending = {
   /** Plans needed, in order. */
@@ -191,6 +194,12 @@ export type ConversationState = {
   told: string[];
   /** Earlier ledgers, for "go back". */
   past: Ledger[];
+  /**
+   * The pace the coach chose (M4.3, pace.ts) for the decisions in effect (`inputs`): the
+   * engine's result read under the learner's limit and wishes. Never a decision: the ledger
+   * keeps who decided what; a pace for other inputs is ignored.
+   */
+  pace: { inputs: string; pace: Pace } | null;
   nextId: number;
 };
 
@@ -271,6 +280,7 @@ export function initialState(
     failed: [],
     told: [],
     past: [],
+    pace: null,
     nextId: 1,
   };
 }
@@ -287,9 +297,29 @@ export const requestOf = (draft: Draft): PlanRequest | null =>
       }
     : null;
 
+/** What the pace depends on: the request as decided, the limit, a said wish to go faster. */
+const paceInputs = (state: ConversationState) =>
+  JSON.stringify([requestOf(state.draft), state.draft.limit, saidSooner(state.ledger)]);
+
+/** The coach's pace for the decisions in effect, or null (none, or chosen for others). */
+function paceOf(state: ConversationState): Pace | null {
+  return state.pace && state.pace.inputs === paceInputs(state) ? state.pace.pace : null;
+}
+
+/** The daily time the coach chose in place of the engine's (a pace with minutes), or null. */
+const pacedMinutes = (state: ConversationState) =>
+  state.draft.minutes === null ? (paceOf(state)?.minutes ?? null) : null;
+
+/** The request the plan in effect is worked out for: the decisions, at the coach's pace. */
+export function planRequest(state: ConversationState): PlanRequest | null {
+  const request = requestOf(state.draft);
+  const minutes = pacedMinutes(state);
+  return request && minutes !== null ? { ...request, minutes } : request;
+}
+
 /** The plan for the draft as it is now, or null while it is being worked out. */
 export function currentPlan(state: ConversationState): PlanResult | null {
-  const request = requestOf(state.draft);
+  const request = planRequest(state);
   return request ? (state.plans[requestKey(request)] ?? null) : null;
 }
 
@@ -509,7 +539,7 @@ function deadlineLines(result: PlanResult): Line[] {
 }
 
 /** What the plan offers: accept it, or adjust (each only when it can do something). */
-function proposalOptions(result: PlanResult, draft: Draft): ProposalOption[] {
+function proposalOptions(result: PlanResult, draft: Draft, paced: boolean): ProposalOption[] {
   const { plan } = result;
   const check = plan.deadline;
   const options: ProposalOption[] = [
@@ -526,7 +556,7 @@ function proposalOptions(result: PlanResult, draft: Draft): ProposalOption[] {
     options.push({ kind: 'noDeadline' });
     return options;
   }
-  if (draft.minutes !== null && draft.minutes !== plan.recommendedMinutes) {
+  if ((draft.minutes !== null || paced) && plan.minutes !== plan.recommendedMinutes) {
     options.push({ kind: 'recommended', minutes: plan.recommendedMinutes });
   }
   if (plan.minutes > SHORTEST) options.push({ kind: 'lessTime' });
@@ -615,6 +645,7 @@ function learnerSets(values: Partial<Values>, certainty: 'firm' | 'hedged' = 'fi
   if (values.reminders !== undefined) {
     moves.push({ ...base, slot: 'reminders', value: values.reminders });
   }
+  if (values.limit !== undefined) moves.push({ ...base, slot: 'limit', value: values.limit });
   return moves;
 }
 
@@ -652,7 +683,7 @@ function settle(state: ConversationState): ConversationState {
 /** The draft's plan, with options: the proposal (or the plan card once accepted). */
 function offerPlan(state: ConversationState, lead: Line[]): ConversationState {
   const result = currentPlan(state)!;
-  const options = proposalOptions(result, state.draft);
+  const options = proposalOptions(result, state.draft, pacedMinutes(state) !== null);
   // A deadline that isn't likely gets its alternatives, even after the plan was accepted.
   const needsChoice =
     result.plan.deadline?.estimable === true && result.plan.deadline.likelihood !== 'likely';
@@ -668,36 +699,91 @@ function once(state: ConversationState, note: string, line: Line): [Conversation
   return [{ ...state, told: [...state.told, note] }, [line]];
 }
 
+/**
+ * Before a plan is offered (M4.3): the coach's pace for the decisions in effect (pace.ts), from
+ * the engine's plan for the request as decided. Plans it needs first (the request as decided, a
+ * plan at the learner's limit, the plan at the chosen pace) are worked out, then this runs again.
+ */
+function withPace(
+  state: ConversationState,
+  pending: Pending,
+): { state: ConversationState; wait: boolean } {
+  if (state.draft.minutes !== null) return { state, wait: false };
+  const base = requestOf(state.draft)!;
+  const again = (next: ConversationState, request: PlanRequest) => ({
+    state: workOut(next, [request], null, pending.then, pending.working),
+    wait: true,
+  });
+  const result = state.plans[requestKey(base)];
+  if (!result) return again(state, base);
+  const at = (minutes: number) => state.plans[requestKey({ ...base, minutes })]?.plan ?? null;
+  const step = choosePace(state.today, state.ledger, result.plan, at);
+  if (step.kind === 'check') return again(state, { ...base, minutes: step.minutes });
+  const next: ConversationState = {
+    ...state,
+    pace: step.kind === 'pace' ? { inputs: paceInputs(state), pace: step.pace } : null,
+  };
+  const request = planRequest(next)!;
+  return requestKey(request) in next.plans ? { state: next, wait: false } : again(next, request);
+}
+
+/** Why the coach planned at its pace, in words (nothing when it is the engine's own choice). */
+function paceLines(pace: Pace | null): Line[] {
+  if (!pace) return [];
+  const { recommended } = pace;
+  const faster = pace.faster ?? 0;
+  const limit = pace.limit ?? 0;
+  switch (pace.reason) {
+    case 'faster':
+      return [{ key: 'paceFaster', params: { minutes: faster, recommended } }];
+    case 'fasterWithinLimit':
+      return [{ key: 'paceFasterWithinLimit', params: { faster, limit } }];
+    case 'notFasterWithinLimit':
+      return [{ key: 'paceNotFasterWithinLimit', params: { faster, limit, recommended } }];
+    case 'limit':
+      return [{ key: 'paceLimit', params: { recommended, limit } }];
+  }
+}
+
+/** A new plan, offered: its lines, why the coach chose its pace, and the options. */
+function offerPlanned(
+  state: ConversationState,
+  then: Extract<Then, { kind: 'plan' }>,
+): ConversationState {
+  const plan = currentPlan(state)!;
+  const chosen = state.draft.minutes !== null || pacedMinutes(state) !== null;
+  let lines: Line[];
+  if (state.draft.deadline) {
+    lines = deadlineLines(plan);
+  } else if (
+    then.change === 'minutes' &&
+    !plan.plan.allWords &&
+    then.previous?.plan.reached &&
+    plan.plan.reached
+  ) {
+    // Less (or more) time, the same words: how far the date moves.
+    lines = [...whenLines(plan.plan.reached), ...moveLines(then.previous, plan)];
+  } else lines = planLines(state, plan, chosen);
+  let next = state;
+  if (
+    plan.confidence === 'provisional' &&
+    plan.plan.recommendation !== 'usualLearner' &&
+    plan.plan.allWords?.basis !== 'typical'
+  ) {
+    const [after, note] = once(state, 'provisional', { key: 'provisional' });
+    next = after;
+    lines = [...lines, ...note];
+  }
+  return offerPlan(next, [...paceLines(paceOf(state)), ...lines]);
+}
+
 function resolve(state: ConversationState, pending: Pending): ConversationState {
   const { then } = pending;
   const result = currentPlan(state);
   switch (then.kind) {
     case 'plan': {
-      const plan = result!;
-      const chosen = state.draft.minutes !== null;
-      let lines: Line[];
-      if (state.draft.deadline) {
-        lines = deadlineLines(plan);
-      } else if (
-        then.change === 'minutes' &&
-        !plan.plan.allWords &&
-        then.previous?.plan.reached &&
-        plan.plan.reached
-      ) {
-        // Less (or more) time, the same words: how far the date moves.
-        lines = [...whenLines(plan.plan.reached), ...moveLines(then.previous, plan)];
-      } else lines = planLines(state, plan, chosen);
-      let next = state;
-      if (
-        plan.confidence === 'provisional' &&
-        plan.plan.recommendation !== 'usualLearner' &&
-        plan.plan.allWords?.basis !== 'typical'
-      ) {
-        const [after, note] = once(state, 'provisional', { key: 'provisional' });
-        next = after;
-        lines = [...lines, ...note];
-      }
-      return offerPlan(next, lines);
+      const paced = withPace(state, pending);
+      return paced.wait ? paced.state : offerPlanned(paced.state, then);
     }
     case 'times': {
       const plan = result!;
@@ -844,7 +930,7 @@ function change(
   const previous = currentPlan(state);
   const { draft } = decided;
   const moved: ConversationState = { ...decided, past: [...state.past, state.ledger] };
-  const acknowledged = say(moved, ack, null);
+  const acknowledged = say(moved, [...ack, ...limitLines(state.draft, draft)], null);
   const request = requestOf(draft)!;
   const working: Line =
     kind === 'deadline'
@@ -857,9 +943,41 @@ function change(
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * A limit set, taken back or replaced (M4.3), in words: a limit never changes or goes without
+ * the coach saying so.
+ */
+function limitLines(before: Draft, after: Draft): Line[] {
+  if (after.limit === before.limit) return [];
+  if (after.limit !== null) {
+    const lines: Line[] = [{ key: 'ackLimit', params: { limit: after.limit } }];
+    if (before.minutes !== null && after.minutes === null && before.minutes > after.limit) {
+      lines.push({
+        key: 'limitOverMinutes',
+        params: { minutes: before.minutes, limit: after.limit },
+      });
+    }
+    return lines;
+  }
+  if (before.limit !== null && after.minutes !== null && after.minutes > before.limit) {
+    return [{ key: 'limitDropped', params: { limit: before.limit } }];
+  }
+  return [{ key: 'ackNoLimit' }];
+}
+
 /** What the coach says on a change, before the plan is worked out (the learner knows it heard). */
 function ackOf(state: ConversationState, draft: Draft): { kind: Change; lines: Line[] } {
   const before = state.draft;
+  // The time went back to the coach because of a lower limit: the limit's lines say it.
+  if (
+    draft.minutes === null &&
+    before.minutes !== null &&
+    draft.limit !== null &&
+    before.minutes > draft.limit &&
+    draft.deadline === before.deadline
+  ) {
+    return { kind: 'pace', lines: [] };
+  }
   const words = state.selection?.words ?? 0;
   if (draft.deadline !== before.deadline) {
     return draft.deadline
@@ -955,7 +1073,7 @@ function listTimes(
     direction === 'more' &&
     !(plan.plan.recommendation === 'efficient' && plan.plan.moreTimeHelps)
   ) {
-    const request = requestOf(said.draft)!;
+    const request = planRequest(said)!;
     if (plan.plan.recommendation !== 'efficient') {
       return offerPlan(said, [...replyLines(notes), { key: 'soonerUnknown' }]);
     }
@@ -964,7 +1082,7 @@ function listTimes(
   const withReply = notes.reply ? say(said, replyLines(notes), null) : said;
   return workOut(
     withReply,
-    [requestOf(said.draft)!, ...timeRequests(said, direction, chosen)],
+    [planRequest(said)!, ...timeRequests(said, direction, chosen)],
     null,
     { kind: 'times', direction, ...(chosen ? { minutes: chosen } : {}) },
     { key: 'workingTimes' },
@@ -1091,6 +1209,14 @@ function understood(
         : [],
     );
     return change(base, decided, kind, [...replyLines(notes), ...lines, ...answers]);
+  }
+  // A limit or a said wish to go faster: the plan is worked out again at the coach's pace.
+  const limitChanged = decided.draft.limit !== base.draft.limit;
+  if (limitChanged || saidSooner(decided.ledger) !== saidSooner(base.ledger)) {
+    return change(base, decided, 'pace', [
+      ...replyLines(notes),
+      ...(limitChanged ? [] : [{ key: 'noted' }]),
+    ]);
   }
   const times = decided.draft.reminderTimes;
   if (times && JSON.stringify(times) !== JSON.stringify(base.draft.reminderTimes)) {
@@ -1247,6 +1373,11 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
     case 'recommended': {
       const said = heard(state, typedOr(event.text, { kind: 'choice', choice: 'recommended' }));
       // Typed ("you decide"): delegated; tapped ("Your recommendation"): the coach's, taken.
+      const recommended = currentPlan(state)?.plan.recommendedMinutes;
+      // Tapped while the coach plans at another pace (M4.3): the learner picks that time.
+      if (!event.text && pacedMinutes(state) !== null && recommended !== undefined) {
+        return applyDraft(said, learnerSets({ minutes: recommended }), notes);
+      }
       const move: Move = event.text
         ? { kind: 'delegate', slots: ['minutes'] }
         : { kind: 'takeRecommendation', slot: 'minutes' };
@@ -1259,7 +1390,9 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
       const plan = currentPlan(state);
       // The recommended time tapped while following the recommendation: still the coach's.
       const move: Move =
-        state.draft.minutes === null && plan?.plan.recommendedMinutes === event.minutes
+        state.draft.minutes === null &&
+        pacedMinutes(state) === null &&
+        plan?.plan.recommendedMinutes === event.minutes
           ? { kind: 'takeRecommendation', slot: 'minutes' }
           : learnerSets({ minutes: event.minutes })[0];
       return applyDraft(said, [move], notes);

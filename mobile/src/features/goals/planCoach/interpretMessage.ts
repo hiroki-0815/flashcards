@@ -90,9 +90,11 @@ export function messageRequest(input: MessageInput) {
     by: d.origin,
     confirmed: d.confirmed,
   });
-  const suggestions: { minutes?: number | null; deadline?: DayKey | null } = {};
+  const suggestions: { minutes?: number | null; deadline?: DayKey | null; limit?: number | null } =
+    {};
   if (ledger.suggestions.minutes) suggestions.minutes = ledger.suggestions.minutes.value;
   if (ledger.suggestions.deadline) suggestions.deadline = ledger.suggestions.deadline.value;
+  if (ledger.suggestions.limit) suggestions.limit = ledger.suggestions.limit.value;
   return {
     version: 6,
     language: input.language,
@@ -104,6 +106,7 @@ export function messageRequest(input: MessageInput) {
       minutes: decision(ledger.minutes),
       deadline: decision(ledger.deadline),
       reminders: decision(ledger.reminders),
+      limit: decision(ledger.limit),
       suggestions,
       preferences: ledger.preferences.map((p) => ({ kind: p.kind, by: p.origin })),
     },
@@ -118,7 +121,7 @@ export function messageRequest(input: MessageInput) {
 // ---- The answer, checked again --------------------------------------------------------------
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/u;
-const SLOT_NAMES: readonly Slot[] = ['minutes', 'deadline', 'reminders'];
+const SLOT_NAMES: readonly Slot[] = ['minutes', 'deadline', 'reminders', 'limit'];
 
 const isMinutes = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 240;
@@ -171,7 +174,7 @@ function checkedMove(raw: Raw, today: DayKey, shown: readonly ShownOption[]): Un
       if (!slot) return null;
       const { value } = raw;
       const ok =
-        slot === 'minutes'
+        slot === 'minutes' || slot === 'limit'
           ? isMinutes(value)
           : slot === 'deadline'
             ? isDeadline(value, today)
@@ -185,7 +188,10 @@ function checkedMove(raw: Raw, today: DayKey, shown: readonly ShownOption[]): Un
     case 'delegate':
       if (raw.slots === 'open') return { kind: 'delegate', slots: 'open' };
       if (Array.isArray(raw.slots)) {
-        const slots = SLOT_NAMES.filter((s) => (raw.slots as unknown[]).includes(s));
+        // A limit is the learner's own: never left to the coach.
+        const slots = SLOT_NAMES.filter(
+          (s) => s !== 'limit' && (raw.slots as unknown[]).includes(s),
+        );
         return slots.length > 0 ? { kind: 'delegate', slots } : null;
       }
       return null;

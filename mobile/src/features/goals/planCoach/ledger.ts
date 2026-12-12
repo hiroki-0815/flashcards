@@ -41,9 +41,16 @@ export type Values = {
   deadline: DayKey | null;
   /** null: not decided yet; []: no reminders. */
   reminders: string[] | null;
+  /**
+   * The most minutes a day the learner can study (M4.3, "30分まで"); null: no limit. Apart from
+   * `minutes`, an exact time: the coach chooses the time within it.
+   */
+  limit: number | null;
 };
 export type Slot = keyof Values;
-export const SLOTS: readonly Slot[] = ['minutes', 'deadline', 'reminders'];
+export const SLOTS: readonly Slot[] = ['minutes', 'deadline', 'reminders', 'limit'];
+/** The slots a plan needs (left to the coach by "you decide the rest"); a limit is not one. */
+const PLAN_SLOTS: readonly Slot[] = ['minutes', 'deadline', 'reminders'];
 
 export type PreferenceNote = {
   kind: Preference;
@@ -57,6 +64,7 @@ export type Ledger = {
   minutes: Decision<Values['minutes']>;
   deadline: Decision<Values['deadline']>;
   reminders: Decision<Values['reminders']>;
+  limit: Decision<Values['limit']>;
   target: Target;
   /** Values waiting for the learner's yes (hedged, inferred, previewed): not in the plan. */
   suggestions: { [S in Slot]?: Decision<Values[S]> };
@@ -105,9 +113,9 @@ const undecided = <V>(value: V): Decision<V> => ({
   turn: null,
 });
 
-const DEFAULTS: Values = { minutes: null, deadline: null, reminders: null };
+const DEFAULTS: Values = { minutes: null, deadline: null, reminders: null, limit: null };
 /** What a delegated slot means: the engine's time, no deadline (own pace), no reminders. */
-const DELEGATED: Values = { minutes: null, deadline: null, reminders: [] };
+const DELEGATED: Values = { minutes: null, deadline: null, reminders: [], limit: null };
 
 export function emptyLedger(target: Target): Ledger {
   return {
@@ -115,6 +123,7 @@ export function emptyLedger(target: Target): Ledger {
     minutes: undecided(DEFAULTS.minutes),
     deadline: undecided(DEFAULTS.deadline),
     reminders: undecided(DEFAULTS.reminders),
+    limit: undecided(DEFAULTS.limit),
     target,
     suggestions: {},
     preferences: [],
@@ -122,7 +131,10 @@ export function emptyLedger(target: Target): Ledger {
 }
 
 /** Preferences that can't both hold: the later learner statement wins. */
-const CONFLICTS: readonly [Preference, Preference][] = [['prefersOwnPace', 'prefersDeadline']];
+const CONFLICTS: readonly [Preference, Preference][] = [
+  ['prefersOwnPace', 'prefersDeadline'],
+  ['prefersOwnPace', 'wantsToFinishSooner'],
+];
 const conflicting = (a: Preference, b: Preference) =>
   CONFLICTS.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
@@ -131,7 +143,20 @@ export const isOpen = (ledger: Ledger, slot: Slot) => ledger[slot].origin === 'd
 
 function withDecision<S extends Slot>(ledger: Ledger, slot: S, decision: Decision<Values[S]>) {
   const { [slot]: _dropped, ...suggestions } = ledger.suggestions;
-  return { ...ledger, [slot]: decision, suggestions } as Ledger;
+  return reconciled({ ...ledger, [slot]: decision, suggestions } as Ledger, slot);
+}
+
+/**
+ * An exact time and a limit that contradict each other: the one just decided (`slot`) is the
+ * learner's latest word, so it stands and the other goes back to nobody's. A time above the
+ * limit drops the limit; a limit below the time leaves the time to the coach, within it.
+ */
+function reconciled(ledger: Ledger, slot: Slot): Ledger {
+  const { minutes, limit } = ledger;
+  if (minutes.value === null || limit.value === null || minutes.value <= limit.value) return ledger;
+  if (slot === 'minutes') return { ...ledger, limit: undecided(DEFAULTS.limit) };
+  if (slot === 'limit') return { ...ledger, minutes: undecided(DEFAULTS.minutes) };
+  return ledger;
 }
 
 function withSuggestion<S extends Slot>(ledger: Ledger, slot: S, decision: Decision<Values[S]>) {
@@ -171,7 +196,8 @@ function applyMove(ledger: Ledger, move: Move, turn: number | null): Ledger {
     case 'clear':
       return withDecision(ledger, move.slot, undecided(DEFAULTS[move.slot]));
     case 'delegate': {
-      const slots = move.slots === 'open' ? SLOTS.filter((s) => isOpen(ledger, s)) : move.slots;
+      const slots =
+        move.slots === 'open' ? PLAN_SLOTS.filter((s) => isOpen(ledger, s)) : move.slots;
       return slots.reduce(
         (next, slot) =>
           withDecision(next, slot, {
@@ -232,6 +258,7 @@ export function valuesOf(ledger: Ledger) {
     minutes: ledger.minutes.value,
     deadline: ledger.deadline.value,
     reminderTimes: ledger.reminders.value,
+    limit: ledger.limit.value,
     target: ledger.target,
   };
 }

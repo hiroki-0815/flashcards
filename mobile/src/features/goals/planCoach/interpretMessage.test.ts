@@ -96,6 +96,20 @@ describe('the request', () => {
     ]);
   });
 
+  test('the limit is sent with who decided it, and a suggested limit as a suggestion', () => {
+    const ledger = applyMoves(
+      input().ledger,
+      [
+        { kind: 'set', slot: 'limit', value: 30, certainty: 'firm', origin: 'learner' },
+        { kind: 'set', slot: 'limit', value: 20, certainty: 'hedged', origin: 'learner' },
+      ],
+      4,
+    );
+    const request = messageRequest(input({ ledger }));
+    expect(request.ledger.limit).toEqual({ value: 30, by: 'learner', confirmed: true });
+    expect(request.ledger.suggestions).toEqual({ limit: 20 });
+  });
+
   test('a waiting suggestion is sent as such; at most 12 turns of history', () => {
     const ledger = applyMoves(
       input().ledger,
@@ -239,6 +253,31 @@ describe('the answer, checked again on the phone', () => {
     );
     expect(result).toMatchObject({ moves: [{ kind: 'set', value: 10 }] });
     expect('moves' in result && result.moves).toHaveLength(1);
+  });
+
+  // M4.3 (2026-12-12): an upper limit, apart from an exact time.
+  test('a limit is read as one, in range; it can be cleared but never delegated', () => {
+    expect(
+      checkedAnswer(
+        answer([
+          { type: 'set', slot: 'limit', value: 20, certainty: 'firm' },
+          { type: 'clear', slot: 'limit' },
+        ]),
+        TODAY,
+      ),
+    ).toEqual({ moves: [{ kind: 'clear', slot: 'limit' }], reply: null });
+    expect(
+      checkedAnswer(answer([{ type: 'set', slot: 'limit', value: 0, certainty: 'firm' }]), TODAY),
+    ).toEqual({ notRead: 'unclear' });
+    expect(
+      checkedAnswer(answer([{ type: 'set', slot: 'limit', value: 20, certainty: 'firm' }]), TODAY),
+    ).toEqual({
+      moves: [{ kind: 'set', slot: 'limit', value: 20, certainty: 'firm', origin: 'learner' }],
+      reply: null,
+    });
+    expect(checkedAnswer(answer([{ type: 'delegate', slots: ['limit'] }]), TODAY)).toEqual({
+      notRead: 'unclear',
+    });
   });
 
   test('anything but "firm" is hedged: a value is never applied on a doubtful answer', () => {

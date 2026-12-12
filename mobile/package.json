@@ -64,6 +64,7 @@
     "db:generate": "drizzle-kit generate",
     "test": "jest",
     "test:watch": "jest --watch",
+    "eval:live": "LIVE=1 jest src/features/goals/planCoach/interpretGoal.live.test.ts --runInBand",
     "expo-doctor": "pnpm dlx expo-doctor@latest"
   },
   "private": true,

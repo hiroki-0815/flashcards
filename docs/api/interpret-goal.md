@@ -212,6 +212,7 @@ moves, and the planning engine works out the plan.
     "minutes": { "value": 15, "by": "learner", "confirmed": true },
     "deadline": { "value": null, "by": "default", "confirmed": false },
     "reminders": { "value": [], "by": "delegated", "confirmed": true },
+    "limit": { "value": 30, "by": "learner", "confirmed": true },
     "suggestions": { "deadline": "2027-01-10" },
     "preferences": [{ "kind": "prefersOwnPace", "by": "learner" }]
   },
@@ -225,7 +226,9 @@ moves, and the planning engine works out the plan.
   `deadline`, `reminders`, `whatIf` (a preview waiting for "Change it"), `card` or `other`.
 - `ledger`: each value with `by` (`learner`, `delegated`, `inferred`, `coach`, `default`) and
   whether it was confirmed; `suggestions` wait for a yes; `preferences` with `by` (`learner`:
-  said so; `inferred`). No ids and no folder names: `foldersChosen` only.
+  said so; `inferred`). `limit` (added 2026-12-12, M4.3): the most minutes a day, `null` for
+  none; a suggested limit may wait in `suggestions.limit`. No ids and no folder names:
+  `foldersChosen` only.
 - `shown`: the daily times listed on screen as options, in order, with the app's ids (at most 8).
 - `history`: at most 12 recent turns, 600 characters each; `text`: 1–500 characters.
 - The request is strict: unknown fields are rejected (`request/invalid`).
@@ -253,10 +256,10 @@ usable move changes nothing).
 
 | `type` | Meaning |
 |---|---|
-| `set` | `slot` (`minutes` 1–240, `deadline` a day from today to a year ahead or `null` for none, `reminders` up to 3 `HH:MM` times, sorted, each once) and `value`. `certainty: "firm"` only when the learner gave the value plainly **and** Gemini's evidence (the learner's own words) is found in the learner's messages (this one or earlier; not the coach's), and for a daily time or reminder times the number they wrote **is** the value: the minutes, or whole or half hours ("1時間半" = 90); each reminder's hour on a 12- or 24-hour clock ("夜9時" = 21:00). Otherwise `hedged`: number words and kanji numerals can't be checked until M4.6, so such values are only suggested. A hedged value is never applied: the app previews it and asks. The evidence itself is never returned. |
+| `set` | `slot` (`minutes` 1–240, `limit` 1–240 (the most minutes a day: "30分まで", "no more than 20"; an exact time is `minutes`; "30分は無理" alone is `dissatisfied`, not a limit), `deadline` a day from today to a year ahead or `null` for none, `reminders` up to 3 `HH:MM` times, sorted, each once) and `value`. `certainty: "firm"` only when the learner gave the value plainly **and** Gemini's evidence (the learner's own words) is found in the learner's messages (this one or earlier; not the coach's), and for a daily time, a limit or reminder times the number they wrote **is** the value: the minutes, or whole or half hours ("1時間半" = 90); each reminder's hour on a 12- or 24-hour clock ("夜9時" = 21:00). Otherwise `hedged`: number words and kanji numerals can't be checked until M4.6, so such values are only suggested. A hedged value is never applied: the app previews it and asks. The evidence itself is never returned. |
 | `pick` | `option`: the id of one of the `shown` options ("the shortest one", "二つ目"); an id that wasn't sent is dropped. The app takes the value from its own option, as the learner's. |
 | `clear` | The learner takes a value back. |
-| `delegate` | `slots`: a list, or `"open"` (every slot nobody decided). Delegating what is open keeps the learner's own values. |
+| `delegate` | `slots`: a list, or `"open"` (every slot nobody decided). Delegating what is open keeps the learner's own values. A limit is never delegated (dropped) and is not part of `"open"`. |
 | `preference` | `preference` from the known list; `by: "learner"` only with evidence in the learner's words, else `inferred` (never replaces a stated one). |
 | `hypothetical` | `values` (`minutes` and/or `deadline`): what if; previewed, never applied. |
 | `compare` | `options`: 2–3 sets of values compared; nothing changes. |

@@ -26,6 +26,7 @@ const request = (overrides: Record<string, unknown> = {}) => ({
     minutes: undecided,
     deadline: undecided,
     reminders: undecided,
+    limit: undecided,
     suggestions: {},
     preferences: [],
   },
@@ -418,6 +419,43 @@ Deno.test('reminder times are firm only when each hour was written', async () =>
     );
     assertEquals(result.moves[0]?.type === 'set' && result.moves[0].certainty, certainty, evidence);
   }
+});
+
+// M4.3 (2026-12-12): an upper limit is its own slot, apart from an exact time.
+Deno.test('an upper limit: a set of "limit", firm only with the number they wrote', async () => {
+  const firm = await run(
+    answer([move({ type: 'set', slot: 'limit', minutes: 20, evidence: '20分まで' })]),
+    request({ text: '1日20分までならできます' }),
+  );
+  assertEquals(firm.moves, [{ type: 'set', slot: 'limit', value: 20, certainty: 'firm' }]);
+  const unwritten = await run(
+    answer([move({ type: 'set', slot: 'limit', minutes: 20, evidence: 'あまり長くは無理' })]),
+    request({ text: 'あまり長くは無理' }),
+  );
+  assertEquals(unwritten.moves[0], { type: 'set', slot: 'limit', value: 20, certainty: 'hedged' });
+});
+
+Deno.test('a limit can be cleared, never delegated, and is not a what-if value', async () => {
+  const cleared = await run(answer([move({ type: 'clear', slot: 'limit' })]));
+  assertEquals(cleared.moves, [{ type: 'clear', slot: 'limit' }]);
+  const delegated = await run(answer([move({ type: 'delegate', slot: 'limit' })]));
+  assertEquals(delegated.moves, [{ type: 'unclear' }]);
+  const whatIf = await run(answer([move({ type: 'hypothetical', slot: 'limit', minutes: 20 })]));
+  assertEquals(whatIf.moves, [{ type: 'unclear' }]);
+});
+
+Deno.test('the ledger sent may hold a limit and a suggested limit', async () => {
+  const ledger = {
+    foldersChosen: true,
+    minutes: undecided,
+    deadline: undecided,
+    reminders: undecided,
+    limit: { value: 30, by: 'learner', confirmed: true },
+    suggestions: { limit: 20 },
+    preferences: [],
+  };
+  const result = await run(answer([move({ type: 'chat' })]), request({ ledger }));
+  assertEquals(result.moves, [{ type: 'chat' }]);
 });
 
 Deno.test('an answer of the wrong shape is ai/failed', async () => {

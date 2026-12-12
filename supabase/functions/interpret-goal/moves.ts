@@ -39,7 +39,7 @@ export const MOVE_TYPES = [
   'chat',
   'unclear',
 ] as const;
-const SLOTS = ['minutes', 'deadline', 'reminders'] as const;
+const SLOTS = ['minutes', 'deadline', 'reminders', 'limit'] as const;
 type Slot = (typeof SLOTS)[number];
 const ORIGINS = ['learner', 'delegated', 'inferred', 'coach', 'default'] as const;
 /** What the coach's latest message waits for. */
@@ -68,9 +68,15 @@ export const MovesRequestSchema = z
         minutes: decision(Minutes),
         deadline: decision(Day),
         reminders: decision(Times),
+        /** The most minutes a day (M4.3); null: none. */
+        limit: decision(Minutes),
         /** Values waiting for the learner's yes (a what-if, a hedged value). */
         suggestions: z
-          .object({ minutes: Minutes.nullable().optional(), deadline: Day.nullable().optional() })
+          .object({
+            minutes: Minutes.nullable().optional(),
+            deadline: Day.nullable().optional(),
+            limit: Minutes.nullable().optional(),
+          })
           .strict(),
         preferences: z
           .array(z.object({ kind: z.enum(PREFERENCES), by: z.enum(['learner', 'inferred']) }).strict())
@@ -191,8 +197,9 @@ export function buildMovesPrompt(input: MovesRequest): { system: string; prompt:
     '"ledger" holds every value so far with who decided it ("by": learner, delegated = left to the coach, inferred, coach = the coach\'s recommendation taken, default = nobody yet) and whether the learner confirmed it; "suggestions" are values waiting for their yes. "open" is what the coach\'s latest message waits for. "history" is the recent conversation, oldest first.',
     'Your job: read what the learner MEANS in the context of the whole conversation, not set phrases, and list what they did as "moves", in the order they said them. One message can hold several moves.',
     'Move types:',
-    '- "set": they want the plan changed to a value: "slot" minutes/deadline/reminders with the value (deadline "none" = no deadline; reminderTimes [] = no reminders). A correction in the same message is a second "set" ("15分、いや20分" = set 15, set 20). A negation sets the opposite ("いや、期限はなしで" = deadline none). "certainty": "hedged" if they sound unsure ("20ぐらいかな", "maybe 10?"), else "firm". "evidence": their exact words that give the value, copied from this message or an earlier one of theirs ("" if they did not say it).',
+    '- "set": they want the plan changed to a value: "slot" minutes/deadline/reminders (or "limit", below) with the value (deadline "none" = no deadline; reminderTimes [] = no reminders). A correction in the same message is a second "set" ("15分、いや20分" = set 15, set 20). A negation sets the opposite ("いや、期限はなしで" = deadline none). "certainty": "hedged" if they sound unsure ("20ぐらいかな", "maybe 10?"), else "firm". "evidence": their exact words that give the value, copied from this message or an earlier one of theirs ("" if they did not say it).',
     '- "pick": they choose one of the "shown" options ("the shortest one", "二つ目", "that one", "10分のにする"): "option" is its id. Choosing a specific option is never a delegation.',
+    '- "set" with slot "limit": the MOST minutes a day they can or want to spend ("30分まで", "no more than 20 minutes", "20分以上は無理", "I have 15 minutes at most"), with "minutes" and evidence like any set. A limit is not an exact time: "20分で" is minutes, "20分まで" is a limit. Saying a time is too much without naming the most they can do ("30分は無理") is "dissatisfied", not a limit.',
     '- "clear": they take a value back without giving a new one ("let\'s not fix the time after all").',
     '- "delegate": they leave a decision to the coach ("おまかせ", "you decide", "I don\'t know, whatever you think"): "slot" is that slot, or "open" when they leave everything still undecided to the coach. "open" never replaces values they gave; only a delegation of a specific slot does, and only when they clearly ask to.',
     '- "preference": something about how they want to study that is not a value: "preference" from the list; "by" "stated" if they said it (evidence = their words), "inferred" if you read it from context ("I\'m always exhausted after work" suggests short sessions).',
@@ -232,7 +239,7 @@ const numbersIn = (words: string) => [...words.matchAll(/\d+/gu)].map((m) => Num
  */
 function written(words: string, slot: Slot, value: unknown): boolean {
   const numbers = numbersIn(words);
-  if (slot === 'minutes') {
+  if (slot === 'minutes' || slot === 'limit') {
     const minutes = value as number;
     return numbers.some((n) => n === minutes || n * 60 === minutes || n * 60 + 30 === minutes);
   }
@@ -259,7 +266,7 @@ const slotOf = (slot: string): Slot | null => SLOTS.find((s) => s === slot) ?? n
 
 /** The value a move gives for its slot, checked; undefined: none or invalid. */
 function valueOf(m: { minutes: number; deadline: string; reminderTimes: string[] }, slot: Slot, input: MovesRequest) {
-  if (slot === 'minutes') {
+  if (slot === 'minutes' || slot === 'limit') {
     return Number.isInteger(m.minutes) && m.minutes >= 1 && m.minutes <= 240 ? m.minutes : undefined;
   }
   if (slot === 'deadline') {
@@ -293,7 +300,8 @@ function checkMove(m: GeminiMoveT, input: MovesRequest): CheckedMove | null {
       return slot ? { type: 'clear', slot } : null;
     case 'delegate':
       if (m.slot === 'open') return { type: 'delegate', slots: 'open' };
-      return slot ? { type: 'delegate', slots: [slot] } : null;
+      // A limit is the learner's own; there is nothing to leave to the coach.
+      return slot && slot !== 'limit' ? { type: 'delegate', slots: [slot] } : null;
     case 'preference': {
       const preference = PREFERENCES.find((p) => p === m.preference);
       if (!preference) return null;
@@ -301,7 +309,7 @@ function checkMove(m: GeminiMoveT, input: MovesRequest): CheckedMove | null {
       return { type: 'preference', preference, by: stated ? 'learner' : 'inferred' };
     }
     case 'hypothetical': {
-      if (!slot || slot === 'reminders') return null;
+      if (slot !== 'minutes' && slot !== 'deadline') return null;
       const value = valueOf(m, slot, input);
       return value === undefined ? null : { type: 'hypothetical', values: { [slot]: value } };
     }
