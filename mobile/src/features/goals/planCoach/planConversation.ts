@@ -29,6 +29,7 @@ import {
   isOpen,
   previewValues,
   valuesOf,
+  type Decision,
   type Ledger,
   type Move,
   type Values,
@@ -200,6 +201,11 @@ export type ConversationState = {
    * keeps who decided what; a pace for other inputs is ignored.
    */
   pace: { inputs: string; pace: Pace } | null;
+  /**
+   * M4.4: the typed turn whose answer the AI may put in words (explain-plan), with what was
+   * understood; null otherwise. Kept while the plans are worked out; any other event ends it.
+   */
+  voice: { turn: number; text: string; moves: Understood[] } | null;
   nextId: number;
 };
 
@@ -248,7 +254,9 @@ export type Event =
   | { type: 'notUnderstood'; text: string | null; reason: NotReadReason }
   | { type: 'confirmed'; today: { newWords: number; reviews: number; minutes: number } }
   /** A typed message as the AI understood it (v6, M4.2): its moves, in the learner's order. */
-  | { type: 'understood'; text: string; moves: Understood[] };
+  | { type: 'understood'; text: string; moves: Understood[] }
+  /** M4.4: the AI's opening words for a coach entry (null: none usable; the templates stay). */
+  | { type: 'voiced'; entryId: number; text: string | null };
 
 /**
  * What a typed message did (interpret-goal v6, checked on the server and again on the phone):
@@ -281,6 +289,7 @@ export function initialState(
     told: [],
     past: [],
     pace: null,
+    voice: null,
     nextId: 1,
   };
 }
@@ -347,6 +356,134 @@ export function nextWork(
 }
 
 /** The goal to save: only once the plan for the draft is known. */
+// ---- Voicing a turn (M4.4) -------------------------------------------------------------------
+//
+// After a typed message, the coach's answer may open with the AI's reaction (explain-plan): one
+// sentence showing it understood the learner's situation (circumstances, wishes, worries,
+// changes of mind). It names no number and states no decision: the app's own lines that follow
+// say what changed, the decision and its reason, the dates, the options and the question. A
+// second call is made only when the turn is about more than a value: a choice the coach made
+// for the learner's wish or limit, or a reaction the AI already judged needed, next to a plan.
+
+/**
+ * Lines the AI's words replace: only a first reaction and a plain "Got it.". Every
+ * acknowledgement of a value, every decision and its reason stay the app's own (live
+ * evaluation 2026-12-12: the AI's own reasons were sometimes wrong).
+ */
+const SPOKEN: ReadonlySet<string> = new Set(['aiReply', 'noted']);
+/** Lines that say there is something to explain (more than an acknowledgement). */
+const WORTH_VOICING: ReadonlySet<string> = new Set([
+  'aiReply',
+  'shortAlready',
+  'limitOverMinutes',
+  'limitDropped',
+  'paceFaster',
+  'paceFasterWithinLimit',
+  'paceNotFasterWithinLimit',
+  'paceLimit',
+]);
+const VOICED_ASKS: ReadonlySet<Ask['kind']> = new Set(['proposal', 'whatIf', 'times', 'card']);
+
+/** The coach entry the AI may voice now, or null. */
+function voiceTarget(state: ConversationState): Extract<Entry, { from: 'coach' }> | null {
+  if (!state.voice || state.pending) return null;
+  const entry = state.entries[state.entries.length - 1];
+  if (entry?.from !== 'coach' || entry.id < state.voice.turn || !entry.ask) return null;
+  if (!VOICED_ASKS.has(entry.ask.kind)) return null;
+  if (!entry.lines.some((l) => WORTH_VOICING.has(l.key))) return null;
+  return voicedPlan(state, entry) ? entry : null;
+}
+
+/** The plan the entry is about: a what-if's preview, else the plan in effect. */
+function voicedPlan(
+  state: ConversationState,
+  entry: Extract<Entry, { from: 'coach' }>,
+): PlanResult | null {
+  if (entry.ask?.kind === 'whatIf') {
+    const request = requestOf(entry.ask.draft);
+    return request ? (state.plans[requestKey(request)] ?? null) : null;
+  }
+  return currentPlan(state);
+}
+
+export type VoiceRequest = {
+  entryId: number;
+  /** The learner's message. */
+  text: string;
+  understood: Understood[];
+  preferences: { kind: Preference; by: 'learner' | 'inferred' }[];
+  plan: {
+    timeBy: Decision<unknown>['origin'];
+    recommendation: MemorizationPlan['recommendation'];
+    pace: Pace['reason'] | null;
+    provisional: boolean;
+    moreTimeHelps: boolean;
+    changed: boolean;
+    deadline: {
+      likelihood: 'likely' | 'possible' | 'unlikely' | 'unknown';
+      reason: string | null;
+    } | null;
+    reasons: string[];
+  };
+  /** The app's lines the AI's words replace: what they must say (the decision, its reason). */
+  replaces: Line[];
+  /** The entry's own lines that stay after the AI's words. */
+  following: Line[];
+  next: 'proposal' | 'whatIf' | 'times' | 'card' | 'other';
+};
+
+/**
+ * The coach entry kept out of sight while a typed turn's answer is completed (its plans worked
+ * out, then perhaps its words written), so nothing shown is replaced afterwards; or null.
+ */
+export function voiceHidden(state: ConversationState): number | null {
+  if (!state.voice) return null;
+  const entry = state.entries[state.entries.length - 1];
+  if (entry?.from !== 'coach' || entry.id < state.voice.turn) return null;
+  if (state.pending) return entry.id;
+  return voiceTarget(state)?.id ?? null;
+}
+
+/** What the AI needs to voice the latest coach entry, or null when nothing is to be voiced. */
+export function voiceRequest(state: ConversationState): VoiceRequest | null {
+  const entry = voiceTarget(state);
+  const result = entry && voicedPlan(state, entry);
+  if (!entry || !result || !state.voice) return null;
+  const { plan } = result;
+  const pace = entry.ask?.kind === 'whatIf' ? null : paceOf(state);
+  const check = plan.deadline;
+  const request = entry.ask?.kind === 'whatIf' ? requestOf(entry.ask.draft) : planRequest(state);
+  return {
+    entryId: entry.id,
+    text: state.voice.text,
+    understood: state.voice.moves,
+    preferences: state.ledger.preferences.map((p) => ({ kind: p.kind, by: p.origin })),
+    plan: {
+      timeBy: pacedMinutes(state) !== null ? 'coach' : state.ledger.minutes.origin,
+      recommendation: plan.recommendation,
+      pace: pace?.reason ?? null,
+      provisional: result.confidence === 'provisional' || plan.allWords?.basis === 'typical',
+      moreTimeHelps: plan.allWords ? plan.allWords.faster !== null : plan.moreTimeHelps,
+      changed: state.voice.moves.some((m) => CHANGES.has(m.kind)),
+      deadline: check
+        ? check.estimable
+          ? { likelihood: check.likelihood, reason: check.reason }
+          : { likelihood: 'unknown', reason: null }
+        : null,
+      reasons: request ? (state.explanations[requestKey(request)]?.limits ?? []) : [],
+    },
+    replaces: entry.lines.filter((l) => SPOKEN.has(l.key)),
+    following: entry.lines.filter((l) => !SPOKEN.has(l.key)),
+    next:
+      entry.ask?.kind === 'proposal' ||
+      entry.ask?.kind === 'whatIf' ||
+      entry.ask?.kind === 'times' ||
+      entry.ask?.kind === 'card'
+        ? entry.ask.kind
+        : 'other',
+  };
+}
+
 export function goalToSave(state: ConversationState) {
   const result = currentPlan(state);
   const { draft } = state;
@@ -968,6 +1105,14 @@ function limitLines(before: Draft, after: Draft): Line[] {
 /** What the coach says on a change, before the plan is worked out (the learner knows it heard). */
 function ackOf(state: ConversationState, draft: Draft): { kind: Change; lines: Line[] } {
   const before = state.draft;
+  // Only the limit changed (a suggested limit confirmed): the limit's lines say it.
+  if (
+    draft.minutes === before.minutes &&
+    draft.deadline === before.deadline &&
+    draft.limit !== before.limit
+  ) {
+    return { kind: 'pace', lines: [] };
+  }
   // The time went back to the coach because of a lower limit: the limit's lines say it.
   if (
     draft.minutes === null &&
@@ -1215,7 +1360,8 @@ function understood(
   if (limitChanged || saidSooner(decided.ledger) !== saidSooner(base.ledger)) {
     return change(base, decided, 'pace', [
       ...replyLines(notes),
-      ...(limitChanged ? [] : [{ key: 'noted' }]),
+      // One acknowledgement: the AI's reaction, or "Got it." when there is none.
+      ...(limitChanged || notes.reply ? [] : [{ key: 'noted' }]),
     ]);
   }
   const times = decided.draft.reminderTimes;
@@ -1234,6 +1380,16 @@ function understood(
       ...(unsure.deadline ? { deadline: unsure.deadline.value } : {}),
     };
     return preview(decided, values, true, notes);
+  }
+  // A doubtful limit ("20分以上は無理かな"): asked, even when the plan already fits within it
+  // (a plan that meets a limit doesn't make the limit the learner's).
+  const resume = resumeAsk(said);
+  if (!confirms && unsure.limit && unsure.limit.value !== null && resume) {
+    return say(
+      decided,
+      [...replyLines(notes), { key: 'limitAsk', params: { limit: unsure.limit.value } }],
+      { kind: 'whatIf', draft: previewValues(decided.ledger), resume },
+    );
   }
   const asked = resumeAsk(said);
   const plan = currentPlan(decided);
@@ -1299,7 +1455,27 @@ function understood(
     : notes.reply
       ? replyLines(notes)
       : [{ key: 'noted' }];
-  return say(decided, lines, asked);
+  return say(decided, [...lines, ...shortWhy(decided, changes, restated)], asked);
+}
+
+/**
+ * A wish for short sessions while the plan is the recommendation and the engine's shortest time
+ * that completes all words in about the same period (`allWords.efficient`): more daily time
+ * wouldn't make all-word completion meaningfully sooner. Only about all words: faster progress
+ * on most words is the plan's own line (`allFaster`). Said by the app, never left to the AI.
+ */
+function shortWhy(state: ConversationState, changes: readonly Move[], restated: boolean): Line[] {
+  if (restated || state.draft.minutes !== null) return [];
+  const short = changes.some(
+    (m) => m.kind === 'preference' && m.preference === 'prefersShortSessions',
+  );
+  const plan = currentPlan(state)?.plan;
+  const details = plan?.allWords;
+  if (!short || !plan || !details?.efficient || !details.chosen.milestones.all) return [];
+  if (plan.minutes !== plan.recommendedMinutes || plan.minutes !== details.efficient.minutes) {
+    return [];
+  }
+  return [{ key: 'shortAlready', params: { minutes: plan.minutes } }];
 }
 
 export function converse(
@@ -1323,8 +1499,20 @@ export function converse(
         ),
       }
     : state;
-  return step(remembered, event, notes);
+  const next = step(remembered, event, notes);
+  // The engine's answers keep a turn waiting to be voiced; anything the learner does ends it.
+  if (ENGINE_EVENTS.has(event.type) || event.type === 'voiced') return next;
+  if (event.type === 'understood') {
+    const turn = [...next.entries].reverse().find((e) => e.from === 'learner');
+    return {
+      ...next,
+      voice: turn ? { turn: turn.id, text: event.text, moves: event.moves } : null,
+    };
+  }
+  return next.voice ? { ...next, voice: null } : next;
 }
+
+const ENGINE_EVENTS: ReadonlySet<Event['type']> = new Set(['planned', 'explained', 'planFailed']);
 
 function step(state: ConversationState, event: Event, notes: Notes): ConversationState {
   switch (event.type) {
@@ -1514,6 +1702,20 @@ function step(state: ConversationState, event: Event, notes: Notes): Conversatio
 
     case 'question':
       return answerTopic(heard(state, { kind: 'text', text: event.text }), event.topic, notes);
+
+    case 'voiced': {
+      const entry = voiceTarget(state);
+      if (!entry || entry.id !== event.entryId) return state;
+      if (event.text === null) return { ...state, voice: null };
+      // The reaction opens the answer; the app's own lines follow as they were.
+      const voiced: Line = { key: 'aiSaid', params: { text: event.text } };
+      const lines = [voiced, ...entry.lines.filter((l) => !SPOKEN.has(l.key))];
+      return {
+        ...state,
+        entries: [...state.entries.slice(0, -1), { ...entry, lines }],
+        voice: null,
+      };
+    }
 
     case 'back':
       return goBack(heard(state, { kind: 'text', text: event.text }), notes);

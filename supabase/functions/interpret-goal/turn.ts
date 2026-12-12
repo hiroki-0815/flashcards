@@ -8,6 +8,17 @@
 import { z } from 'npm:zod@4.6.7';
 
 import type { GeminiUsage } from '../_shared/gemini.ts';
+import {
+  DIGITS,
+  EN_NUMBER_WORDS,
+  JA_NUMBER,
+  LINKS,
+  PER_DAY,
+  PERCENT,
+  PLACEHOLDER,
+  PROMISES,
+  UNIT_AFTER,
+} from '../_shared/replyRules.ts';
 import { addDays, isDay, MAX_GOAL_DAYS, MAX_REMINDER_TIMES, TOPICS, type Topic, weekday } from './rules.ts';
 
 const LANGUAGE_NAMES = { ja: 'Japanese', en: 'English' } as const;
@@ -44,7 +55,6 @@ export const MAX_HISTORY = 8;
 export const MAX_FACTS = 40;
 export const MAX_OPTIONS = 6;
 const MAX_REPLY = 300;
-const UNIT_AFTER = /(\{\{[^{}]{1,60}\}\})(?:分間|分|\s*(?:minutes|minute|mins|min)\b)/gu;
 /**
  * Actions whose reply is shown, before the app's own lines (which carry the engine's numbers
  * and the next question). Not with a topic: the app explains how learning works in its own
@@ -239,18 +249,7 @@ export function buildTurnPrompt(input: TurnRequest): { system: string; prompt: s
 
 // ---- Checking the reply ---------------------------------------------------------------------
 
-const PLACEHOLDER = /\{\{([^{}]{1,60})\}\}/g;
-/** "a day" and its Japanese forms are a unit, not an amount (1日の時間 = daily time). */
-const PER_DAY = /(1|一)\s*日\s*(の|に|あたり|当たり|ごと|で|は|分)|毎日/gu;
-const DIGITS = /[0-9]/u;
-const EN_NUMBER_WORDS =
-  /\b(zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|percent|weeks?|months?|years?|fortnight|an hour)\b/iu;
-const JA_NUMBER = /[〇一二三四五六七八九十百千万半両数]\s*(分|日|週|か月|ヶ月|カ月|ヵ月|月|年|語|回|時|割|個|つ|人|%|％)/u;
-const PERCENT = /[%％]|パーセント/u;
-/** Completion promises and memory guarantees (the plan's dates are estimates). */
-const PROMISES =
-  /\b(guarantee[ds]?|promise[ds]?|definitely|certainly|for sure|never forget|won'?t forget|perfectly|100)\b|必ず|絶対|確実|保証|忘れない|忘れません|完璧|間違いなく|きっと覚え/iu;
-const LINKS = /https?:|www\.|<|>/iu;
+
 
 /**
  * The reply if it keeps the rules, else null: no numbers of its own (in figures or words),

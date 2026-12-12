@@ -72,7 +72,7 @@ No other fields are accepted (`request/invalid`): in particular no folder names 
 | Status | Code | When |
 |---|---|---|
 | 400 | `request/invalid` | Body is not JSON, or any field breaks the rules above. |
-| 429 | `rate/limited` | More than 10 calls per minute, or 30 per day, by the same user. |
+| 429 | `rate/limited` | More than 10 calls per minute, or 30 per day, by the same user. The 30 a day are the learner's allowance of typed turns: a turn's second call ([`explain-plan`](explain-plan.md), M4.4) has its own limits and doesn't count against it. |
 | 502 | `ai/failed` | Gemini refused or blocked the request, or its answer did not have the expected shape. |
 | 503 | `ai/unavailable` | Gemini is overloaded or out of quota, or did not answer within 20 seconds. Try again later. |
 

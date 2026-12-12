@@ -284,6 +284,8 @@ export function PlanCoachScreen() {
         </SlideIn>
       );
     }
+    // Completed out of sight first (M4.4): nothing shown is replaced afterwards.
+    if (entry.id === coach.hiddenEntry) return null;
     const lines = entry.lines.slice(0, reveal.linesOf(entry.id));
     // The options come once the coach has finished speaking, and wait while a typed message
     // is read (so two answers can't cross).

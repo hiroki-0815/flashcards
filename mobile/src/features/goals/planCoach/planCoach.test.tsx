@@ -315,6 +315,79 @@ test('even a simple "10 min" goes to the AI when online; the plan changes only b
   );
 });
 
+// M4.4 (2026-12-12): the coach's words for a typed turn (explain-plan): a second call only when
+// there is something to explain; its words open the answer, the plan's lines stay the app's;
+// any failure keeps the templates.
+describe("the coach's words (explain-plan)", () => {
+  /** interpret-goal (v6) reads a wish for short sessions, with a reaction; explain-plan answers `words`. */
+  const server = (words: unknown) => (body: Record<string, unknown>) =>
+    body.version === 6
+      ? {
+          version: 6,
+          moves: [{ type: 'preference', preference: 'prefersShortSessions', by: 'learner' }],
+          reply: "You'd like to keep sessions short.",
+        }
+      : words;
+
+  test("a wish the AI reacted to, next to the plan: its reaction opens the answer, the app's lines follow", async () => {
+    await openCoach();
+    await pickStation();
+    const { plan } = await planFor(null);
+    await waitFor(
+      () => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }),
+      WAIT,
+    );
+    mockServer.answer = server({
+      version: 1,
+      text: 'Short sessions make sense when you study in small gaps of your day.',
+      usage: null,
+    });
+    await typeAndSend("I'd like short sessions if possible");
+    await waitFor(
+      () => said('Short sessions make sense when you study in small gaps of your day.'),
+      WAIT,
+    );
+    // Two calls for one turn: reading it, then the words, which replace the first reaction.
+    expect(mockServer.calls).toBe(2);
+    expect(mockServer.bodies[1]).toMatchObject({ version: 1, next: 'proposal' });
+    expect(JSON.stringify(mockServer.bodies[1])).not.toContain('駅');
+    expect(screen.queryByText(/You'd like to keep sessions short\./)).toBeNull();
+    // The plan's own options stay.
+    expect(screen.getByRole('button', { name: `Use ${plan.minutes} min a day` })).toBeOnTheScreen();
+  });
+
+  test("no usable words (the server refused them): the app's own lines", async () => {
+    await openCoach();
+    await pickStation();
+    const { plan } = await planFor(null);
+    await waitFor(
+      () => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }),
+      WAIT,
+    );
+    mockServer.answer = server({ version: 1, text: null, usage: null });
+    await typeAndSend('short sessions please');
+    await waitFor(() => said("You'd like to keep sessions short."), WAIT);
+    expect(mockServer.calls).toBe(2);
+    expect(screen.getByRole('button', { name: `Use ${plan.minutes} min a day` })).toBeOnTheScreen();
+  });
+
+  test("a plain exact time: one call only (the acknowledgement is the app's)", async () => {
+    await openCoach();
+    await pickStation();
+    const { plan } = await planFor(null);
+    await waitFor(
+      () => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }),
+      WAIT,
+    );
+    const other = plan.minutes === 10 ? 15 : 10;
+    mockServer.answer = v6([{ type: 'set', slot: 'minutes', value: other, certainty: 'firm' }]);
+    await typeAndSend(`${other} min a day`);
+    await waitFor(() => said(`Sure, ${other} min a day.`), WAIT);
+    await waitFor(() => screen.getByRole('button', { name: `Use ${other} min a day` }), WAIT);
+    expect(mockServer.calls).toBe(1);
+  });
+});
+
 test('offline: a simply formatted value is still read; words need a connection', async () => {
   await openCoach();
   await pickStation();

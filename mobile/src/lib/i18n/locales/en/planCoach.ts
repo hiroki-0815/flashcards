@@ -86,9 +86,12 @@ export const planCoach = {
   ackDeadline: 'A deadline of {{date}}, with the same words.',
   ackNoDeadline: 'No deadline, then: the plan goes at its own pace.',
   ackRecommended: 'Back to my recommendation.',
+  shortAlready:
+    'Increasing your daily study time is unlikely to make a big difference to when you memorize all your words, so I recommend {{minutes}} minutes a day.',
   ackMinutes: 'Sure, {{minutes}} min a day.',
   alreadySo: "That's already your plan.",
   ackReminders: "I'll remind you at {{times}} on days with words to study.",
+  limitAsk: 'Shall I make {{limit}} min a day your upper limit?',
   ackLimit: 'Up to {{limit}} min a day, then.',
   ackNoLimit: 'No daily limit, then.',
   limitOverMinutes: "{{minutes}} min is more than that, so I'll choose a time within it.",

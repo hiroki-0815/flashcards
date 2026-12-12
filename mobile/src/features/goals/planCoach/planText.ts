@@ -20,6 +20,8 @@ export function lineText(
   formatPeriod: (range: PeriodRange) => string = (range) => formatDay(range.likely),
 ): string {
   if (line.key === 'aiReply') return String(line.params?.text ?? '');
+  // M4.4: the AI's reaction (no numbers; checked on the server and in explainPlan.ts).
+  if (line.key === 'aiSaid') return String(line.params?.text ?? '');
   const values: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(line.params ?? {})) {
     if (typeof value === 'string' && PERIOD_PARAMS.includes(name) && value) {

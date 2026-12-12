@@ -4,7 +4,9 @@
 // Path per message: messageRequest (folder names redacted) → interpret-goal → checkedAnswer →
 // converse('understood'), with a scripted engine (efficient 15 min, a faster pace of 30 min,
 // 45 min for a deadline) in place of the forecast, so scenarios check interpretation and the
-// coach's decisions, not forecasting.
+// coach's decisions, not forecasting. M4.4: a turn worth explaining is put in words by the
+// deployed explain-plan, as the app does; the report lists each one for review (naturalness is
+// judged by a person).
 //
 // - Credentials: read from mobile/.env (EXPO_PUBLIC_SUPABASE_URL and _PUBLISHABLE_KEY, both
 //   public). One anonymous test user is created on the first run and its token kept outside the
@@ -28,11 +30,13 @@ import { createI18n } from '@/lib/i18n/createI18n';
 import { addDays, fromDayKey, type DayKey } from '../goalPlan';
 import type { MemorizationPlan, Milestones } from '../memorizationPlan';
 import {
+  checkedAnswer,
   interpretMessage,
   messageRequest,
   shownOptions,
   type MessageInput,
 } from './interpretMessage';
+import { explainPlan, explainRequest } from './explainPlan';
 import { LIVE_FOLDERS, LIVE_SCENARIOS, type LiveOutcome } from './liveScenarios';
 import {
   converse,
@@ -41,6 +45,7 @@ import {
   initialState,
   nextWork,
   typingStep,
+  voiceRequest,
   type ConversationState,
   type PlanRequest,
 } from './planConversation';
@@ -49,10 +54,35 @@ import { lineText, saidText } from './planText';
 const live = process.env.LIVE === '1' ? describe : describe.skip;
 const OUT = process.env.LIVE_OUT ?? join(tmpdir(), 'interpret-goal-live.jsonl');
 const TOKEN_FILE = process.env.LIVE_TOKEN_FILE ?? join(tmpdir(), 'interpret-goal-live-token');
+/**
+ * explain-plan's evaluation token (the server's EXPLAIN_EVAL_TOKEN secret), read from a file
+ * outside the repository; with it, refused words come with their rule. Without it, refusals are
+ * counted but not explained.
+ */
+const EVAL_TOKEN_FILE =
+  process.env.LIVE_EVAL_TOKEN_FILE ?? join(tmpdir(), 'explain-plan-eval-token');
+/**
+ * Replay: interpret-goal's answers recorded by an earlier run (its LIVE_OUT file) are used
+ * again, through the app's own check, and only explain-plan is called live: for comparing
+ * explanation changes on the same readings without using the typed-turn allowance.
+ */
+const REPLAY: Map<string, { raw: unknown; ms: number }> | null = process.env.LIVE_REPLAY
+  ? new Map(
+      readFileSync(process.env.LIVE_REPLAY, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map(
+          (line) =>
+            JSON.parse(line) as { scenario: string; text: string; raw: unknown; ms: number },
+        )
+        .map((r) => [`${r.scenario}\u0000${r.text}`, { raw: r.raw, ms: r.ms }]),
+    )
+  : null;
 /** Pause between messages: the function allows 10 calls a minute. */
 const PAUSE_MS = Number(process.env.LIVE_PAUSE_MS ?? 6500);
 const ONLY = process.env.LIVE_ONLY; // a part of scenario names, to run a few
-const SINCE = process.env.LIVE_SINCE; // only the scenarios a milestone added (e.g. M4.3)
+/** Only the scenarios some milestones added (e.g. "M4.3,M4.4"). */
+const SINCE = process.env.LIVE_SINCE?.split(',');
 
 // ---- Talking to the service ------------------------------------------------------------------
 
@@ -105,10 +135,16 @@ async function token(url: string, key: string, fresh = false): Promise<string> {
 type Call = { status: number; ms: number; raw: unknown };
 
 function caller(url: string, key: string, auth: { token: string }, calls: Call[]): FunctionCaller {
+  const evalToken = existsSync(EVAL_TOKEN_FILE) ? readFileSync(EVAL_TOKEN_FILE, 'utf8').trim() : '';
   const send = (name: string, body: unknown) =>
     post(
       `${url}/functions/v1/${name}`,
-      { apikey: key, Authorization: `Bearer ${auth.token}`, 'Content-Type': 'application/json' },
+      {
+        apikey: key,
+        Authorization: `Bearer ${auth.token}`,
+        'Content-Type': 'application/json',
+        ...(name === 'explain-plan' && evalToken ? { 'x-eval-token': evalToken } : {}),
+      },
       body,
     );
   return {
@@ -235,11 +271,31 @@ const begin = () =>
 // ---- The run -----------------------------------------------------------------------------------
 
 type Summary = { name: string; since: string; ok: boolean; expect: string; infra: string[] };
+/**
+ * M4.4: each turn the coach was asked to put in words. `outcome`: `accepted` (its words shown),
+ * `refused` (broke a rule on the server: `rule`), `appRejected` (passed the server, not the
+ * app's second check), `failed` (no answer: HTTP error, timeout).
+ */
+type Voiced = {
+  scenario: string;
+  message: string;
+  outcome: 'accepted' | 'refused' | 'appRejected' | 'failed';
+  rule: string | null;
+  /** What the model wrote (accepted or refused), references unfilled. */
+  words: string | null;
+  ms: number;
+  status: number | null;
+};
+type Usage = { inputTokens: number; outputTokens: number; thinkingTokens: number } | null;
+const usageOf = (raw: unknown): Usage =>
+  ((raw as { usage?: Usage } | null)?.usage ?? null) as Usage;
 
 live('interpret-goal, live', () => {
   jest.setTimeout(30 * 60_000);
   const summary: Summary[] = [];
   const latencies: number[] = [];
+  const voicedTurns: Voiced[] = [];
+  let messages = 0;
   const { url, key } = process.env.LIVE === '1' ? readEnv() : { url: '', key: '' };
   const auth = { token: '' };
 
@@ -260,6 +316,15 @@ live('interpret-goal, live', () => {
       [
         `interpret-goal live: ${right}/${summary.length} scenarios as required`,
         ...lines,
+        `explain-plan: asked ${voicedTurns.length} of ${messages} messages; ` +
+          (['accepted', 'refused', 'appRejected', 'failed'] as const)
+            .map((o) => `${o} ${voicedTurns.filter((v) => v.outcome === o).length}`)
+            .join(', '),
+        ...voicedTurns.map(
+          (v) =>
+            `  ${v.outcome}${v.rule ? ` (${v.rule})` : ''} [${v.scenario}] "${v.message}" → ` +
+            `${v.words ?? '-'} (${v.ms} ms)`,
+        ),
         `latency ms: median ${sorted[Math.floor(sorted.length / 2)] ?? '-'}, ` +
           `min ${sorted[0] ?? '-'}, max ${sorted.at(-1) ?? '-'}`,
         `details: ${OUT}`,
@@ -268,7 +333,7 @@ live('interpret-goal, live', () => {
   });
 
   const scenarios = LIVE_SCENARIOS.filter(
-    (s) => (!ONLY || s.name.includes(ONLY)) && (!SINCE || s.since === SINCE),
+    (s) => (!ONLY || s.name.includes(ONLY)) && (!SINCE || SINCE.includes(s.since)),
   );
   for (const scenario of scenarios) {
     test(scenario.name, async () => {
@@ -315,8 +380,17 @@ live('interpret-goal, live', () => {
         for (const name of ['駅前', '駅・電車', '食べ物', 'Travel']) {
           if (sent.includes(name)) leaked.add(name);
         }
-        const result = await interpretMessage(client, input);
+        const turnStarted = Date.now();
+        messages += 1;
+        const recorded = REPLAY?.get(`${scenario.name}\u0000${turn}`);
+        if (REPLAY && !recorded) throw new Error(`nothing recorded for "${turn}"`);
+        const result = recorded
+          ? checkedAnswer(recorded.raw, TODAY, input.shown)
+          : await interpretMessage(client, input);
+        if (recorded) calls.push({ status: 200, ms: recorded.ms, raw: recorded.raw });
         const call = calls.at(-1);
+        let voiced: Voiced | null = null;
+        let explainRaw: unknown = null;
         if (call && call.status < 400) latencies.push(call.ms);
         if ('notRead' in result && result.notRead !== 'unclear') {
           infra.push(`${result.notRead}${call ? ` HTTP ${call.status}` : ''}`);
@@ -329,6 +403,57 @@ live('interpret-goal, live', () => {
               { reply: result.reply },
             ),
           );
+          // M4.4: the coach's words, when there is something to explain (as the app does).
+          const voice = voiceRequest(s);
+          if (voice) {
+            const request = {
+              replyLanguage: scenario.replyLanguage,
+              voice,
+              history: s.entries
+                .filter((e) => e.id < voice.entryId)
+                .map((e) => ({
+                  from: e.from,
+                  text:
+                    e.from === 'coach'
+                      ? e.lines.map((l) => lineText(l, t, formatDay)).join(' ')
+                      : saidText(e.said, t, formatDay, placeName),
+                }))
+                .filter((h) => h.text !== ''),
+              replaces: voice.replaces.map((l) => lineText(l, t, formatDay)),
+              following: voice.following.map((l) => lineText(l, t, formatDay)),
+              folderNames: LIVE_FOLDERS,
+            };
+            const sentWords = JSON.stringify(explainRequest(request));
+            for (const name of ['駅前', '駅・電車', '食べ物', 'Travel']) {
+              if (sentWords.includes(name)) leaked.add(name);
+            }
+            const started = Date.now();
+            const before = calls.length;
+            const words = await explainPlan(client, request);
+            const explainCall = calls.length > before ? calls[calls.length - 1] : null;
+            explainRaw = explainCall?.raw ?? null;
+            const answered = explainRaw as {
+              text?: string | null;
+              refused?: { rule: string; text: string };
+            } | null;
+            voiced = {
+              scenario: scenario.name,
+              message: turn,
+              outcome: words
+                ? 'accepted'
+                : answered?.refused
+                  ? 'refused'
+                  : typeof answered?.text === 'string'
+                    ? 'appRejected'
+                    : 'failed',
+              rule: answered?.refused?.rule ?? null,
+              words: answered?.text ?? answered?.refused?.text ?? null,
+              ms: Date.now() - started,
+              status: explainCall?.status ?? null,
+            };
+            voicedTurns.push(voiced);
+            s = converse(s, { type: 'voiced', entryId: voice.entryId, text: words });
+          }
         }
         const lastCoach = [...s.entries].reverse().find((e) => e.from === 'coach');
         appendFileSync(
@@ -341,6 +466,17 @@ live('interpret-goal, live', () => {
             ms: call?.ms,
             raw: call?.raw,
             result,
+            // M4.4: what the evaluation reports for each message.
+            interpretUsage: usageOf(call?.raw),
+            voiced,
+            explainUsage: usageOf(explainRaw),
+            // Replayed: the recorded reading's time counts as it did live.
+            totalMs: Date.now() - turnStarted + (recorded?.ms ?? 0),
+            replayed: !!recorded,
+            shown:
+              lastCoach?.from === 'coach'
+                ? lastCoach.lines.map((l) => lineText(l, t, formatDay)).join(' ')
+                : null,
             after: {
               minutes: s.ledger.minutes,
               deadline: s.ledger.deadline,
@@ -356,7 +492,8 @@ live('interpret-goal, live', () => {
             },
           }) + '\n',
         );
-        await new Promise((r) => setTimeout(r, PAUSE_MS));
+        // Replayed readings use no interpret-goal call; explain-plan's own limit is 10 a minute.
+        await new Promise((r) => setTimeout(r, recorded ? (voiced ? 6500 : 0) : PAUSE_MS));
       }
       const outcome: LiveOutcome = {
         ledger: s.ledger,

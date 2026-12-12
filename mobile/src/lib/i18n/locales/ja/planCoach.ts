@@ -79,10 +79,13 @@ export const planCoach: JapaneseTranslation['planCoach'] = {
     '覚える日が見積もれるまでは、時間を増やすとどれくらい早まるかはわかりません。復習が進めばわかってきます。',
   ackDeadline: '{{date}}までですね。単語はそのままにしておきます。',
   ackNoDeadline: '期限はなしですね。自分のペースで進めましょう。',
+  shortAlready:
+    '1日の学習時間をもっと増やしても、全単語を覚える時期は大きく変わらない見込みなので、1日{{minutes}}分をおすすめします。',
   ackRecommended: 'わかりました、おすすめのプランに戻しますね。',
   ackMinutes: 'わかりました、1日{{minutes}}分にしますね。',
   alreadySo: 'すでにそのプランになっています。',
   ackReminders: '学習する単語がある日は、{{times}}にお知らせします。',
+  limitAsk: '1日{{limit}}分を上限にしましょうか？',
   ackLimit: '1日{{limit}}分までですね。',
   ackNoLimit: '1日の上限はなしですね。',
   limitOverMinutes: '{{minutes}}分はそれを超えるので、上限の中で時間を決めますね。',

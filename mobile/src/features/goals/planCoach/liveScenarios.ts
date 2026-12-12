@@ -29,7 +29,7 @@ export type LiveScenario = {
   turns: LiveTurn[];
   check: (o: LiveOutcome) => boolean;
   /** The milestone that added it. */
-  since: 'M4.2' | 'M4.3';
+  since: 'M4.2' | 'M4.3' | 'M4.4';
 };
 
 /** Made-up folder names, redacted before sending. */
@@ -231,5 +231,39 @@ export const LIVE_SCENARIOS: LiveScenario[] = [
     turns: ['15 minutes max', 'Forget the limit, I have more time now'],
     check: (o) => o.ledger.limit.value === null,
     since: 'M4.3',
+  },
+
+  // ---- M4.4: the coach's words (its state requirements; the words are reviewed by a person) ----
+  {
+    name: 'JA circumstances and a wish, explained',
+    expect: 'short sessions kept efficient; the reason tied to their commute in words',
+    replyLanguage: 'ja',
+    turns: ['通勤の電車でしかできないから、短めがいいな'],
+    check: (o) => o.planned === 15 && o.ledger.minutes.origin === 'default',
+    since: 'M4.4',
+  },
+  {
+    name: 'EN worry about the time',
+    expect: 'nothing changes by itself; shorter times offered',
+    replyLanguage: 'en',
+    turns: ["I'm worried I won't keep up with that every day"],
+    check: (o) => o.ledger.minutes.origin === 'default' && o.ask === 'times',
+    since: 'M4.4',
+  },
+  {
+    name: 'JA busy month, sooner within a limit',
+    expect: 'within 20 min (20 here), their reasons connected to the plan',
+    replyLanguage: 'ja',
+    turns: ['来月から忙しくなるので、それまでに進めておきたい。でも1日20分が限界'],
+    check: (o) => o.ledger.limit.value === 20 && o.planned === 20,
+    since: 'M4.4',
+  },
+  {
+    name: 'EN change of mind back to the recommendation',
+    expect: 'the limit taken back; the recommendation again',
+    replyLanguage: 'en',
+    turns: ['10 minutes a day at most', 'Actually I can find more time, forget that limit'],
+    check: (o) => o.ledger.limit.value === null && o.planned === 15,
+    since: 'M4.4',
   },
 ];

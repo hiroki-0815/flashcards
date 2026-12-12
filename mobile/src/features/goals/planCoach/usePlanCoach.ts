@@ -28,10 +28,13 @@ import {
   nextWork,
   outdated,
   typingStep,
+  voiceHidden,
+  voiceRequest,
   type Entry,
   type Event,
   type Notes,
 } from './planConversation';
+import { explainPlan } from './explainPlan';
 import { interpretMessage, shownOptions } from './interpretMessage';
 import { readOffline, type OfflineValues } from './offlineValues';
 import { createPlanCoachEngine } from './planCoachEngine';
@@ -225,6 +228,34 @@ export function usePlanCoach() {
     ],
   );
 
+  // M4.4: a typed turn's answer, put in words by the AI when there is something to explain.
+  // Any failure leaves the app's own lines; an answer for an entry no longer waiting is dropped.
+  const voice = voiceRequest(state);
+  const voiceKey = voice ? String(voice.entryId) : null;
+  useEffect(() => {
+    // Read from the conversation now (updated by the effect above, which runs first).
+    const request = voiceRequest(latest.current);
+    if (!voiceKey || !request || String(request.entryId) !== voiceKey) return;
+    let live = true;
+    const entries = latest.current.entries;
+    explainPlan(supabase, {
+      replyLanguage: i18n.language.startsWith('ja') ? 'ja' : 'en',
+      voice: request,
+      history: entries
+        .filter((e) => e.id < request.entryId)
+        .map((e) => ({ from: e.from, text: renderForAi(e) }))
+        .filter((h) => h.text !== ''),
+      replaces: request.replaces.map((line) => lineText(line, t, formatDay, formatPeriod)),
+      following: request.following.map((line) => lineText(line, t, formatDay, formatPeriod)),
+      folderNames: placeNames,
+    }).then((text) => {
+      if (live) send({ type: 'voiced', entryId: request.entryId, text });
+    });
+    return () => {
+      live = false;
+    };
+  }, [voiceKey, i18n, renderForAi, t, formatDay, formatPeriod, placeNames, send]);
+
   /** Saves the plan as worked out (the only save), then the coach leads to the first session. */
   const confirm = useCallback(() => {
     const goal = goalToSave(state);
@@ -275,7 +306,10 @@ export function usePlanCoach() {
     send,
     sendText,
     typing: step,
-    reading,
+    /** A typed message is being read, or its answer put in words. */
+    reading: reading || voice !== null,
+    /** The coach entry not shown yet (its answer is being completed), or null. */
+    hiddenEntry: voiceHidden(state),
     pickPlaces,
     chooseTimes,
     confirm,
