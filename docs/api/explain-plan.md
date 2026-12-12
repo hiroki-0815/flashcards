@@ -102,6 +102,13 @@ in constant time) also gets `refused`: the first rule broken (`length`, `referen
 `language`) and the refused words. The app never sends the header; only the live evaluation
 (`pnpm eval:live`, token read from a file outside the repository) does.
 
+**Model comparison (M4.6, evaluation only).** With the same token, a request may also name
+another model with `x-eval-model` (only `gemini-3.5-flash` or `gemini-3.6-flash`) and the
+variant under evaluation with `x-eval-variant: rich` (the AI also explains the decision, from
+the reasons in `following` only; every check above still applies). Without the token these
+headers are ignored: the app is always served by the production model and prompt
+(`_shared/evaluation.ts`).
+
 ### Checks (server; the app checks numbers and braces again)
 
 - At most 240 characters, in the learner's language.

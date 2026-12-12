@@ -145,8 +145,9 @@ Deno.test('an invalid correction changes nothing about the value (the earlier on
     answer([
       move({ type: 'set', slot: 'minutes', minutes: 15, evidence: '15分で' }),
       move({ type: 'set', slot: 'minutes', minutes: 999, evidence: 'やっぱり20分で' }),
-      move({ type: 'set', slot: 'deadline', deadline: '2027-01-31', evidence: '15分で' }),
+      move({ type: 'set', slot: 'deadline', deadline: '2027-01-31', evidence: '1月31日までに' }),
     ]),
+    request({ text: '15分で。いや、やっぱり20分で。1月31日までに' }),
   );
   assertEquals(result.moves, [{ type: 'set', slot: 'deadline', value: '2027-01-31', certainty: 'firm' }]);
 });
@@ -202,6 +203,46 @@ Deno.test('hedged stays hedged, even with their words', async () => {
     request({ text: '20ぐらいかな' }),
   );
   assertEquals(result.moves[0], { type: 'set', slot: 'minutes', value: 20, certainty: 'hedged' });
+});
+
+// M4.6: an approximate or inferred deadline never becomes a confirmed exact date without the
+// learner's yes: firm only when their words give the date's day and month.
+Deno.test('a deadline with its day and month in their words is firm (Japanese, slash, English)', async () => {
+  for (const [text, deadline] of [
+    ['2月14日までに終わらせたい', '2027-02-14'],
+    ['期限は2/14で', '2027-02-14'],
+    ['My exam is on February 14th', '2027-02-14'],
+    ['by 14 Feb', '2027-02-14'],
+    ['１月３１日まで', '2027-01-31'],
+    ['3月末までに', '2027-03-31'], // a named month's end: its last day
+    ['by the end of February', '2027-02-28'],
+  ]) {
+    const result = await run(
+      answer([move({ type: 'set', slot: 'deadline', deadline, evidence: text })]),
+      request({ text }),
+    );
+    assertEquals(result.moves[0], { type: 'set', slot: 'deadline', value: deadline, certainty: 'firm' }, text);
+  }
+});
+
+Deno.test('an approximate, relative or inferred deadline is only a suggestion', async () => {
+  for (const [text, deadline] of [
+    ['春くらいまでにできたらいいな', '2027-04-30'], // a season
+    ['年内に全部覚えたい', '2026-12-31'], // "within the year"
+    ['3月末までに', '2027-03-30'], // a month's end, but not its last day
+    ['by the end of the month', '2026-12-31'], // no month named
+    ['3ヶ月で終わらせたい', '2027-03-05'], // a span
+    ['I have a trip to Japan coming up', '2027-03-01'], // nothing dated at all
+    ['2月までに', '2027-02-14'], // a month only
+    ['14日までに', '2027-02-14'], // a day only, another month
+    ['15分で、2月までに', '2027-02-15'], // a daily time and a month: not a date
+  ]) {
+    const result = await run(
+      answer([move({ type: 'set', slot: 'deadline', deadline, evidence: text })]),
+      request({ text }),
+    );
+    assertEquals(result.moves[0], { type: 'set', slot: 'deadline', value: deadline, certainty: 'hedged' }, text);
+  }
 });
 
 Deno.test('a negation: no deadline, with their words', async () => {

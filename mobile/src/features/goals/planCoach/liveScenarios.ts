@@ -29,21 +29,21 @@ export type LiveScenario = {
   turns: LiveTurn[];
   check: (o: LiveOutcome) => boolean;
   /** The milestone that added it. */
-  since: 'M4.2' | 'M4.3' | 'M4.4';
+  since: 'M4.2' | 'M4.3' | 'M4.4' | 'M4.6';
 };
 
 /** Made-up folder names, redacted before sending. */
 export const LIVE_FOLDERS = ['Travel / 駅前', '駅・電車', '食べ物'];
 
-const learner = (d: { origin: string; confirmed: boolean }) =>
+export const learner = (d: { origin: string; confirmed: boolean }) =>
   d.origin === 'learner' && d.confirmed;
-const prefers = (o: LiveOutcome, kind: string, origin?: string) =>
+export const prefers = (o: LiveOutcome, kind: string, origin?: string) =>
   o.ledger.preferences.some((p) => p.kind === kind && (!origin || p.origin === origin));
-const nothingDecided = (o: LiveOutcome) =>
+export const nothingDecided = (o: LiveOutcome) =>
   o.ledger.minutes.origin === 'default' &&
   o.ledger.deadline.origin === 'default' &&
   o.ledger.limit.value === null;
-const deadlineIn = (o: LiveOutcome, month: string) =>
+export const deadlineIn = (o: LiveOutcome, month: string) =>
   typeof o.ledger.deadline.value === 'string' &&
   (o.ledger.deadline.value as DayKey).includes(month);
 

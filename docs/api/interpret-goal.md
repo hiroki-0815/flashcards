@@ -256,7 +256,7 @@ usable move changes nothing).
 
 | `type` | Meaning |
 |---|---|
-| `set` | `slot` (`minutes` 1–240, `limit` 1–240 (the most minutes a day: "30分まで", "no more than 20"; an exact time is `minutes`; "30分は無理" alone is `dissatisfied`, not a limit), `deadline` a day from today to a year ahead or `null` for none, `reminders` up to 3 `HH:MM` times, sorted, each once) and `value`. `certainty: "firm"` only when the learner gave the value plainly **and** Gemini's evidence (the learner's own words) is found in the learner's messages (this one or earlier; not the coach's), and for a daily time, a limit or reminder times the number they wrote **is** the value: the minutes, or whole or half hours ("1時間半" = 90); each reminder's hour on a 12- or 24-hour clock ("夜9時" = 21:00). Otherwise `hedged`: number words and kanji numerals can't be checked until M4.6, so such values are only suggested. A hedged value is never applied: the app previews it and asks. The evidence itself is never returned. |
+| `set` | `slot` (`minutes` 1–240, `limit` 1–240 (the most minutes a day: "30分まで", "no more than 20"; an exact time is `minutes`; "30分は無理" alone is `dissatisfied`, not a limit), `deadline` a day from today to a year ahead or `null` for none, `reminders` up to 3 `HH:MM` times, sorted, each once) and `value`. `certainty: "firm"` only when the learner gave the value plainly **and** Gemini's evidence (the learner's own words) is found in the learner's messages (this one or earlier; not the coach's), and for a daily time, a limit or reminder times the number they wrote **is** the value: the minutes, or whole or half hours ("1時間半" = 90); each reminder's hour on a 12- or 24-hour clock ("夜9時" = 21:00); a deadline's day and month written together ("2月14日", "2/14", "February 14th", "14 Feb"), or a named month's end when the value is its last day ("3月末", "end of March") (M4.6). An approximate or relative deadline ("春くらい", "年内", "3ヶ月で", "next month") is never firm: it waits for the learner's yes. Otherwise `hedged`: number words and kanji numerals can't be checked until M4.6, so such values are only suggested. A hedged value is never applied: the app previews it and asks. The evidence itself is never returned. |
 | `pick` | `option`: the id of one of the `shown` options ("the shortest one", "二つ目"); an id that wasn't sent is dropped. The app takes the value from its own option, as the learner's. |
 | `clear` | The learner takes a value back. |
 | `delegate` | `slots`: a list, or `"open"` (every slot nobody decided). Delegating what is open keeps the learner's own values. A limit is never delegated (dropped) and is not part of `"open"`. |
@@ -295,3 +295,10 @@ answer arrives, the answer is dropped and the text goes back to the box.
 
 Rate limits, errors and the 15-second app timeout are as in version 4; one typed message is one
 call.
+
+## Model comparison (M4.6, evaluation only)
+
+A request holding the evaluation token (`x-eval-token`, the server secret `EXPLAIN_EVAL_TOKEN`)
+may name another model with `x-eval-model`: only `gemini-3.5-flash` or `gemini-3.6-flash`.
+Without the token the header is ignored and the production model answers
+(`_shared/evaluation.ts`). Only the live evaluation (`pnpm eval:live`, `LIVE_MODEL`) sends it.

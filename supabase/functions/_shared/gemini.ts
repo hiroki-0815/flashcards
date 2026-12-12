@@ -14,6 +14,8 @@ export type GeminiJsonRequest = {
   /** JSON Schema the answer must follow. */
   schema: Record<string, unknown>;
   timeoutMs?: number;
+  /** Evaluation only (M4.6): the model's thinking level; unset: the model's own default. */
+  thinkingLevel?: 'minimal' | 'low';
   /** Told the tokens used (Gemini's usageMetadata), when the answer says. */
   onUsage?: (usage: GeminiUsage) => void;
 };
@@ -54,6 +56,7 @@ export async function generateJson(
           responseMimeType: 'application/json',
           responseJsonSchema: request.schema,
           temperature: 0.3,
+          ...(request.thinkingLevel ? { thinkingConfig: { thinkingLevel: request.thinkingLevel } } : {}),
         },
       }),
       signal: AbortSignal.timeout(request.timeoutMs ?? 20_000),

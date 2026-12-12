@@ -170,6 +170,10 @@ export function toInterpretation(answer: unknown, input: InterpretGoalRequest): 
 
 export type InterpretGoalDeps = {
   apiKey: string | undefined;
+  /** Evaluation only: another model (see _shared/evaluation.ts); null: the production one. */
+  model?: string | null;
+  /** Evaluation only: the thinking level (see _shared/evaluation.ts); null: the model's default. */
+  thinking?: 'minimal' | 'low' | null;
   consume: ConsumeRateLimit;
   generate: (request: GeminiJsonRequest) => Promise<unknown>;
 };
@@ -198,7 +202,11 @@ export async function interpretGoal(
 
   let usage: GeminiUsage | null = null;
   const ask = (prompt: { system: string; prompt: string }, schema: Record<string, unknown>) =>
-    deps.generate({ apiKey: deps.apiKey!, model: MODEL, ...prompt, schema, onUsage: (u) => (usage = u) });
+    deps.generate({
+      apiKey: deps.apiKey!,
+      model: deps.model ?? MODEL,
+      ...(deps.thinking ? { thinkingLevel: deps.thinking } : {}),
+      ...prompt, schema, onUsage: (u) => (usage = u) });
   let answer: unknown;
   try {
     answer = moves?.success

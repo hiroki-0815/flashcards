@@ -158,14 +158,26 @@ const MEANINGS = [
   '- reasons: what holds the plan back: "time" (more daily time helps), "workload" (reviews of their other words take part of each day), "recall" (their record shows these words need more repetitions), "confidence" (their record is too short to be sure, so the estimate is cautious), "consolidation" (memories need days between reviews).',
 ].join('\n');
 
-export function buildExplainPrompt(input: ExplainRequest): { system: string; prompt: string } {
+/**
+ * M4.6's evaluation only (never served to the app): the AI also explains the decision, from the
+ * reasons the app's own lines give, to see whether a model can do it without misstating them.
+ */
+const RICH_PART =
+  'The app\'s part, right after yours ("following"): the plan, the decision and its reason, the dates, the options and the question. After your reaction, add ONE sentence that explains in plain words why the plan is what it is and how that fits their situation, using ONLY the reasons the lines in "following" give: never add a reason, never change, generalise or reverse one, never say the plan was adjusted or changed, and name no time or number (the lines name them). Do not repeat the lines word for word.';
+
+export function buildExplainPrompt(
+  input: ExplainRequest,
+  variant: 'rich' | null = null,
+): { system: string; prompt: string } {
   const language = LANGUAGE_NAMES[input.replyLanguage];
   const system = [
     'You are the Study Coach of a vocabulary app, talking with a learner about their daily study plan.',
     `Write the FIRST sentence of your answer to their latest message, in ${language}: one short, warm, natural sentence (two at most, at most ${MAX_TEXT} characters) that reacts to THEIR situation.`,
     'Your part: show that you understood what is going on for them, specifically: their circumstances, their wish, their worry, or their change of mind, in your own words and tied to what they actually said. Use ONLY what they said in "message" and "history": never invent a circumstance, a reason or a feeling they did not mention (if they only gave a limit, react to wanting to keep the time down, not to a busy schedule they never described). A sentence that would fit any message ("I understand completely", "makes complete sense", "承知しました", "Got it") is not enough.',
     'Do not repeat any value from their message (a time, a date): the app\'s lines name it.',
-    'The app\'s part, right after yours ("following"): the plan, the decision and its reason (the recommendation, their limit, why an earlier choice was replaced, the trade-off between daily time and finishing sooner, a deadline\'s verdict), the dates, the options and the question. Do NOT state, explain, justify or reinterpret any of that yourself, do not name the plan or its daily time, and do not repeat what "following" says: your sentence leads into it, so the two read as one answer.',
+    variant === 'rich'
+      ? RICH_PART
+      : 'The app\'s part, right after yours ("following"): the plan, the decision and its reason (the recommendation, their limit, why an earlier choice was replaced, the trade-off between daily time and finishing sooner, a deadline\'s verdict), the dates, the options and the question. Do NOT state, explain, justify or reinterpret any of that yourself, do not name the plan or its daily time, and do not repeat what "following" says: your sentence leads into it, so the two read as one answer.',
     'If they are worried or unhappy about the plan (their daily time, its length), acknowledge the worry without defending or justifying the plan: the app offers other choices next.',
     'If "following" already acknowledges what they set ("Up to 20 min a day, then."), do not acknowledge it again.',
     'Never write any number, date, duration, percentage or word count, not even in words ("ten", "半分", "二週間"), and no {{...}}. Never promise results or say what will happen to their memory. Never say anything is set, saved, decided, adjusted or changed. No question (the app asks next). Do not greet, do not thank them, no emoji, no lists.',
@@ -260,6 +272,10 @@ export type ExplainPlanDeps = {
   apiKey: string | undefined;
   /** The caller presented the evaluation token: refusals come with their details. */
   diagnostics?: boolean;
+  /** Evaluation only: another model, or the variant under evaluation (see _shared/evaluation.ts). */
+  model?: string | null;
+  variant?: 'rich' | null;
+  thinking?: 'minimal' | 'low' | null;
   consume: ConsumeRateLimit;
   generate: (request: GeminiJsonRequest) => Promise<unknown>;
 };
@@ -278,8 +294,9 @@ export async function explainPlan(caller: Caller, body: unknown, deps: ExplainPl
   try {
     answer = await deps.generate({
       apiKey: deps.apiKey,
-      model: MODEL,
-      ...buildExplainPrompt(parsed.data),
+      model: deps.model ?? MODEL,
+      ...(deps.thinking ? { thinkingLevel: deps.thinking } : {}),
+      ...buildExplainPrompt(parsed.data, deps.variant ?? null),
       schema: EXPLAIN_SCHEMA,
       timeoutMs: 8_000,
       onUsage: (u) => (usage = u),
@@ -300,18 +317,4 @@ export async function explainPlan(caller: Caller, body: unknown, deps: ExplainPl
 }
 
 /** The evaluation token's header (live evaluation only; the app never sends it). */
-export const EVAL_HEADER = 'x-eval-token';
-const MIN_EVAL_TOKEN = 32;
-
-/**
- * Whether a request may see refusal details: only with the server's evaluation secret
- * (EXPLAIN_EVAL_TOKEN, at least 32 characters; unset: never), compared in constant time.
- */
-export function isEvaluator(presented: string | null, secret: string | undefined): boolean {
-  if (!secret || secret.length < MIN_EVAL_TOKEN || !presented) return false;
-  const a = new TextEncoder().encode(presented);
-  const b = new TextEncoder().encode(secret);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < b.length; i++) diff |= (a[i] ?? 0) ^ b[i];
-  return diff === 0;
-}
+export { EVAL_HEADER, isEvaluator } from '../_shared/evaluation.ts';

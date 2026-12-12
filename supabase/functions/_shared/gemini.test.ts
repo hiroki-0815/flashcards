@@ -42,6 +42,17 @@ Deno.test('sends the model, key header, instructions, input and JSON schema', as
   assertEquals(body.generationConfig.responseJsonSchema, { type: 'object' });
 });
 
+Deno.test('a thinking level only when asked (evaluation); otherwise the model\'s default', async () => {
+  const plain = fakeFetch(answer('{"a":1}'));
+  await generateJson(request, plain.fn);
+  assertEquals(JSON.parse(plain.calls[0].init.body as string).generationConfig.thinkingConfig, undefined);
+  const minimal = fakeFetch(answer('{"a":1}'));
+  await generateJson({ ...request, thinkingLevel: 'minimal' }, minimal.fn);
+  assertEquals(JSON.parse(minimal.calls[0].init.body as string).generationConfig.thinkingConfig, {
+    thinkingLevel: 'minimal',
+  });
+});
+
 Deno.test('the key is only in the header, never in the URL or body', async () => {
   const { fn, calls } = fakeFetch(answer('{}'));
   await generateJson(request, fn);

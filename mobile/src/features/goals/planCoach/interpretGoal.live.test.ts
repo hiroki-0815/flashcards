@@ -49,11 +49,28 @@ import {
   type ConversationState,
   type PlanRequest,
 } from './planConversation';
+import { M46_SCENARIOS } from './liveScenariosM46';
 import { lineText, saidText } from './planText';
 
 const live = process.env.LIVE === '1' ? describe : describe.skip;
 const OUT = process.env.LIVE_OUT ?? join(tmpdir(), 'interpret-goal-live.jsonl');
 const TOKEN_FILE = process.env.LIVE_TOKEN_FILE ?? join(tmpdir(), 'interpret-goal-live-token');
+/**
+ * M4.6: test users to rotate through when one has used its day's allowance (production limits
+ * unchanged): user 0's token in LIVE_TOKEN_FILE, user i's in `<LIVE_TOKEN_FILE>.<i>` (signed up
+ * once, then kept). Default 1: one user, as before.
+ */
+const USERS = Math.max(1, Number(process.env.LIVE_USERS ?? 1));
+/**
+ * M4.6's model comparison (with the evaluation token only; the server ignores it otherwise):
+ * another model for both calls (LIVE_MODEL, e.g. gemini-3.5-flash), and the explanation
+ * variant under evaluation (LIVE_VARIANT=rich). Unset: production's.
+ */
+const MODEL = process.env.LIVE_MODEL ?? null;
+const VARIANT = process.env.LIVE_VARIANT ?? null;
+/** M4.6: the thinking level for both calls (LIVE_THINKING=minimal); unset: the model's default. */
+const THINKING = process.env.LIVE_THINKING ?? null;
+const tokenFile = (user: number) => (user === 0 ? TOKEN_FILE : `${TOKEN_FILE}.${user}`);
 /**
  * explain-plan's evaluation token (the server's EXPLAIN_EVAL_TOKEN secret), read from a file
  * outside the repository; with it, refused words come with their rule. Without it, refusals are
@@ -119,8 +136,9 @@ function post(
 }
 
 /** The test user's token: the kept one while it works, else one new sign-up. */
-async function token(url: string, key: string, fresh = false): Promise<string> {
-  if (!fresh && existsSync(TOKEN_FILE)) return readFileSync(TOKEN_FILE, 'utf8').trim();
+async function token(url: string, key: string, fresh = false, user = 0): Promise<string> {
+  const file = tokenFile(user);
+  if (!fresh && existsSync(file)) return readFileSync(file, 'utf8').trim();
   const res = await post(
     `${url}/auth/v1/signup`,
     { apikey: key, 'Content-Type': 'application/json' },
@@ -128,13 +146,15 @@ async function token(url: string, key: string, fresh = false): Promise<string> {
   );
   const accessToken = (JSON.parse(res.text) as { access_token?: string }).access_token;
   if (!accessToken) throw new Error(`test sign-up failed: HTTP ${res.status}`);
-  writeFileSync(TOKEN_FILE, accessToken, { mode: 0o600 });
+  writeFileSync(file, accessToken, { mode: 0o600 });
   return accessToken;
 }
 
 type Call = { status: number; ms: number; raw: unknown };
 
-function caller(url: string, key: string, auth: { token: string }, calls: Call[]): FunctionCaller {
+type Auth = { token: string; user: number };
+
+function caller(url: string, key: string, auth: Auth, calls: Call[]): FunctionCaller {
   const evalToken = existsSync(EVAL_TOKEN_FILE) ? readFileSync(EVAL_TOKEN_FILE, 'utf8').trim() : '';
   const send = (name: string, body: unknown) =>
     post(
@@ -143,7 +163,10 @@ function caller(url: string, key: string, auth: { token: string }, calls: Call[]
         apikey: key,
         Authorization: `Bearer ${auth.token}`,
         'Content-Type': 'application/json',
-        ...(name === 'explain-plan' && evalToken ? { 'x-eval-token': evalToken } : {}),
+        ...(evalToken ? { 'x-eval-token': evalToken } : {}),
+        ...(evalToken && MODEL ? { 'x-eval-model': MODEL } : {}),
+        ...(evalToken && THINKING ? { 'x-eval-thinking': THINKING } : {}),
+        ...(evalToken && VARIANT && name === 'explain-plan' ? { 'x-eval-variant': VARIANT } : {}),
       },
       body,
     );
@@ -157,11 +180,18 @@ function caller(url: string, key: string, auth: { token: string }, calls: Call[]
         const started = Date.now();
         let res = await send(name, options?.body ?? {});
         if (res.status === 401) {
-          auth.token = await token(url, key, true); // the kept token expired: one new user
+          auth.token = await token(url, key, true, auth.user); // expired: one new user
+          res = await send(name, options?.body ?? {});
+        }
+        while (res.status === 429 && auth.user + 1 < USERS) {
+          // Messages are paced under the minute's limit, so a refusal is the day's allowance:
+          // the next test user, at once (waiting would outlast the app's own timeout).
+          auth.user += 1;
+          auth.token = await token(url, key, false, auth.user);
           res = await send(name, options?.body ?? {});
         }
         if (res.status === 429) {
-          // The minute's calls are used: wait for the next minute (refused again: the day's).
+          // No other user: the minute's calls may be used; try once in the next minute.
           await new Promise((r) => setTimeout(r, 61_000 - (Date.now() % 60_000)));
           res = await send(name, options?.body ?? {});
         }
@@ -297,7 +327,7 @@ live('interpret-goal, live', () => {
   const voicedTurns: Voiced[] = [];
   let messages = 0;
   const { url, key } = process.env.LIVE === '1' ? readEnv() : { url: '', key: '' };
-  const auth = { token: '' };
+  const auth: Auth = { token: '', user: 0 };
 
   beforeAll(async () => {
     writeFileSync(OUT, '');
@@ -332,7 +362,7 @@ live('interpret-goal, live', () => {
     );
   });
 
-  const scenarios = LIVE_SCENARIOS.filter(
+  const scenarios = [...LIVE_SCENARIOS, ...M46_SCENARIOS].filter(
     (s) => (!ONLY || s.name.includes(ONLY)) && (!SINCE || SINCE.includes(s.since)),
   );
   for (const scenario of scenarios) {
@@ -460,6 +490,9 @@ live('interpret-goal, live', () => {
           OUT,
           JSON.stringify({
             scenario: scenario.name,
+            model: MODEL ?? 'production',
+            variant: VARIANT,
+            thinking: THINKING,
             text: turn,
             open: input.open,
             status: call?.status,

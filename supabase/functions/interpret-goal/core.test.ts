@@ -248,3 +248,17 @@ Deno.test('the prompt names the intents and topics and forbids invented numbers'
   assertEquals(schema.required.includes('intent') && schema.required.includes('topic'), true);
 });
 
+
+Deno.test('the model: production by default; another only when the evaluation names one', async () => {
+  const plain = deps();
+  await interpretGoal(caller, request(), plain.deps);
+  assertEquals(plain.sent[0].model, MODEL);
+  const compared = deps(answer(), { model: 'gemini-3.5-flash' });
+  await interpretGoal(caller, request(), compared.deps);
+  assertEquals(compared.sent[0].model, 'gemini-3.5-flash');
+  // The model's own thinking unless the evaluation sets a level.
+  assertEquals(plain.sent[0].thinkingLevel, undefined);
+  const minimal = deps(answer(), { model: 'gemini-3.6-flash', thinking: 'minimal' });
+  await interpretGoal(caller, request(), minimal.deps);
+  assertEquals(minimal.sent[0].thinkingLevel, 'minimal');
+});

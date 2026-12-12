@@ -11,7 +11,7 @@ import { ApiError } from '../_shared/errors.ts';
 import { GeminiError, type GeminiJsonRequest } from '../_shared/gemini.ts';
 import type { Caller } from '../_shared/withAuth.ts';
 import type { ConsumeRateLimit } from '../ping/core.ts';
-import { checkExplanation, type ExplainRequest, explainPlan, isEvaluator, LIMITS, MAX_TEXT } from './core.ts';
+import { checkExplanation, type ExplainRequest, explainPlan, isEvaluator, LIMITS, MAX_TEXT, MODEL } from './core.ts';
 
 const caller = { supabase: {}, isAnonymous: true } as unknown as Caller;
 const allow: ConsumeRateLimit = () => Promise.resolve(true);
@@ -240,4 +240,26 @@ Deno.test('the prompt carries the lines that follow (the app\'s decision and rea
   assertStringIncludes(call.system, 'No question');
   assertStringIncludes(call.system, 'Do NOT state, explain, justify or reinterpret');
   assertStringIncludes(call.system, 'never invent a circumstance');
+});
+
+Deno.test('production: its model and prompt; the evaluation\'s model and rich variant only when passed', async () => {
+  const seen: GeminiJsonRequest[] = [];
+  const generate = (r: GeminiJsonRequest) => {
+    seen.push(r);
+    return Promise.resolve({ text: OK_JA });
+  };
+  await explainPlan(caller, request(), { apiKey: 'k', consume: allow, generate });
+  assertEquals(seen[0].model, MODEL);
+  assertStringIncludes(seen[0].system, 'Do NOT state, explain, justify or reinterpret');
+  await explainPlan(caller, request(), { apiKey: 'k', consume: allow, generate, model: 'gemini-3.6-flash', variant: 'rich' });
+  assertEquals(seen[1].model, 'gemini-3.6-flash');
+  assertStringIncludes(seen[1].system, 'using ONLY the reasons the lines in "following" give');
+  // The rich variant keeps every check: a change claim is still refused.
+  const changed = await explainPlan(caller, request(), {
+    apiKey: 'k',
+    consume: allow,
+    variant: 'rich',
+    generate: () => Promise.resolve({ text: '早く終えたいのですね。上限に合わせて調整しました。' }),
+  });
+  assertEquals(changed.text, null);
 });

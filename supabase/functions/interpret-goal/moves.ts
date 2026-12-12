@@ -234,7 +234,7 @@ const numbersIn = (words: string) => [...words.matchAll(/\d+/gu)].map((m) => Num
 /**
  * Whether the learner wrote the value itself (until M4.6's numeral parser): a daily time as its
  * minutes, or as whole or half hours ("1時間", "1時間半"); each reminder time's hour, on a 12-
- * or 24-hour clock. Number words and kanji numerals can't be checked yet, so such a value is
+ * or 24-hour clock; a deadline's day and month. Number words and kanji numerals can't be checked yet, so such a value is
  * only a suggestion the learner confirms; it is never applied unchecked.
  */
 function written(words: string, slot: Slot, value: unknown): boolean {
@@ -249,8 +249,26 @@ function written(words: string, slot: Slot, value: unknown): boolean {
       return numbers.some((n) => n === hour || n + 12 === hour || (hour === 0 && n === 12));
     });
   }
-  return true;
+  // A deadline (M4.6): the date itself, its day and its month ("2月14日", "2/14", "February
+  // 14th"), or a named month's end when it is that month's last day ("3月末", "end of March").
+  // An approximate or relative one ("春くらい", "年内", "3ヶ月で", "next month") is only a
+  // suggestion the learner confirms. "No deadline" needs no date.
+  if (value === null) return true;
+  const [year, month, day] = (value as string).split('-').map(Number);
+  const name = `${MONTHS[month - 1]}[a-z]*\\.?`;
+  const nth = `${day}(?:st|nd|rd|th)?`;
+  const monthEnd = new Date(Date.UTC(year, month, 0)).getUTCDate() === day;
+  // Day and month written together: "2月14日", "2/14", "2-14", "February 14th", "14 Feb".
+  return [
+    `(?:^|\\D)0?${month}\\s*(?:月|/|-|\\.)\\s*0?${day}(?:\\D|$)`,
+    `\\b${name}\\s*${nth}\\b`,
+    `\\b${nth}\\s*(?:of\\s+)?${name}\\b`,
+    ...(monthEnd ? [`(?:^|\\D)0?${month}\\s*月\\s*(?:末|の終わり)`, `\\bend\\s+of\\s+${name}\\b`] : []),
+  ].some((pattern) => new RegExp(pattern, 'u').test(words));
 }
+
+/** English month names as written ("feb", "february"; the words are lower-cased). */
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /** The learner's own words: this message and their earlier ones (never the coach's). */
 const theirWords = (input: MovesRequest) =>

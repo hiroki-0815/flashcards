@@ -4,7 +4,8 @@ import { ApiError } from '../_shared/errors.ts';
 import { generateJson } from '../_shared/gemini.ts';
 import { withAuth } from '../_shared/withAuth.ts';
 import { consumeWithDatabase } from '../ping/core.ts';
-import { EVAL_HEADER, explainPlan, isEvaluator } from './core.ts';
+import { evaluationOf } from '../_shared/evaluation.ts';
+import { explainPlan } from './core.ts';
 
 Deno.serve(
   withAuth('explain-plan', async (req, caller) => {
@@ -14,10 +15,14 @@ Deno.serve(
     } catch {
       throw new ApiError('request/invalid');
     }
+    // Refusal details, another model or a variant: only for the live evaluation (the secret).
+    const evaluation = evaluationOf(req.headers, Deno.env.get('EXPLAIN_EVAL_TOKEN'));
     const result = await explainPlan(caller, body, {
       apiKey: Deno.env.get('GEMINI_API_KEY'),
-      // Refusal details only for the live evaluation, which holds the server's secret.
-      diagnostics: isEvaluator(req.headers.get(EVAL_HEADER), Deno.env.get('EXPLAIN_EVAL_TOKEN')),
+      diagnostics: evaluation.authorized,
+      model: evaluation.model,
+      variant: evaluation.variant,
+      thinking: evaluation.thinking,
       consume: consumeWithDatabase,
       generate: (request) => generateJson(request),
     });
