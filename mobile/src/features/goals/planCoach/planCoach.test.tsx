@@ -417,6 +417,48 @@ test('an unusable AI answer changes nothing', async () => {
   said(`Great, let's go with ${plan.minutes} min a day!`);
 });
 
+describe('the visible draft (M4.5)', () => {
+  test("in view while the plan is discussed: the engine's own time, editable; gone at the card", async () => {
+    await openCoach();
+    expect(screen.queryByTestId('draft-summary')).toBeNull(); // no words chosen yet
+    await pickStation();
+    const { plan } = await planFor(null);
+    await waitFor(
+      () => screen.getByRole('button', { name: `Use ${plan.minutes} min a day` }),
+      WAIT,
+    );
+    const summary = screen.getByTestId('draft-summary');
+    // The plan's own time, marked as the recommendation (no word about who decided).
+    const label = (id: string, text: string) =>
+      expect(within(screen.getByTestId(id)).getByText(text)).toBeOnTheScreen();
+    label('draft-words', 'All 12 words · 駅');
+    label('draft-time', `${plan.minutes} min a day (recommended)`);
+    label('draft-deadline', 'No deadline');
+    expect(within(summary).queryByTestId('draft-recommended')).toBeNull();
+    // Tapping the daily time offers the other times, as the conversation's button does.
+    await fireEvent.press(within(summary).getByTestId('draft-time'));
+    await waitFor(() => expect(screen.getByTestId('plan-time-10')).toBeOnTheScreen(), WAIT);
+    await fireEvent.press(screen.getByTestId('plan-time-10'));
+    await act(async () => {});
+    const ten = (await planFor(10)).plan;
+    await waitFor(() => screen.getByRole('button', { name: 'Use 10 min a day' }), WAIT);
+    // The learner's time, with the recommendation next to it.
+    label('draft-time', '10 min a day');
+    label('draft-recommended', `Recommended: ${ten.recommendedMinutes} min a day`);
+    // The deadline item asks for one.
+    await fireEvent.press(screen.getByTestId('draft-deadline'));
+    await act(async () => {});
+    said('By when do you need them?');
+    // Accepted: the card shows it all, the summary goes.
+    await fireEvent.press(screen.getByTestId('deadline-preset-30'));
+    await act(async () => {});
+    await waitFor(() => screen.getByRole('button', { name: 'Use this plan' }), WAIT);
+    label('draft-deadline', `By ${fmt(addDays(today, 29))}`);
+    await tap('Use this plan');
+    expect(screen.queryByTestId('draft-summary')).toBeNull();
+  });
+});
+
 test('a deadline when asked for: checked by the engine and saved with the spread it simulated', async () => {
   await openCoach();
   await pickStation();

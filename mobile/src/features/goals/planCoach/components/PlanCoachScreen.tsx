@@ -36,6 +36,7 @@ import { messageParts } from '../messageParts';
 import { lineText, saidText } from '../planText';
 import { usePlanCoach } from '../usePlanCoach';
 import { CoachDatesCard } from './CoachDatesCard';
+import { DraftSummary } from './DraftSummary';
 import { PlanCoachCard } from './PlanCoachCard';
 
 const PLACEHOLDER = {
@@ -404,6 +405,14 @@ export function PlanCoachScreen() {
             </Text>
           ) : null}
         </ScrollView>
+        {coach.summary ? (
+          <DraftSummary
+            summary={coach.summary}
+            busy={coach.reading}
+            onChangeTime={() => send({ type: 'changeTime' })}
+            onChangeDeadline={() => send({ type: 'askDeadline' })}
+          />
+        ) : null}
         {coach.typing ? (
           <TypeBar step={coach.typing} busy={coach.reading} onSend={coach.sendText} />
         ) : null}

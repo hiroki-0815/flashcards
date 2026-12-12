@@ -28,6 +28,7 @@ import {
   nextWork,
   outdated,
   typingStep,
+  draftSummary,
   voiceHidden,
   voiceRequest,
   type Entry,
@@ -310,6 +311,8 @@ export function usePlanCoach() {
     reading: reading || voice !== null,
     /** The coach entry not shown yet (its answer is being completed), or null. */
     hiddenEntry: voiceHidden(state),
+    /** The draft as it stands (M4.5), always in view while the plan is discussed. */
+    summary: draftSummary(state),
     pickPlaces,
     chooseTimes,
     confirm,

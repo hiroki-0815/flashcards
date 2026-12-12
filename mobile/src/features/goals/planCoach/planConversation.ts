@@ -332,6 +332,45 @@ export function currentPlan(state: ConversationState): PlanResult | null {
   return request ? (state.plans[requestKey(request)] ?? null) : null;
 }
 
+/**
+ * The draft as the learner sees it while the plan is discussed (M4.5): the words, the plan's
+ * daily time, the engine's recommendation when it is relevant, the learner's limit and the
+ * deadline. Only decided values (a suggestion waiting for a yes is not shown); no word about
+ * who decided. Null before the words are chosen and once the plan card or the saved plan
+ * shows it all.
+ */
+export type DraftSummary = {
+  words: Selection;
+  /** The plan's daily time; null while it is being worked out. */
+  minutes: number | null;
+  /** The plan's time is the engine's recommendation. */
+  isRecommended: boolean;
+  /** The engine's recommendation, when the plan's time differs from it. */
+  recommended: number | null;
+  limit: number | null;
+  deadline: DayKey | null;
+  /** The daily time and the deadline can be changed with a tap now (nothing being worked out). */
+  editable: boolean;
+};
+
+export function draftSummary(state: ConversationState): DraftSummary | null {
+  if (state.stage !== 'proposing' || !state.selection) return null;
+  // A plan being worked out is not the current one yet: no time shown until it is.
+  const plan = currentPlan(state)?.plan ?? null;
+  const minutes = plan?.minutes ?? null;
+  const isRecommended = plan !== null && plan.minutes === plan.recommendedMinutes;
+  return {
+    words: state.selection,
+    minutes,
+    isRecommended,
+    recommended: plan && !isRecommended ? plan.recommendedMinutes : null,
+    limit: state.draft.limit,
+    deadline: state.draft.deadline,
+    // Defensive: nothing to tap while anything (an explanation too) is being worked out.
+    editable: plan !== null && state.pending === null,
+  };
+}
+
 /** What the coach is waiting for the learner to do: the latest message's options. */
 export function currentAsk(state: ConversationState): Ask | null {
   if (state.pending) return null;
