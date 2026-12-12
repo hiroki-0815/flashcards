@@ -145,7 +145,7 @@ them, and capping what a modified client could use. Gemini's timeout is 8 s.
 The learner's message, the recent turns and the coach's lines are sent to Google to write the
 words (as for `interpret-goal`); folder names (replaced on the phone), card content and account
 data never are. None of it is logged: logs hold the function name, status, error code and
-duration only.
+duration only. A failed Gemini call also logs what Google answered (HTTP status, its error status, reasons and quota ids, each only if it is a single identifier) and the model, never what was sent or Google's message (M4.6).
 
 ## Model
 

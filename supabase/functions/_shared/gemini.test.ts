@@ -3,6 +3,7 @@
 import { assertEquals, assertRejects } from 'jsr:@std/assert@1';
 
 import { GEMINI_ENDPOINT, GeminiError, generateJson, type GeminiJsonRequest } from './gemini.ts';
+import { toUpstreamLine, type UpstreamFields } from './logger.ts';
 
 const request: GeminiJsonRequest = {
   apiKey: 'test-key',
@@ -116,3 +117,96 @@ Deno.test('reports the tokens used, when the answer says', async () => {
   assertEquals(seen, [{ inputTokens: 1200, outputTokens: 80, thinkingTokens: 0 }]);
 });
 
+
+// ---- Failure logs (M4.6) -------------------------------------------------------------------
+// A failed call is logged with what the provider answered (HTTP status, its error status,
+// reasons and quota ids) and the model, so an outage can be diagnosed; never the key, the
+// prompt, the instructions or the provider's free-text message.
+
+/** Runs a call that fails; returns the log line it wrote (as the server would print it). */
+async function loggedFailure(response: Response | (() => Promise<Response>)) {
+  const lines: string[] = [];
+  const log = (fields: UpstreamFields) => lines.push(toUpstreamLine(fields));
+  await assertRejects(() => generateJson(request, fakeFetch(response).fn, log), GeminiError);
+  assertEquals(lines.length, 1);
+  return lines[0];
+}
+
+const providerError = (status: number, body: unknown) => Response.json(body, { status });
+
+Deno.test('a refused call logs the HTTP status, provider status, reasons and model', async () => {
+  const line = await loggedFailure(
+    providerError(400, {
+      error: {
+        code: 400,
+        message: 'API key expired. Please renew the API key.',
+        status: 'INVALID_ARGUMENT',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID' }],
+      },
+    }),
+  );
+  assertEquals(JSON.parse(line), {
+    fn: 'gemini',
+    failure: 'http',
+    model: 'gemini-test',
+    httpStatus: 400,
+    providerStatus: 'INVALID_ARGUMENT',
+    reasons: ['API_KEY_INVALID'],
+  });
+});
+
+Deno.test('an exhausted quota logs the quota ids', async () => {
+  const line = await loggedFailure(
+    providerError(429, {
+      error: {
+        status: 'RESOURCE_EXHAUSTED',
+        details: [
+          {
+            '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+            violations: [{ quotaMetric: 'generate_content_requests', quotaId: 'GenerateRequestsPerDayPerProjectPerModel' }],
+          },
+        ],
+      },
+    }),
+  );
+  assertEquals(JSON.parse(line).quotas, ['GenerateRequestsPerDayPerProjectPerModel']);
+  assertEquals(JSON.parse(line).httpStatus, 429);
+});
+
+Deno.test('never logs the key, the prompt, the instructions or the provider message', async () => {
+  const line = await loggedFailure(
+    providerError(403, {
+      error: {
+        message: 'Denied for test-key: {"term":"改札"} You write flashcards.',
+        status: 'PERMISSION_DENIED test-key 改札',
+        details: [{ reason: 'You write flashcards. 改札 test-key' }],
+      },
+    }),
+  );
+  for (const secret of ['test-key', '改札', 'You write', 'Denied', ' ']) {
+    assertEquals(line.includes(secret), false, `"${secret}" in ${line}`);
+  }
+});
+
+Deno.test('a body that is not the provider error shape still logs the status', async () => {
+  const line = await loggedFailure(new Response('<html>Bad gateway</html>', { status: 502 }));
+  assertEquals(JSON.parse(line), { fn: 'gemini', failure: 'http', model: 'gemini-test', httpStatus: 502 });
+});
+
+Deno.test('no answer, a stopped answer, an empty or broken one: each logged with its kind', async () => {
+  assertEquals(JSON.parse(await loggedFailure(() => Promise.reject(new TypeError('network')))).failure, 'network');
+  assertEquals(JSON.parse(await loggedFailure(answer('{}', 'SAFETY'))), {
+    fn: 'gemini',
+    failure: 'finish',
+    model: 'gemini-test',
+    finishReason: 'SAFETY',
+  });
+  assertEquals(JSON.parse(await loggedFailure(answer('   '))).failure, 'empty');
+  assertEquals(JSON.parse(await loggedFailure(answer('not json'))).failure, 'not-json');
+});
+
+Deno.test('a successful call logs nothing', async () => {
+  const lines: string[] = [];
+  await generateJson(request, fakeFetch(answer('{"a":1}')).fn, (f) => lines.push(toUpstreamLine(f)));
+  assertEquals(lines, []);
+});

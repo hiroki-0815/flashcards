@@ -71,7 +71,7 @@ sequenceDiagram
 ## Privacy and logging
 
 The term is sent to Google to generate the card (the only place it goes). It is never logged:
-logs hold function name, status, error code and duration only. Gemini's free tier may use
+logs hold function name, status, error code and duration only. A failed Gemini call also logs what Google answered (HTTP status, its error status, reasons and quota ids, each only if it is a single identifier) and the model, never what was sent or Google's message (M4.6). Gemini's free tier may use
 requests to improve Google's products; the paid tier does not.
 
 ## Model
